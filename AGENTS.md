@@ -93,5 +93,17 @@ save_memory({
 
 ## 5. 红线与注意事项
 
-- **严禁写入凭据**：禁止在 `AGENTS.md`、`HANDOFF.md` 或代码注释中记录任何 Token、密码、API Key、代理节点链接或个人隐私（`package.json` 的 `build.files` 默认包含根目录文件）。
-- **Git Remote 规范**：`origin` 指向自有仓库 `https://github.com/Jackyderrick/GeekezBrowser.git`，`upstream` 指向原始上游 `https://github.com/EchoHS/GeekezBrowser.git`；严禁向 `upstream` 推送，推送到 `origin` 前也需确认工作区与提交内容无敏感信息。
+- **严禁写入凭据**：禁止在 `AGENTS.md`、`HANDOFF.md`、`WORKORDER.md` 或代码文件中记录任何 Token、密码、API Key、代理节点链接或个人隐私。
+- **Git Remote 规范**：`origin` 指向自有仓库 `https://github.com/Jackyderrick/GeekezBrowser.git`，`upstream` 指向原始上游 `https://github.com/EchoHS/GeekezBrowser.git`；严禁向 `upstream` 推送，推送到 `origin` 前需确认工作区与提交内容无敏感信息。
+- **禁止代码注释**：所有代码文件（JS/TS/Vue/SQL/TOML）禁止添加注释。
+- **强制自解释命名**：变量、函数、模块、文件名必须明确表明用途。
+- **ASD-STE100 沟通标准**：所有工单指令与 AI 回复必须使用短句、主动语态、每句单一动作或事实、术语一致、去掉寒暄与模糊词。
+- **禁止根目录 `npm install`**：后端依赖仅在 `cloud/` 目录内安装；新增 `src/main/*.js` 独立模块必须登记到 `electron.vite.config.js` 的 `rollupOptions.input`；所有 `.json`/`.toml`/`.sql` 文件必须为无 BOM UTF-8。
+
+## 6. 总工派单通信协议（`WORKORDER.md`）
+
+- 根目录 `WORKORDER.md`（已加入 `.gitignore` 与 `build.files` 排除）为 Antigravity（总工程师）与 WorkBuddy（执行开发）的唯一实时工单通信板。
+- 顶部状态头固定为 `STATE: ASSIGNED | REVIEW | REWORK | DONE` 与 `OWNER: WORKBUDDY | ANTIGRAVITY`。
+- 非当前 `OWNER` 禁止修改仓库任何文件。
+- WorkBuddy 完工后只填写 `## 交工汇报`，将状态改为 `STATE: REVIEW`、`OWNER: ANTIGRAVITY`，不执行 `git commit` 或 `git push`。
+- 总工程师验收通过后负责更新 `HANDOFF.md`、执行 `git commit`，并覆写 `WORKORDER.md` 签发下一张工单。

@@ -1,0 +1,18 @@
+{
+  "name": "geekez-cloud-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GeekEZ Browser 账号/权益/同步后端（Cloudflare Workers + Hono + D1 + R2）",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local"
+  },
+  "dependencies": {
+    "hono": "^4.9.7"
+  },
+  "devDependencies": {
+    "wrangler": "^4.42.0"
+  }
+}

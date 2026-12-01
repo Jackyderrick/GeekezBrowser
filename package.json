@@ -27,7 +27,11 @@
       "!package-lock.json",
       "!dist",
       "!_Trash_Bin",
-      "!release"
+      "!release",
+      "!cloud",
+      "!AGENTS.md",
+      "!HANDOFF.md",
+      "!WORKORDER.md"
     ],
     "extraResources": [
       {

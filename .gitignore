@@ -14,3 +14,8 @@ tools/
 out/
 *.log
 *.exe
+
+cloud/node_modules/
+cloud/.wrangler/
+cloud/.dev.vars
+WORKORDER.md
