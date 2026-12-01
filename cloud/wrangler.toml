@@ -9,9 +9,9 @@ port = 8787
 [[d1_databases]]
 binding = "DB"
 database_name = "geekez-cloud-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "9ca7968e-75cc-4e1a-b612-ba1d49f33b58"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
 binding = "SYNC_BUCKET"
-bucket_name = "geekez-sync-placeholder"
+bucket_name = "geekez-sync"
