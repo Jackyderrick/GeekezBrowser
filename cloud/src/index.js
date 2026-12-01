@@ -1,17 +1,20 @@
 import { Hono } from 'hono'
+import { accountRoutes } from './account-routes.js'
+import { adminRoutes } from './admin-routes.js'
+import { authRoutes } from './auth-routes.js'
+import { respondError, respondSuccess } from './json-responses.js'
 
 const workerApp = new Hono()
-
-const respondSuccess = (context, data) => context.json({ ok: true, data })
-
-const respondError = (context, errorCode, message, httpStatus = 400) =>
-  context.json({ ok: false, error: { code: errorCode, message } }, httpStatus)
 
 workerApp.get('/api/health', async (context) => {
   const plansRow = await context.env.DB.prepare('SELECT COUNT(*) AS cnt FROM plans').first()
   const plansCount = Number(plansRow?.cnt ?? 0)
   return respondSuccess(context, { status: 'healthy', plansCount })
 })
+
+workerApp.route('/', authRoutes)
+workerApp.route('/', accountRoutes)
+workerApp.route('/', adminRoutes)
 
 workerApp.notFound((context) => respondError(context, 'NOT_FOUND', '接口不存在', 404))
 
