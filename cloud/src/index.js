@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
 import { accountRoutes } from './account-routes.js'
+import { adminConsoleRoute } from './admin-console-page.js'
 import { adminRoutes } from './admin-routes.js'
 import { authRoutes } from './auth-routes.js'
 import { respondError, respondSuccess } from './json-responses.js'
+import { syncRoutes } from './sync-routes.js'
 
 const workerApp = new Hono()
 
@@ -15,6 +17,8 @@ workerApp.get('/api/health', async (context) => {
 workerApp.route('/', authRoutes)
 workerApp.route('/', accountRoutes)
 workerApp.route('/', adminRoutes)
+workerApp.route('/', syncRoutes)
+workerApp.route('/', adminConsoleRoute)
 
 workerApp.notFound((context) => respondError(context, 'NOT_FOUND', '接口不存在', 404))
 
