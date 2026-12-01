@@ -18,6 +18,7 @@ export default defineConfig({
           'passkeys': resolve(__dirname, 'src/main/passkeys.js'),
           'local-api-security': resolve(__dirname, 'src/main/local-api-security.js'),
           'chromium-path': resolve(__dirname, 'src/main/chromium-path.js'),
+          'kernel-version': resolve(__dirname, 'src/main/kernel-version.js'),
           'close-behavior': resolve(__dirname, 'src/main/close-behavior.js'),
           'native-glass': resolve(__dirname, 'src/main/native-glass.js'),
           'xray-assets': resolve(__dirname, 'src/main/xray-assets.js'),
@@ -43,6 +44,10 @@ export default defineConfig({
     }
   },
   renderer: {
+    // 部分 Windows 环境 localhost 优先解析到 IPv6，而 Electron 走 IPv4 会 ERR_CONNECTION_REFUSED
+    server: {
+      host: '127.0.0.1'
+    },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src')

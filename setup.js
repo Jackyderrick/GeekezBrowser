@@ -262,7 +262,7 @@ async function main() {
         }
 
         const { install } = require('@puppeteer/browsers');
-        const BUILD_ID = '150.0.7871.115';
+        const { DEFAULT_CHROME_BUILD_ID: BUILD_ID } = require('./src/main/kernel-version');
 
         const baseUrlChrome = isGlobal ? undefined : MIRROR_URL;
 

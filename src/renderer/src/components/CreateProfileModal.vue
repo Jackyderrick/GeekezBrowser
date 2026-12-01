@@ -122,10 +122,13 @@ import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { getProxyRemark, getUnsupportedXrayInsecureWarning } from '../utils/helpers';
 import {
-  browserVersionPresetOptions,
+  getBrowserVersionPresetOptions,
   webglProfileOptions,
   getOptionLabel
 } from '../utils/fingerprintOptions';
+
+// UA 版本选项只保留与内置内核一致的版本，主进程探测到内核版本后自动生效
+const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();

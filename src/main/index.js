@@ -93,6 +93,7 @@ async function createSocksProxyAgent(proxyUrl) {
 import { generateXrayConfig, parseProxyLink, getProxyRemark } from './utils';
 import { generateFingerprint, getInjectScript } from './fingerprint';
 const { installWorkerFingerprint } = require('./worker-fingerprint');
+const { getKernelVersion } = require('./kernel-version');
 import guardBackground from './guard/background.js?raw';
 import guardPasswordContent from './guard/content-passwords.js?raw';
 import guardPopupHtml from './guard/popup.html?raw';
@@ -3894,11 +3895,16 @@ app.on('activate', () => {
 // IPC Handles
 ipcMain.handle('get-app-info', () => {
     const systemVersion = typeof app.getSystemVersion === 'function' ? app.getSystemVersion() : '';
+    const kernelVersion = getKernelVersion();
     return {
         name: app.getName(),
         version: app.getVersion(),
         platform: process.platform,
         systemVersion,
+        // 内置 Chromium 内核版本，前端据此只暴露与内核一致的 UA 版本
+        kernelVersion: kernelVersion
+            ? { buildId: kernelVersion.buildId, major: kernelVersion.major, source: kernelVersion.source }
+            : null,
         nativeGlass: supportsNativeGlass(process.platform, systemVersion)
     };
 });

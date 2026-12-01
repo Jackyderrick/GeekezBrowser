@@ -5,6 +5,7 @@ const { applyStableAudioNoise } = require('./audio-noise');
 const { applyStableCanvasNoise, isStableCanvasNoiseSeed } = require('./canvas-noise');
 const { selectStableMediaDevices } = require('./media-device-profile');
 const { selectStableVoices } = require('./voice-profile');
+const { getKernelVersion } = require('./kernel-version');
 
 const RESOLUTIONS = [
     { w: 1920, h: 1080 },
@@ -14,7 +15,13 @@ const RESOLUTIONS = [
     { w: 1440, h: 900 }
 ];
 
-const BROWSER_MAJOR_VERSIONS = Array.from({ length: 19 }, (_, i) => 129 + i); // 129 - 147
+// 本机只内置一个 Chromium 内核，UA 版本必须与内核主版本严格一致：
+// 声明较低的主版本却运行更高内核，会暴露 JS 特性集与 UA 不符，属于可检测特征。
+const KERNEL_VERSION = getKernelVersion();
+const KERNEL_MAJOR_VERSION = KERNEL_VERSION ? KERNEL_VERSION.major : null;
+const BROWSER_MAJOR_VERSIONS = KERNEL_MAJOR_VERSION
+    ? [KERNEL_MAJOR_VERSION]
+    : Array.from({ length: 19 }, (_, i) => 129 + i); // 129 - 147（无法探测内核时的兜底）
 const BROWSER_TYPES = ['chrome', 'edge'];
 const UTLS_SIGNATURES = [
     'none',
@@ -560,12 +567,19 @@ function resolveUaMode(mode) {
 }
 
 function resolveBrowserMajorVersion(major) {
+    // 内核主版本固定时，UA 主版本一律跟随内核，忽略历史数据里残留的其他版本号，
+    // 避免「UA 声明 147、实际跑 150」这种特性集与 UA 不一致的暴露点。
+    if (KERNEL_MAJOR_VERSION) return KERNEL_MAJOR_VERSION;
     const parsed = asNumber(major);
     if (parsed && parsed >= 100 && parsed <= 200) return Math.floor(parsed);
     return getRandom(BROWSER_MAJOR_VERSIONS);
 }
 
 function resolveBrowserFullVersion(fullVersion, majorVersion) {
+    if (KERNEL_VERSION && Number(majorVersion) === KERNEL_VERSION.major) {
+        // 同一内核的完整版本号只有一种真实取值，随机化 patch 号反而制造不一致
+        return KERNEL_VERSION.fullVersion;
+    }
     if (typeof fullVersion === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(fullVersion.trim())) {
         const normalized = fullVersion.trim();
         if (Number(normalized.split('.')[0]) === Number(majorVersion)) {

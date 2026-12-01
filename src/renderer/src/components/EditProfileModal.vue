@@ -118,10 +118,14 @@ import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { getUnsupportedXrayInsecureWarning } from '../utils/helpers';
 import {
-  browserVersionPresetOptions,
+  getBrowserVersionPresetOptions,
+  kernelMajorVersion,
   webglProfileOptions,
   getOptionLabel
 } from '../utils/fingerprintOptions';
+
+// UA 版本选项只保留与内置内核一致的版本，主进程探测到内核版本后自动生效
+const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -167,9 +171,12 @@ function toBrowserVersionPreset(uaMode, browserType, browserMajorVersion) {
   const type = browserType === 'edge' ? 'edge' : (browserType === 'chrome' ? 'chrome' : 'auto');
   const major = Number(browserMajorVersion);
   if (type === 'auto' || !Number.isFinite(major)) return 'none';
+  const options = getBrowserVersionPresetOptions();
   const preset = `${type}:${major}`;
-  const exists = browserVersionPresetOptions.some(opt => opt.value === preset);
-  return exists ? preset : 'none';
+  if (options.some(opt => opt.value === preset)) return preset;
+  // 历史环境可能记录了低于当前内核的版本号，统一归一到内核版本，避免 UA 与内核错配
+  const kernelPreset = `${type}:${kernelMajorVersion.value}`;
+  return options.some(opt => opt.value === kernelPreset) ? kernelPreset : 'none';
 }
 
 // Searchable Dropdowns State

@@ -1,3 +1,5 @@
+import { ref } from 'vue';
+
 function makeOption(value, label, labelZh = '') {
     return { value, label, labelZh: labelZh || label };
 }
@@ -8,25 +10,31 @@ export const browserTypeOptions = [
     makeOption('edge', 'Microsoft Edge', 'Microsoft Edge')
 ];
 
-export const browserMajorVersionOptions = [
-    makeOption('auto', 'Auto Random', '自动随机'),
-    ...Array.from({ length: 19 }, (_, i) => {
-        const major = 147 - i;
-        return makeOption(major, `v${major}`, `v${major}`);
-    })
-];
+// 本机只内置一个 Chromium 内核，UA 版本必须与内核主版本一致，否则会暴露
+// 「UA 声称的版本」与「实际 JS 特性集」不符。真实版本由主进程探测后回填。
+const FALLBACK_KERNEL_MAJOR = 150;
 
-export const browserVersionPresetOptions = [
-    makeOption('none', 'No UA Modification', '不修改 UA'),
-    makeOption('auto', 'Auto Random', '自动随机'),
-    ...Array.from({ length: 19 }, (_, i) => {
-        const major = 147 - i;
-        return [
-            makeOption(`chrome:${major}`, `Chrome v${major}`, `Chrome v${major}`),
-            makeOption(`edge:${major}`, `Edge v${major}`, `Edge v${major}`)
-        ];
-    }).flat()
-];
+export const kernelMajorVersion = ref(FALLBACK_KERNEL_MAJOR);
+
+export function setKernelMajorVersion(major) {
+    const parsed = Number(major);
+    if (Number.isFinite(parsed) && parsed >= 100 && parsed <= 300) {
+        kernelMajorVersion.value = Math.floor(parsed);
+    }
+}
+
+/**
+ * UA 版本选项：只暴露与内置内核主版本一致的版本，不再提供历史上那些低于内核的版本号。
+ */
+export function getBrowserVersionPresetOptions() {
+    const major = kernelMajorVersion.value;
+    return [
+        makeOption('none', 'No UA Modification', '不修改 UA'),
+        makeOption('auto', 'Auto Random', '自动随机'),
+        makeOption(`chrome:${major}`, `Chrome v${major}`, `Chrome v${major}`),
+        makeOption(`edge:${major}`, `Edge v${major}`, `Edge v${major}`)
+    ];
+}
 
 export const tlsClientHelloOptions = [
     makeOption('auto', 'Auto (Map by Browser Version)', '自动（按浏览器版本映射）'),
