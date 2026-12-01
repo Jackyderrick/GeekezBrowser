@@ -1,0 +1,479 @@
+const path = require('path');
+const fs = require('fs-extra');
+const os = require('os');
+const crypto = require('crypto');
+
+const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8787';
+const STATE_FILE_NAME = 'cloud-auth.json';
+const OFFLINE_GRACE_SECONDS = 86400;
+const ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60;
+const REQUEST_TIMEOUT_MS = 15000;
+const SESSION_INVALIDATION_CODES = new Set(['TOKEN_INVALID', 'USER_BANNED']);
+
+function readTokenExpirySeconds(tokenText) {
+    try {
+        const payloadSegment = String(tokenText || '').split('.')[1] || '';
+        const normalized = payloadSegment.replace(/-/g, '+').replace(/_/g, '/');
+        const payloadText = Buffer.from(normalized, 'base64').toString('utf8');
+        const parsedPayload = JSON.parse(payloadText);
+        const expirySeconds = Number(parsedPayload.exp);
+        return Number.isFinite(expirySeconds) ? expirySeconds : 0;
+    } catch (error) {
+        return 0;
+    }
+}
+
+function normalizeApiBaseUrl(urlValue) {
+    return String(urlValue ?? '').trim().replace(/\/+$/, '');
+}
+
+function isValidApiBaseUrl(urlValue) {
+    return /^https?:\/\/[^\s/]+/i.test(urlValue);
+}
+
+function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
+    const requestFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+    const stateFilePath = path.join(app.getPath('userData'), STATE_FILE_NAME);
+
+    let persistedState = { apiBaseUrl: DEFAULT_API_BASE_URL, deviceId: '', encryptedRefreshToken: '' };
+    let accessToken = '';
+    let accessTokenExpiresAt = 0;
+    let refreshToken = '';
+    let sessionUser = null;
+    let sessionSubscription = null;
+    let sessionEntitlement = null;
+    let activeDeviceCount = 0;
+    let entitlementFetchedAt = 0;
+    let lastError = '';
+    let refreshPromise = null;
+    let initialized = false;
+
+    const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+    const isSecureStorageAvailable = () => {
+        try {
+            return Boolean(safeStorage && safeStorage.isEncryptionAvailable());
+        } catch (error) {
+            return false;
+        }
+    };
+
+    const savePersistedState = async () => {
+        await fs.ensureDir(path.dirname(stateFilePath));
+        await fs.writeJson(stateFilePath, {
+            apiBaseUrl: persistedState.apiBaseUrl,
+            deviceId: persistedState.deviceId,
+            encryptedRefreshToken: persistedState.encryptedRefreshToken
+        });
+    };
+
+    const persistRefreshToken = async (tokenValue) => {
+        if (tokenValue && isSecureStorageAvailable()) {
+            try {
+                persistedState.encryptedRefreshToken = safeStorage.encryptString(tokenValue).toString('base64');
+            } catch (error) {
+                persistedState.encryptedRefreshToken = '';
+            }
+        } else {
+            persistedState.encryptedRefreshToken = '';
+        }
+        await savePersistedState();
+    };
+
+    const decryptStoredRefreshToken = () => {
+        if (!persistedState.encryptedRefreshToken) return '';
+        if (!isSecureStorageAvailable()) return '';
+        try {
+            return safeStorage.decryptString(Buffer.from(persistedState.encryptedRefreshToken, 'base64'));
+        } catch (error) {
+            return '';
+        }
+    };
+
+    const emitState = () => {
+        try {
+            if (typeof broadcast === 'function') broadcast('cloud-auth-state', getState());
+        } catch (error) {
+        }
+    };
+
+    const getState = () => {
+        const currentSeconds = nowSeconds();
+        const graceValid = Boolean(accessToken && entitlementFetchedAt
+            && currentSeconds - entitlementFetchedAt <= OFFLINE_GRACE_SECONDS);
+        return {
+            apiBaseUrl: persistedState.apiBaseUrl,
+            authenticated: Boolean(accessToken && sessionUser),
+            user: sessionUser,
+            subscription: sessionSubscription,
+            entitlement: sessionEntitlement,
+            activeDeviceCount,
+            deviceId: persistedState.deviceId,
+            secureStorageAvailable: isSecureStorageAvailable(),
+            entitlementFetchedAt,
+            offlineGraceValid: graceValid,
+            error: lastError
+        };
+    };
+
+    const clearSession = async () => {
+        accessToken = '';
+        accessTokenExpiresAt = 0;
+        refreshToken = '';
+        sessionUser = null;
+        sessionSubscription = null;
+        sessionEntitlement = null;
+        activeDeviceCount = 0;
+        entitlementFetchedAt = 0;
+        persistedState.encryptedRefreshToken = '';
+        try {
+            await savePersistedState();
+        } catch (error) {
+        }
+        emitState();
+    };
+
+    const requestApi = async (requestPath, options = {}) => {
+        if (!requestFetch) {
+            return { ok: false, status: 0, error: { code: 'NETWORK_ERROR', message: '当前运行环境不支持网络请求' } };
+        }
+        const requestController = new AbortController();
+        const timeoutHandle = setTimeout(() => requestController.abort(), REQUEST_TIMEOUT_MS);
+        try {
+            const requestHeaders = { 'Content-Type': 'application/json' };
+            if (options.accessToken) requestHeaders.Authorization = `Bearer ${options.accessToken}`;
+            const response = await requestFetch(`${persistedState.apiBaseUrl}${requestPath}`, {
+                method: options.method || 'GET',
+                headers: requestHeaders,
+                body: options.body === undefined ? undefined : JSON.stringify(options.body),
+                signal: requestController.signal
+            });
+            const responseText = await response.text();
+            let responseBody = null;
+            try {
+                responseBody = JSON.parse(responseText);
+            } catch (parseError) {
+                responseBody = null;
+            }
+            if (!response.ok) {
+                return {
+                    ok: false,
+                    status: response.status,
+                    error: {
+                        code: responseBody?.error?.code || 'REQUEST_FAILED',
+                        message: responseBody?.error?.message || `请求失败（HTTP ${response.status}）`
+                    }
+                };
+            }
+            return { ok: true, status: response.status, data: responseBody?.data ?? null };
+        } catch (error) {
+            return { ok: false, status: 0, error: { code: 'NETWORK_ERROR', message: '无法连接服务器，请检查网络或服务地址' } };
+        } finally {
+            clearTimeout(timeoutHandle);
+        }
+    };
+
+    const applyAuthFailure = async (errorCode) => {
+        if (!SESSION_INVALIDATION_CODES.has(String(errorCode))) return;
+        await clearSession();
+    };
+
+    const applySessionPayload = async (sessionData) => {
+        if (sessionData?.accessToken) {
+            accessToken = String(sessionData.accessToken);
+            const tokenExpiry = readTokenExpirySeconds(accessToken);
+            accessTokenExpiresAt = tokenExpiry || nowSeconds() + 900;
+        }
+        if (sessionData?.refreshToken) {
+            refreshToken = String(sessionData.refreshToken);
+            await persistRefreshToken(refreshToken);
+        }
+        if (sessionData?.user) sessionUser = sessionData.user;
+        if (sessionData?.subscription) sessionSubscription = sessionData.subscription;
+        if (sessionData?.entitlement) {
+            sessionEntitlement = sessionData.entitlement;
+            entitlementFetchedAt = nowSeconds();
+        }
+        lastError = '';
+    };
+
+    const refreshSession = async () => {
+        if (refreshPromise) return refreshPromise;
+        refreshPromise = (async () => {
+            if (!refreshToken) {
+                return { ok: false, error: { code: 'AUTH_REQUIRED', message: '请先登录账号' } };
+            }
+            const refreshResult = await requestApi('/api/auth/refresh', {
+                method: 'POST',
+                body: { deviceId: persistedState.deviceId, refreshToken }
+            });
+            if (!refreshResult.ok) {
+                lastError = refreshResult.error.message;
+                await applyAuthFailure(refreshResult.error.code);
+                emitState();
+                return refreshResult;
+            }
+            await applySessionPayload(refreshResult.data);
+            emitState();
+            return { ok: true, data: getState() };
+        })();
+        try {
+            return await refreshPromise;
+        } finally {
+            refreshPromise = null;
+        }
+    };
+
+    const getValidAccessToken = async () => {
+        if (accessToken && accessTokenExpiresAt - nowSeconds() > ACCESS_TOKEN_REFRESH_MARGIN_SECONDS) {
+            return accessToken;
+        }
+        const refreshResult = await refreshSession();
+        if (!refreshResult.ok) return '';
+        return accessToken;
+    };
+
+    const refreshProfileSnapshot = async () => {
+        const validToken = await getValidAccessToken();
+        if (!validToken) return { ok: false, error: { code: 'AUTH_REQUIRED', message: '请先登录账号' } };
+        const profileResult = await requestApi('/api/me', { accessToken: validToken });
+        if (!profileResult.ok) {
+            lastError = profileResult.error.message;
+            await applyAuthFailure(profileResult.error.code);
+            emitState();
+            return profileResult;
+        }
+        if (profileResult.data?.user) sessionUser = profileResult.data.user;
+        if (profileResult.data?.subscription) sessionSubscription = profileResult.data.subscription;
+        if (profileResult.data?.entitlement) sessionEntitlement = profileResult.data.entitlement;
+        activeDeviceCount = Number(profileResult.data?.activeDeviceCount ?? 0);
+        entitlementFetchedAt = nowSeconds();
+        lastError = '';
+        emitState();
+        return profileResult;
+    };
+
+    const readSessionGuard = () => {
+        if (!accessToken || !sessionUser) {
+            return { allowed: false, code: 'AUTH_REQUIRED', message: '请先登录账号' };
+        }
+        if (sessionUser.status === 'banned') {
+            return { allowed: false, code: 'USER_BANNED', message: '账号已被封禁' };
+        }
+        const currentSeconds = nowSeconds();
+        if (!entitlementFetchedAt || currentSeconds - entitlementFetchedAt > OFFLINE_GRACE_SECONDS) {
+            return { allowed: false, code: 'AUTH_OFFLINE_EXPIRED', message: '登录状态已过期，请联网刷新' };
+        }
+        return null;
+    };
+
+    const assertCanCreateProfile = (currentProfileCount) => {
+        const sessionGuard = readSessionGuard();
+        if (sessionGuard) return sessionGuard;
+        const maxProfiles = Number(sessionEntitlement?.maxProfiles ?? 0);
+        if (Number(currentProfileCount) >= maxProfiles) {
+            return { allowed: false, code: 'PROFILE_LIMIT_EXCEEDED', message: '环境数量已达当前套餐上限' };
+        }
+        return { allowed: true };
+    };
+
+    const assertCanLaunchProfile = () => {
+        const sessionGuard = readSessionGuard();
+        if (sessionGuard) return sessionGuard;
+        return { allowed: true };
+    };
+
+    const authenticate = async (requestPath, emailValue, passwordValue) => {
+        const authResult = await requestApi(requestPath, {
+            method: 'POST',
+            body: {
+                email: emailValue,
+                password: passwordValue,
+                deviceId: persistedState.deviceId,
+                deviceName: os.hostname(),
+                os: process.platform
+            }
+        });
+        if (!authResult.ok) {
+            lastError = authResult.error.message;
+            await applyAuthFailure(authResult.error.code);
+            emitState();
+            return authResult;
+        }
+        await applySessionPayload(authResult.data);
+        await refreshProfileSnapshot();
+        emitState();
+        return { ok: true, data: getState() };
+    };
+
+    const loadPersistedState = async () => {
+        try {
+            if (await fs.pathExists(stateFilePath)) {
+                const storedState = await fs.readJson(stateFilePath);
+                const storedApiBaseUrl = normalizeApiBaseUrl(storedState?.apiBaseUrl);
+                if (isValidApiBaseUrl(storedApiBaseUrl)) persistedState.apiBaseUrl = storedApiBaseUrl;
+                if (typeof storedState?.deviceId === 'string' && storedState.deviceId.trim()) {
+                    persistedState.deviceId = storedState.deviceId.trim();
+                }
+                if (typeof storedState?.encryptedRefreshToken === 'string') {
+                    persistedState.encryptedRefreshToken = storedState.encryptedRefreshToken;
+                }
+            }
+        } catch (error) {
+            lastError = '账号状态文件读取失败';
+        }
+        if (!persistedState.deviceId) {
+            persistedState.deviceId = crypto.randomUUID();
+            try {
+                await savePersistedState();
+            } catch (error) {
+            }
+        }
+    };
+
+    const init = async () => {
+        if (initialized) return getState();
+        initialized = true;
+        await loadPersistedState();
+        refreshToken = decryptStoredRefreshToken();
+        if (refreshToken) {
+            refreshSession()
+                .then((refreshResult) => (refreshResult.ok ? refreshProfileSnapshot() : null))
+                .catch(() => { });
+        }
+        emitState();
+        return getState();
+    };
+
+    const respondOk = (data) => ({ ok: true, data });
+    const respondFailure = (code, message) => ({ ok: false, error: { code, message } });
+
+    const registerAuthHandlers = () => {
+        if (!ipcMain || typeof ipcMain.handle !== 'function') return;
+        const handleChannel = (channelName, handler) => {
+            ipcMain.handle(channelName, async (event, ...args) => {
+                try {
+                    return await handler(...args);
+                } catch (error) {
+                    return respondFailure('INTERNAL_ERROR', error?.message || '账号服务内部错误');
+                }
+            });
+        };
+
+        handleChannel('cloud-auth-get-state', async () => respondOk(getState()));
+
+        handleChannel('cloud-auth-set-api-url', async (urlValue) => {
+            const normalizedUrl = normalizeApiBaseUrl(urlValue);
+            if (!isValidApiBaseUrl(normalizedUrl)) {
+                return respondFailure('INVALID_INPUT', '服务地址必须以 http:// 或 https:// 开头');
+            }
+            if (normalizedUrl !== persistedState.apiBaseUrl) {
+                persistedState.apiBaseUrl = normalizedUrl;
+                accessToken = '';
+                accessTokenExpiresAt = 0;
+                refreshToken = '';
+                sessionUser = null;
+                sessionSubscription = null;
+                sessionEntitlement = null;
+                activeDeviceCount = 0;
+                entitlementFetchedAt = 0;
+                persistedState.encryptedRefreshToken = '';
+                await savePersistedState();
+            }
+            emitState();
+            return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-register', async (payload) =>
+            authenticate('/api/auth/register', payload?.email, payload?.password));
+
+        handleChannel('cloud-auth-login', async (payload) =>
+            authenticate('/api/auth/login', payload?.email, payload?.password));
+
+        handleChannel('cloud-auth-logout', async () => {
+            await clearSession();
+            return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-refresh', async () => {
+            const refreshResult = await refreshSession();
+            if (!refreshResult.ok) return { ok: false, error: refreshResult.error };
+            const profileResult = await refreshProfileSnapshot();
+            if (!profileResult.ok) return { ok: false, error: profileResult.error };
+            emitState();
+            return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-get-devices', async () => {
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const deviceResult = await requestApi('/api/devices', { accessToken: validToken });
+            if (!deviceResult.ok) {
+                await applyAuthFailure(deviceResult.error.code);
+                emitState();
+                return { ok: false, error: deviceResult.error };
+            }
+            return respondOk({ devices: deviceResult.data?.devices || [] });
+        });
+
+        handleChannel('cloud-auth-revoke-device', async (payload) => {
+            const targetDeviceId = String(payload?.deviceId ?? '').trim();
+            if (!targetDeviceId) return respondFailure('INVALID_INPUT', '请选择要踢出的设备');
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const revokeResult = await requestApi(`/api/devices/${encodeURIComponent(targetDeviceId)}`, {
+                method: 'DELETE',
+                accessToken: validToken
+            });
+            if (!revokeResult.ok) {
+                await applyAuthFailure(revokeResult.error.code);
+                emitState();
+                return { ok: false, error: revokeResult.error };
+            }
+            if (targetDeviceId === persistedState.deviceId) {
+                await clearSession();
+                return respondOk({ ...getState(), revokedCurrentDevice: true });
+            }
+            await refreshProfileSnapshot();
+            emitState();
+            return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-redeem-code', async (payload) => {
+            const redeemCode = String(payload?.code ?? '').trim();
+            if (!redeemCode) return respondFailure('INVALID_INPUT', '请输入卡密');
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const redeemResult = await requestApi('/api/subscription/redeem', {
+                method: 'POST',
+                accessToken: validToken,
+                body: { code: redeemCode }
+            });
+            if (!redeemResult.ok) {
+                await applyAuthFailure(redeemResult.error.code);
+                emitState();
+                return { ok: false, error: redeemResult.error };
+            }
+            if (redeemResult.data?.subscription) sessionSubscription = redeemResult.data.subscription;
+            if (redeemResult.data?.entitlement) {
+                sessionEntitlement = redeemResult.data.entitlement;
+                entitlementFetchedAt = nowSeconds();
+            }
+            await refreshProfileSnapshot();
+            emitState();
+            return respondOk(getState());
+        });
+    };
+
+    registerAuthHandlers();
+
+    return {
+        init,
+        getState,
+        getValidAccessToken,
+        assertCanCreateProfile,
+        assertCanLaunchProfile
+    };
+}
+
+module.exports = { createCloudAuth };

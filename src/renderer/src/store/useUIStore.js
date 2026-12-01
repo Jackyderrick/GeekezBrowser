@@ -19,6 +19,7 @@ export const useUIStore = defineStore('ui', () => {
     const passwordModalVisible = ref(false);
     const batchAddProxyModalVisible = ref(false);
     const exportSelectModalVisible = ref(false);
+    const cloudAccountModalVisible = ref(false);
     const exportType = ref('all');
     
     // UI Theme & Lang
@@ -94,6 +95,9 @@ export const useUIStore = defineStore('ui', () => {
 
     const openSettings = () => { settingsModalVisible.value = true; };
     const closeSettings = () => { settingsModalVisible.value = false; };
+
+    const openCloudAccount = () => { cloudAccountModalVisible.value = true; };
+    const closeCloudAccount = () => { cloudAccountModalVisible.value = false; };
 
     const setTheme = (newTheme, persist = true) => {
         if (!['geek', 'light', 'dark', 'tech-gray'].includes(newTheme)) return;
@@ -200,6 +204,7 @@ export const useUIStore = defineStore('ui', () => {
         passwordModalVisible,
         batchAddProxyModalVisible,
         exportSelectModalVisible,
+        cloudAccountModalVisible,
         exportType,
         theme,
         lang,
@@ -225,6 +230,8 @@ export const useUIStore = defineStore('ui', () => {
         closeProxyManager,
         openSettings,
         closeSettings,
+        openCloudAccount,
+        closeCloudAccount,
         setTheme,
         setLanguage,
         toggleLang,

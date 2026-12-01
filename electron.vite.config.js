@@ -28,7 +28,8 @@ export default defineConfig({
           'canvas-noise': resolve(__dirname, 'src/main/canvas-noise.js'),
           'media-device-profile': resolve(__dirname, 'src/main/media-device-profile.js'),
           'voice-profile': resolve(__dirname, 'src/main/voice-profile.js'),
-          'worker-fingerprint': resolve(__dirname, 'src/main/worker-fingerprint.js')
+          'worker-fingerprint': resolve(__dirname, 'src/main/worker-fingerprint.js'),
+          'cloud-auth': resolve(__dirname, 'src/main/cloud-auth.js')
         }
       }
     }

@@ -28,6 +28,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
         return () => ipcRenderer.removeListener('sync-settings-applied', listener);
     },
     onApiLaunchProfile: (callback) => ipcRenderer.on('api-launch-profile', (event, id) => callback(id)),
+    onCloudAuthState: (callback) => {
+        const listener = (event, state) => callback(state);
+        ipcRenderer.on('cloud-auth-state', listener);
+        return () => ipcRenderer.removeListener('cloud-auth-state', listener);
+    },
     onExtensionInstallProgress: (callback) => ipcRenderer.on('extension-install-progress', (event, payload) => callback(payload)),
     onProfileLaunchProgress: (callback) => ipcRenderer.on('profile-launch-progress', (event, payload) => callback(payload))
 });

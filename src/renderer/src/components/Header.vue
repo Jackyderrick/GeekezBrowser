@@ -19,6 +19,13 @@
             <div class="logo-text">eek<span class="highlight">EZ</span><span class="ver" id="app-version">{{ appVersion }}</span></div>
         </div>
         <div class="top-actions">
+            <div class="cloud-account-btn" :class="{ 'has-plan': cloudAuthStore.isLoggedIn }" @click="uiStore.openCloudAccount()" :title="accountTitle">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+                <span class="cloud-account-text">{{ accountLabel }}</span>
+            </div>
             <select class="theme-select" v-model="uiStore.theme" @change="uiStore.setTheme(uiStore.theme)" id="themeSelect">
                 <option value="geek">{{ $t('themeGeek') }}</option>
                 <option value="light">{{ $t('themeLight') }}</option>
@@ -59,9 +66,13 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useUIStore } from '../store/useUIStore';
+import { useProfileStore } from '../store/useProfileStore';
+import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { ipcService } from '../services/ipc.service';
 
 const uiStore = useUIStore();
+const profileStore = useProfileStore();
+const cloudAuthStore = useCloudAuthStore();
 const appVersion = ref('');
 const pendingAppVersion = ref('');
 const pendingXrayVersion = ref('');
@@ -71,6 +82,16 @@ const SKIPPED_APP_VERSION_KEY = 'geekez_skipped_version';
 const SKIPPED_XRAY_VERSION_KEY = 'geekez_skipped_xray_version';
 
 const t = (key) => window.t ? window.t(key) : key;
+
+const accountLabel = computed(() => {
+    if (!cloudAuthStore.isLoggedIn) return t('cloudAccountButton');
+    const planLabel = cloudAuthStore.planName || cloudAuthStore.state.entitlement?.planId || '';
+    return `${planLabel} ${profileStore.profiles.length}/${cloudAuthStore.maxProfiles}`;
+});
+
+const accountTitle = computed(() => cloudAuthStore.isLoggedIn
+    ? (cloudAuthStore.state.user?.email || t('cloudAccountTitle'))
+    : t('cloudAccountTitle'));
 
 function normalizeVersion(version) {
     return String(version || '').trim().replace(/^v/i, '');
@@ -292,5 +313,33 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Scoped styles will be migrated later if needed */
+.cloud-account-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+    max-width: 220px;
+}
+
+.cloud-account-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.cloud-account-btn.has-plan {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.cloud-account-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 </style>

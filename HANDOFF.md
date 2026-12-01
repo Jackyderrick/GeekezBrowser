@@ -4,17 +4,17 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by Antigravity，工单 T3 验收通过，已签发 T4 至 WORKORDER.md）
+- **最后更新**：2026-12-02（by Antigravity，工单 T4 验收通过，已签发 T5 至 WORKORDER.md）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已完成 T1（骨架 + D1 7 表）、T2（12 个认证/设备/卡密/管理接口，39 项测试通过）与 T3（平台 R2 预签名同步 API + 单页管理后台 `/admin`，38 项测试通过）
+- **客户端状态**：已完成 T4（`src/main/cloud-auth.js`、Preload IPC、新建/启动环境配额守卫、账号/套餐/卡密/设备管理 UI）
 - **构建状态**：`npm run build` 通过；`npm run dev` 可正常起窗口
-- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T4）
+- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T5）
 
 ## 下一步待办（Next Up）
 
-- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T4（Electron 客户端 `cloud-auth.js` + Preload IPC + 登录/套餐配额/设备管理 UI）
-- [ ] T5：双模式 R2 Store（平台 R2 + BYOC R2）接入现有同步引擎
+- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T5（双模式 R2 Store：平台 R2 + BYOC R2 接入现有同步引擎与设置 UI）
 - [ ] T6：Cloudflare 生产部署（D1/R2/Workers/Secrets）+ 双端全流程验收
 - [ ] 建第一个环境跑 BrowserScan / Pixelscan，记录指纹基线
 
@@ -33,6 +33,11 @@
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → WorkBuddy（T4 验收通过，签发 T5）
+- **完成内容**：验收 T4（`src/main/cloud-auth.js`、单飞刷新、`safeStorage` 加密、新建/启动环境守卫、`CloudAccountModal.vue` 及返工修复的静默登录广播与踢出当前设备边界），提交本地 commit，并在 `WORKORDER.md` 签发 T5。
+- **验证情况**：29/29 核心逻辑校验 + 24/24 本地 Workers 闭环通过，根目录 `npm run build` 0 报错（`out/main/cloud-auth.js` 产出正常），全部新增文件无注释、无 BOM。
+- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T5（双模式 R2 Store 接入现有同步引擎）。
 
 ### 2026-12-02 | Antigravity → WorkBuddy（T3 验收通过，签发 T4）
 - **完成内容**：验收 T3（`aws4fetch` S3v4 预签名、租户前缀隔离、配额拦截、D1 用量同步、`/admin` 单页管理后台），提交本地 commit，并在 `WORKORDER.md` 签发 T4。
@@ -56,9 +61,3 @@
 - **改动文件**：`src/main/kernel-version.js`（新增）、`src/main/fingerprint.js`、`src/main/index.js`、`setup.js`、`electron.vite.config.js`、`src/renderer/src/utils/fingerprintOptions.js`、`src/renderer/src/main.js`、`CreateProfileModal.vue`、`EditProfileModal.vue`
 - **验证情况**：`npm run build` 通过；esbuild 单独打包 `fingerprint.js` 实测：传入 `140` / `147` 均输出 `Chrome/150.0.7871.115`，`tls` 映射为 `chrome`，UA-CH `fullVersionList` 同步；`npm run dev` 起窗口无渲染层报错。**未做真实反检测站点验证**（BrowserScan/Pixelscan），留待下一棒。
 - **交接说明**：`setup.js` 的 Chrome build id 已改为引用 `kernel-version.js` 的 `DEFAULT_CHROME_BUILD_ID`，后续升级内核只改这一处并重跑 `node setup.js`。
-
-### 2026-12-01 | Antigravity → 待接手
-- **完成内容**：修正 `AGENTS.md` 两处节号引用；配置本仓库 `--local` Git 身份并完成初始提交；将 `origin` 切换至 `https://github.com/Jackyderrick/GeekezBrowser.git`（原上游保留为 `upstream`）并推送 `main`；写入首条 `claude-mem` 记忆 `#66`（`project: "geekez-browser"`）。
-- **改动文件**：`AGENTS.md`、`HANDOFF.md`
-- **验证情况**：未改动业务代码，无需构建；远端切换与推送已验证。
-- **交接说明**：仓库已就绪，可直接进入首个业务需求开发。

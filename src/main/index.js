@@ -19,6 +19,7 @@ const xrayRelease = require('./xray-assets');
 const { supportsNativeGlass, getMainWindowMaterialOptions } = require('./native-glass');
 const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-proxy-port');
 const { createProfileSync } = require('./profile-sync');
+const { createCloudAuth } = require('./cloud-auth');
 const { normalizePasskeyStore, createPasskeyManager } = require('./passkeys');
 const { resolveConfiguredLanguage, resolveSystemLanguage } = require('./language');
 const {
@@ -190,6 +191,7 @@ let xrayUpdateInProgress = false;
 const profileResourceWrites = new Set();
 let profileApiQueue = Promise.resolve();
 let configSync = null;
+let cloudAuth = null;
 const passkeyRuntimes = new Map();
 
 function runProfileApiTask(task) {
@@ -2521,6 +2523,15 @@ function profileResourceError(message, status = 400) {
     return Object.assign(new Error(message), { status });
 }
 
+function cloudGuardError(guardResult) {
+    return profileResourceError(`${guardResult.code}: ${guardResult.message}`, 403);
+}
+
+function readCloudGuard() {
+    if (!cloudAuth) return null;
+    return cloudAuth;
+}
+
 function normalizeApiProfileResources(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
         throw profileResourceError('Request body must be a JSON object');
@@ -3817,6 +3828,14 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
 }
 
 app.whenReady().then(async () => {
+    cloudAuth = createCloudAuth({
+        app, safeStorage, ipcMain,
+        broadcast: (channel, payload) => BrowserWindow.getAllWindows().forEach(win => {
+            if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
+        })
+    });
+    cloudAuth.init().catch(() => { });
+
     configSync = createProfileSync({
         app, safeStorage, ipcMain, dialog,
         paths: { DATA_PATH, PROFILES_FILE, SETTINGS_FILE, DEFAULT_PASSWORDS_FILE },
@@ -4677,6 +4696,11 @@ ipcMain.handle('update-profile', (event, updatedProfile) => runProfileApiTask(as
 }));
 ipcMain.handle('save-profile', (event, data) => runProfileApiTask(async () => {
     const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+    const activeCloudAuth = readCloudGuard();
+    if (activeCloudAuth) {
+        const createGuard = activeCloudAuth.assertCanCreateProfile(profiles.length);
+        if (!createGuard.allowed) throw cloudGuardError(createGuard);
+    }
     const settings = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : {};
     let newProfile = await applyDefaultBookmarksToProfile(
         await buildProfileFromInput(data, profiles, settings),
@@ -5653,6 +5677,11 @@ ipcMain.handle('export-data', async (e, type) => {
 
 // --- 核心启动逻辑 ---
 const launchProfileHandler = async (event, profileId, watermarkStyle, preferredLang, launchOptions = {}) => {
+    const activeCloudAuth = readCloudGuard();
+    if (activeCloudAuth) {
+        const launchGuard = activeCloudAuth.assertCanLaunchProfile();
+        if (!launchGuard.allowed) throw cloudGuardError(launchGuard);
+    }
     if (xrayUpdateInProgress) {
         throw profileResourceError('Xray core is being updated; retry launching shortly', 409);
     }

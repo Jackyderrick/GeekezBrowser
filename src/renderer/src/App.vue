@@ -30,6 +30,7 @@
     <AlertModal :class="{ active: uiStore.alertModalVisible }" />
     <InputModal :class="{ active: uiStore.inputModalVisible }" />
     <ProgressModal :class="{ active: uiStore.progressModalVisible }" />
+    <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
     
 
 
@@ -53,17 +54,20 @@ import SettingsModal from './components/SettingsModal.vue';
 import HelpModal from './components/HelpModal.vue';
 import InputModal from './components/InputModal.vue';
 import ProgressModal from './components/ProgressModal.vue';
+import CloudAccountModal from './components/CloudAccountModal.vue';
 import { profileService } from './services/profile.service';
 import { ipcService } from './services/ipc.service';
 import { useUIStore } from './store/useUIStore';
 import { useProxyStore } from './store/useProxyStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { useProfileStore } from './store/useProfileStore';
+import { useCloudAuthStore } from './store/useCloudAuthStore';
 
 const uiStore = useUIStore();
 const proxyStore = useProxyStore();
 const settingsStore = useSettingsStore();
 const profileStore = useProfileStore();
+const cloudAuthStore = useCloudAuthStore();
 
 window.uiStore = uiStore; 
 window.proxyStore = proxyStore;
@@ -72,7 +76,11 @@ window.profileStore = profileStore;
 const showSplash = ref(true);
 const isFadingOut = ref(false);
 let unsubscribeSync;
-onUnmounted(() => unsubscribeSync?.());
+let unsubscribeCloudAuth;
+onUnmounted(() => {
+    unsubscribeSync?.();
+    unsubscribeCloudAuth?.();
+});
 
 onMounted(async () => {
     console.log('[App] Mounted, starting initialization...');
@@ -89,6 +97,8 @@ onMounted(async () => {
 
     // 2. 异步执行初始化
     try {
+        unsubscribeCloudAuth = cloudAuthStore.subscribeStateChanges();
+        cloudAuthStore.refreshState().catch(() => { });
         unsubscribeSync = window.electronAPI?.onSyncSettingsApplied?.(async settings => {
             uiStore.setTheme(settings.theme, false);
             uiStore.setLanguage(settings.lang, false, settings.systemLanguage);
