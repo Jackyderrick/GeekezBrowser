@@ -94,4 +94,4 @@ save_memory({
 ## 5. 红线与注意事项
 
 - **严禁写入凭据**：禁止在 `AGENTS.md`、`HANDOFF.md` 或代码注释中记录任何 Token、密码、API Key、代理节点链接或个人隐私（`package.json` 的 `build.files` 默认包含根目录文件）。
-- **Git Remote 风险**：当前 `origin` 指向原始上游仓库 `https://github.com/EchoHS/GeekezBrowser.git`，未经用户明确确认禁止执行 `git push`。
+- **Git Remote 规范**：`origin` 指向自有仓库 `https://github.com/Jackyderrick/GeekezBrowser.git`，`upstream` 指向原始上游 `https://github.com/EchoHS/GeekezBrowser.git`；严禁向 `upstream` 推送，推送到 `origin` 前也需确认工作区与提交内容无敏感信息。
