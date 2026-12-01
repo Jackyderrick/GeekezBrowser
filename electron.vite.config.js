@@ -13,6 +13,7 @@ export default defineConfig({
           'sync-format': resolve(__dirname, 'src/main/sync-format.js'),
           'sync-revisions': resolve(__dirname, 'src/main/sync-revisions.js'),
           'webdav-store': resolve(__dirname, 'src/main/webdav-store.js'),
+          'r2-store': resolve(__dirname, 'src/main/r2-store.js'),
           'webdav-sync': resolve(__dirname, 'src/main/webdav-sync.js'),
           'profile-sync': resolve(__dirname, 'src/main/profile-sync.js'),
           'passkeys': resolve(__dirname, 'src/main/passkeys.js'),

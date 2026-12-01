@@ -427,5 +427,17 @@ window.zhCN = {
     cloudAuthRequired: "请先登录账号。",
     cloudUserBanned: "账号已被封禁。",
     cloudOfflineExpired: "登录状态已过期，请联网刷新。",
-    cloudProfileLimit: "环境数量已达当前套餐上限。"
+    cloudProfileLimit: "环境数量已达当前套餐上限。",
+    syncSettingsTitle: "云同步",
+    syncProvider: "存储后端",
+    syncProviderPlatform: "平台云同步（Cloudflare R2）",
+    syncProviderByoc: "自有 Cloudflare R2（BYOC）",
+    syncProviderWebdav: "WebDAV",
+    syncR2AccountId: "Account ID",
+    syncR2BucketName: "Bucket Name",
+    syncR2AccessKeyId: "Access Key ID",
+    syncR2SecretAccessKey: "Secret Access Key",
+    syncByocSecretNotice: "Secret Access Key 只保存在加密凭据中，不会写入明文配置文件。",
+    syncPlatformNeedLogin: "请先登录账号再使用平台云同步。",
+    syncPlatformNeedPlan: "当前套餐不包含平台云同步存储。"
 };

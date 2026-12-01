@@ -3,22 +3,29 @@ const path = require('path');
 const fs = require('fs-extra');
 const { syncError, contentHash, validId, validateRecord, deriveSyncKey, encryptSyncData, decryptSyncData } = require('./sync-format');
 const { WebDavStore } = require('./webdav-store');
+const { PlatformR2Store, ByocR2Store } = require('./r2-store');
 const { SyncRevisions, planSync, mapConcurrent } = require('./sync-revisions');
 
+const SYNC_PROVIDERS = ['webdav', 'platform-r2', 'byoc-r2'];
 const uuid = () => crypto.randomUUID();
 const baseline = versions => ({ revision: versions[0].id, heads: versions.map(version => version.id).sort(), hash: versions[0].hash });
 
 class WebDavSync {
-    constructor({ directory, safeStorage, readSnapshot, applyRecords, notify = () => {}, fetchImpl }) {
+    constructor({ directory, safeStorage, cloudAuth, readSnapshot, applyRecords, notify = () => {}, fetchImpl }) {
         this.directory = directory;
         this.safeStorage = safeStorage;
+        this.cloudAuth = cloudAuth;
         this.readSnapshot = readSnapshot;
         this.applyRecords = applyRecords;
         this.notify = notify;
         this.fetchImpl = fetchImpl;
         this.state = { deviceId: uuid(), bases: {}, lastSync: null };
-        this.config = { url: '', folder: 'GeekEZ-Sync', username: '', automatic: false, remember: false };
+        this.config = {
+            provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '',
+            r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', automatic: false, remember: false
+        };
         this.credentials = null;
+        this.connectionSaved = false;
         this.secureStorageAvailable = false;
         this.status = { phase: 'idle', error: '', detail: '', conflicts: 0, deferred: 0 };
         this.plan = null;
@@ -28,6 +35,14 @@ class WebDavSync {
 
     canRemember() {
         return this.secureStorageAvailable;
+    }
+
+    isConnectionConfigured() {
+        if (this.config.provider === 'platform-r2') return Boolean(this.config.folder);
+        if (this.config.provider === 'byoc-r2') {
+            return Boolean(this.config.r2AccountId && this.config.r2BucketName && this.config.r2AccessKeyId);
+        }
+        return Boolean(this.config.url);
     }
 
     async init() {
@@ -44,6 +59,8 @@ class WebDavSync {
         if (await fs.pathExists(file)) {
             const stored = await fs.readJson(file);
             this.config = { ...this.config, ...stored.config };
+            if (!SYNC_PROVIDERS.includes(this.config.provider)) this.config.provider = 'webdav';
+            this.connectionSaved = this.isConnectionConfigured();
             if (stored.credentials && this.canRemember()) {
                 try { this.credentials = JSON.parse(await this.safeStorage.decryptStringAsync(Buffer.from(stored.credentials, 'base64'))); }
                 catch { this.status.error = 'syncUnlockRequired'; }
@@ -65,7 +82,7 @@ class WebDavSync {
     getStatus() {
         return {
             config: { ...this.config }, canRemember: this.canRemember(), unlocked: !!this.credentials,
-            lastSync: this.state.lastSync, ...this.status, busy: this.busy
+            configured: this.connectionSaved, lastSync: this.state.lastSync, ...this.status, busy: this.busy
         };
     }
 
@@ -84,16 +101,26 @@ class WebDavSync {
 
     async saveConfig(input) {
         await this.operation(async () => {
+            const provider = SYNC_PROVIDERS.includes(input.provider) ? input.provider : 'webdav';
             const config = {
-                url: String(input.url || '').trim(), folder: String(input.folder || 'GeekEZ-Sync').trim(),
-                username: String(input.username || ''), automatic: input.automatic === true, remember: input.remember === true
+                provider,
+                url: String(input.url || '').trim(),
+                folder: String(input.folder || 'GeekEZ-Sync').trim(),
+                username: String(input.username || ''),
+                r2AccountId: String(input.r2AccountId || '').trim(),
+                r2BucketName: String(input.r2BucketName || '').trim(),
+                r2AccessKeyId: String(input.r2AccessKeyId || '').trim(),
+                automatic: input.automatic === true,
+                remember: input.remember === true
             };
-            const same = ['url', 'folder', 'username'].every(key => config[key] === this.config[key]);
+            const targetFields = ['provider', 'url', 'folder', 'username', 'r2AccountId', 'r2BucketName', 'r2AccessKeyId'];
+            const same = targetFields.every(key => config[key] === this.config[key]);
             const credentials = {
                 password: input.password || (same ? this.credentials?.password : '') || '',
-                passphrase: input.passphrase || (same ? this.credentials?.passphrase : '') || ''
+                passphrase: input.passphrase || (same ? this.credentials?.passphrase : '') || '',
+                r2SecretAccessKey: input.r2SecretAccessKey || (same ? this.credentials?.r2SecretAccessKey : '') || ''
             };
-            new WebDavStore({ ...config, ...credentials }, this.fetchImpl);
+            this.createStore(config, credentials);
             await deriveSyncKey(credentials.passphrase);
             if (config.remember && !this.canRemember()) throw syncError('syncKeychainUnavailable');
             const stored = { config };
@@ -105,6 +132,7 @@ class WebDavSync {
             }
             this.config = config;
             this.credentials = credentials;
+            this.connectionSaved = true;
             this.plan = null;
             this.importPlan = null;
             this.connectionTested = false;
@@ -118,13 +146,17 @@ class WebDavSync {
     async disconnect() {
         await this.operation(async () => {
             clearTimeout(this.timer);
-            const config = { url: '', folder: 'GeekEZ-Sync', username: '', automatic: false, remember: false };
+            const config = {
+                provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '',
+                r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', automatic: false, remember: false
+            };
             const state = { deviceId: this.state.deviceId, bases: {}, lastSync: null };
             await this.atomicJson('connection.json', { config });
             await this.atomicJson('state-v3.json', state);
             this.config = config;
             this.state = state;
             this.credentials = this.plan = this.importPlan = null;
+            this.connectionSaved = false;
             this.connectionTested = false;
             this.revisions = null;
             this.setStatus({ phase: 'disconnected', conflicts: 0, deferred: 0 });
@@ -140,9 +172,20 @@ class WebDavSync {
         this.schedule();
     }
 
+    createStore(config = this.config, credentials = this.credentials) {
+        if (!credentials) throw syncError('syncUnlockRequired');
+        if (config.provider === 'platform-r2') {
+            return new PlatformR2Store({ folder: config.folder, cloudAuth: this.cloudAuth }, this.fetchImpl);
+        }
+        if (config.provider === 'byoc-r2') {
+            return new ByocR2Store({ ...config, r2SecretAccessKey: credentials.r2SecretAccessKey }, this.fetchImpl);
+        }
+        return new WebDavStore({ ...config, ...credentials }, this.fetchImpl);
+    }
+
     store() {
         if (!this.credentials) throw syncError('syncUnlockRequired');
-        this.revisions ||= new SyncRevisions(new WebDavStore({ ...this.config, ...this.credentials }, this.fetchImpl), this.credentials.passphrase);
+        this.revisions ||= new SyncRevisions(this.createStore(), this.credentials.passphrase);
         return this.revisions.store;
     }
 

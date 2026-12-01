@@ -424,7 +424,19 @@ const enTranslations = {
     cloudAuthRequired: "Sign in to your account first.",
     cloudUserBanned: "This account is banned.",
     cloudOfflineExpired: "Sign-in expired. Connect to the network to refresh.",
-    cloudProfileLimit: "Environment count reached the plan limit."
+    cloudProfileLimit: "Environment count reached the plan limit.",
+    syncSettingsTitle: "Cloud Sync",
+    syncProvider: "Storage Backend",
+    syncProviderPlatform: "Platform Sync (Cloudflare R2)",
+    syncProviderByoc: "Own Cloudflare R2 (BYOC)",
+    syncProviderWebdav: "WebDAV",
+    syncR2AccountId: "Account ID",
+    syncR2BucketName: "Bucket Name",
+    syncR2AccessKeyId: "Access Key ID",
+    syncR2SecretAccessKey: "Secret Access Key",
+    syncByocSecretNotice: "The secret key is stored only in the encrypted credentials. It is never written to the plain configuration file.",
+    syncPlatformNeedLogin: "Sign in to use platform sync.",
+    syncPlatformNeedPlan: "The current plan does not include platform sync storage."
 };
 
 // Global i18n Manager

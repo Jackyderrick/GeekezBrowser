@@ -3837,7 +3837,7 @@ app.whenReady().then(async () => {
     cloudAuth.init().catch(() => { });
 
     configSync = createProfileSync({
-        app, safeStorage, ipcMain, dialog,
+        app, safeStorage, cloudAuth, ipcMain, dialog,
         paths: { DATA_PATH, PROFILES_FILE, SETTINGS_FILE, DEFAULT_PASSWORDS_FILE },
         helpers: {
             runProfileApiTask, readEncryptedPasswords, readDefaultPasswordSettings, normalizeDefaultPasswords,

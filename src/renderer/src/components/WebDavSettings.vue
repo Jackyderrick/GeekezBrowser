@@ -1,24 +1,45 @@
 <template>
     <details class="advanced-group webdav-settings">
         <summary class="advanced-summary">
-            <h3><Cloud :size="17" aria-hidden="true" />WebDAV</h3>
+            <h3><Cloud :size="17" aria-hidden="true" />{{ $t('syncSettingsTitle') }}</h3>
             <span class="sync-status" :class="{ failed: status.error }" role="status">{{ $t(status.error || 'syncPhase_' + (status.phase || 'idle')) }}</span>
             <ChevronDown :size="16" class="advanced-chevron" aria-hidden="true" />
         </summary>
         <div class="advanced-content">
+            <div class="sync-provider-row">
+                <label for="sync-provider">{{ $t('syncProvider') }}</label>
+                <select id="sync-provider" v-model="form.provider" :disabled="busy">
+                    <option value="platform-r2">{{ $t('syncProviderPlatform') }}</option>
+                    <option value="byoc-r2">{{ $t('syncProviderByoc') }}</option>
+                    <option value="webdav">{{ $t('syncProviderWebdav') }}</option>
+                </select>
+            </div>
+            <p v-if="form.provider === 'platform-r2' && !platformReady" class="setting-notice sync-platform-notice">
+                <span>{{ cloudAuth.state.authenticated ? $t('syncPlatformNeedPlan') : $t('syncPlatformNeedLogin') }}</span>
+                <button class="outline" type="button" @click="ui.openCloudAccount()">{{ $t('cloudOpenAccount') }}</button>
+            </p>
             <form @submit.prevent="saveConnection">
                 <div class="sync-fields">
-                    <label class="sync-wide">{{ $t('syncAddress') }}<input v-model="form.url" type="url" placeholder="https://dav.example.com/remote.php/dav/files/user/" autocomplete="url" spellcheck="false" :disabled="busy"></label>
+                    <label v-if="form.provider === 'webdav'" class="sync-wide">{{ $t('syncAddress') }}<input v-model="form.url" type="url" placeholder="https://dav.example.com/remote.php/dav/files/user/" autocomplete="url" spellcheck="false" :disabled="busy"></label>
+                    <template v-if="form.provider === 'webdav'">
+                        <label>{{ $t('syncUsername') }}<input v-model="form.username" type="text" autocomplete="off" :disabled="busy"></label>
+                        <label>{{ $t('syncServerPassword') }}<input v-model="form.password" type="password" autocomplete="new-password" :placeholder="status.unlocked ? $t('syncSavedSecret') : ''" :disabled="busy"></label>
+                    </template>
+                    <template v-else-if="form.provider === 'byoc-r2'">
+                        <label>{{ $t('syncR2AccountId') }}<input v-model="form.r2AccountId" type="text" autocomplete="off" spellcheck="false" :disabled="busy"></label>
+                        <label>{{ $t('syncR2BucketName') }}<input v-model="form.r2BucketName" type="text" autocomplete="off" spellcheck="false" :disabled="busy"></label>
+                        <label>{{ $t('syncR2AccessKeyId') }}<input v-model="form.r2AccessKeyId" type="text" autocomplete="off" spellcheck="false" :disabled="busy"></label>
+                        <label>{{ $t('syncR2SecretAccessKey') }}<input v-model="form.r2SecretAccessKey" type="password" autocomplete="new-password" :placeholder="status.unlocked ? $t('syncSavedSecret') : ''" :disabled="busy"></label>
+                    </template>
                     <label class="sync-wide">{{ $t('syncFolder') }}<input v-model="form.folder" type="text" placeholder="GeekEZ-Sync" spellcheck="false" :disabled="busy"></label>
-                    <label>{{ $t('syncUsername') }}<input v-model="form.username" type="text" autocomplete="off" :disabled="busy"></label>
-                    <label>{{ $t('syncServerPassword') }}<input v-model="form.password" type="password" autocomplete="new-password" :placeholder="status.unlocked ? $t('syncSavedSecret') : ''" :disabled="busy"></label>
                     <label class="sync-wide">{{ $t('syncPassphrase') }}<input v-model="form.passphrase" type="password" minlength="12" autocomplete="new-password" :placeholder="status.unlocked ? $t('syncSavedSecret') : $t('syncPassphrasePlaceholder')" :disabled="busy"></label>
                 </div>
+                <p v-if="form.provider === 'byoc-r2'" class="setting-message">{{ $t('syncByocSecretNotice') }}</p>
                 <p class="setting-message">{{ $t('syncPassphraseNotice') }}</p>
                 <label class="setting-row"><span>{{ $t('syncRemember') }}</span><input class="setting-switch" type="checkbox" role="switch" v-model="form.remember" :disabled="busy || !status.canRemember"></label>
                 <label class="setting-row"><span>{{ $t('syncAutomatic') }}</span><input class="setting-switch" type="checkbox" role="switch" v-model="form.automatic" :disabled="busy"></label>
                 <div class="setting-actions">
-                    <button v-if="status.config.url" class="outline" type="button" :disabled="busy" @click="disconnect"><Unplug :size="15" />{{ $t('syncDisconnect') }}</button>
+                    <button v-if="status.configured" class="outline" type="button" :disabled="busy" @click="disconnect"><Unplug :size="15" />{{ $t('syncDisconnect') }}</button>
                     <button class="outline" type="button" :disabled="busy || !status.unlocked || dirty" @click="testConnection"><PlugZap :size="15" />{{ $t('syncTest') }}</button>
                     <button class="primary" type="submit" :disabled="busy"><Save :size="15" />{{ $t('syncSaveConnection') }}</button>
                 </div>
@@ -80,16 +101,24 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { Cloud, PlugZap, Unplug, Save, RefreshCw, History, Download, Upload, X, Check, RotateCcw, ChevronDown } from '@lucide/vue';
 import { ipcService } from '../services/ipc.service';
 import { useUIStore } from '../store/useUIStore';
+import { useCloudAuthStore } from '../store/useCloudAuthStore';
 const ui = useUIStore();
-const status = ref({ config: {}, canRemember: false, unlocked: false, phase: 'idle' });
-const form = reactive({ url: '', folder: 'GeekEZ-Sync', username: '', password: '', passphrase: '', automatic: false, remember: false });
+const cloudAuth = useCloudAuthStore();
+const platformReady = computed(() => cloudAuth.state.authenticated === true && cloudAuth.state.entitlement?.allowPlatformR2 === true);
+const status = ref({ config: {}, canRemember: false, unlocked: false, configured: false, phase: 'idle' });
+const form = reactive({
+    provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '', password: '',
+    r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', r2SecretAccessKey: '',
+    passphrase: '', automatic: false, remember: false
+});
 const working = ref(false);
 const plan = ref(null);
 const choices = reactive({});
 const versions = ref(null);
 const dialog = ref(null);
 const busy = computed(() => working.value || status.value.busy);
-const dirty = computed(() => ['url', 'folder', 'username', 'automatic', 'remember'].some(key => form[key] !== status.value.config[key]) || !!form.password || !!form.passphrase);
+const dirty = computed(() => ['provider', 'url', 'folder', 'username', 'r2AccountId', 'r2BucketName', 'r2AccessKeyId', 'automatic', 'remember']
+    .some(key => form[key] !== status.value.config[key]) || !!form.password || !!form.passphrase || !!form.r2SecretAccessKey);
 const dialogOpen = computed(() => !!versions.value || !!plan.value && !plan.value.remoteEmpty);
 const conflictRows = computed(() => (plan.value?.rows || []).filter(row => ['conflict', 'removed'].includes(row.action)));
 const summary = computed(() => ['upload', 'download', 'unchanged', 'conflict', 'removed', 'deferred']
@@ -97,6 +126,7 @@ const summary = computed(() => ['upload', 'download', 'unchanged', 'conflict', '
 const date = value => new Date(value).toLocaleString(ui.lang === 'en' ? 'en-US' : 'zh-CN');
 const remoteLabel = version => `${date(version.at)} / ${version.device?.slice(0, 6) || version.id.slice(0, 6)}`;
 let unsubscribe;
+let unsubscribeCloudAuth;
 let disposed = false;
 let previousFocus;
 watch(dialogOpen, async open => {
@@ -140,7 +170,7 @@ async function saveConnection() {
     const result = await run('config-sync-save', form);
     if (!result) return;
     status.value = result;
-    Object.assign(form, result.config, { password: '', passphrase: '' });
+    Object.assign(form, result.config, { password: '', passphrase: '', r2SecretAccessKey: '' });
     plan.value = null;
     versions.value = null;
 }
@@ -149,7 +179,7 @@ function disconnect() {
         const result = await run('config-sync-disconnect');
         if (!result) return;
         status.value = result;
-        Object.assign(form, result.config, { password: '', passphrase: '' });
+        Object.assign(form, result.config, { password: '', passphrase: '', r2SecretAccessKey: '' });
         plan.value = versions.value = null;
     });
 }
@@ -207,10 +237,13 @@ onMounted(async () => {
     const result = await run('config-sync-status');
     if (result) { status.value = result; Object.assign(form, result.config); }
     unsubscribe = window.electronAPI?.onConfigSyncStatus?.(value => { status.value = value; });
+    cloudAuth.refreshState().catch(() => {});
+    unsubscribeCloudAuth = cloudAuth.subscribeStateChanges();
 });
 onUnmounted(() => {
     disposed = true;
     unsubscribe?.();
+    unsubscribeCloudAuth?.();
     if (plan.value) invoke('config-sync-cancel', { id: plan.value.id }).catch(() => {});
 });
 </script>
@@ -218,6 +251,10 @@ onUnmounted(() => {
 <style scoped>
 .sync-status { margin-left: auto; color: var(--text-secondary); font-weight: 400; font-size: 11px; text-align: right; max-width: 48%; overflow-wrap: anywhere; }
 .sync-status.failed { color: var(--danger, #dc4157); }
+.sync-provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: 12px; color: var(--text-secondary); }
+.sync-provider-row select { width: auto; max-width: 68%; margin: 0; padding: 8px; font-size: 12px; }
+.sync-platform-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sync-platform-notice button { min-height: 30px; padding: 0 10px; }
 .sync-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .sync-fields label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-secondary); }
 .sync-fields input { width: 100%; box-sizing: border-box; font-size: 12px; padding: 9px 10px; margin: 0; border-radius: 6px; }

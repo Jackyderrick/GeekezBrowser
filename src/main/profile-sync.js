@@ -52,7 +52,7 @@ function restoreBookmarks(tree, normalizeBookmarksDocument) {
     return document;
 }
 
-function createProfileSync({ app, safeStorage, ipcMain, dialog, paths, helpers, broadcast, fetchImpl }) {
+function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths, helpers, broadcast, fetchImpl }) {
     const { DATA_PATH, PROFILES_FILE, SETTINGS_FILE, DEFAULT_PASSWORDS_FILE } = paths;
     const {
         runProfileApiTask, readEncryptedPasswords, readDefaultPasswordSettings, normalizeDefaultPasswords, readPasskeyStore,
@@ -184,7 +184,7 @@ function createProfileSync({ app, safeStorage, ipcMain, dialog, paths, helpers, 
 
     const sync = new WebDavSync({
         directory: path.join(app.getPath('userData'), 'config-sync', contentHash(DATA_PATH).slice(0, 16)),
-        safeStorage, readSnapshot: () => runProfileApiTask(readSnapshot), applyRecords,
+        safeStorage, cloudAuth, readSnapshot: () => runProfileApiTask(readSnapshot), applyRecords,
         notify: status => broadcast('config-sync-status', status), fetchImpl
     });
     const register = (name, handler) => ipcMain.handle(name, async (event, input) => {
