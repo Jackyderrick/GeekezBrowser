@@ -173,7 +173,7 @@ onMounted(async () => {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: 16px 18px 0;
+    padding: 16px 20px 14px;
     background: var(--canvas);
     overflow: hidden;
 }

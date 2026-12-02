@@ -100,7 +100,8 @@ onMounted(() => {
 
 .version-pill {
     padding: 1px 6px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 10.5px;
     color: var(--text-muted);
     background: var(--canvas);
@@ -128,9 +129,9 @@ onMounted(() => {
 }
 
 .sync-pill.ready {
-    color: #087F23;
-    background: var(--success-soft);
-    border-color: #B7EDC0;
+    color: #067647;
+    background: #ECFDF3;
+    border-color: #ABEFC6;
 }
 
 .sync-dot {
@@ -141,8 +142,19 @@ onMounted(() => {
 }
 
 .sync-pill.ready .sync-dot {
-    background: var(--success);
-    box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.12);
+    background: #12B76A;
+    animation: sync-dot-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes sync-dot-pulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.55;
+        transform: scale(0.86);
+    }
 }
 
 .lang-button {

@@ -6,10 +6,19 @@
                 <span class="total-pill">{{ profileStore.profiles.length }} {{ $t('profileCountUnit') }}</span>
             </div>
             <div class="title-stats">
-                <span class="stat-dot"></span>
-                <span>{{ $t('runningCount') }} {{ profileStore.runningIds.length }} {{ $t('deviceUnit') }}</span>
-                <span class="stat-divider">/</span>
-                <span>{{ $t('idleCount') }} {{ idleCount }} {{ $t('deviceUnit') }}</span>
+                <span class="stat-item">
+                    <span class="stat-dot running"></span>
+                    <span>{{ $t('runningCount') }}</span>
+                    <span class="stat-value">{{ profileStore.runningIds.length }}</span>
+                    <span>{{ $t('deviceUnit') }}</span>
+                </span>
+                <span class="stat-divider">|</span>
+                <span class="stat-item">
+                    <span class="stat-dot idle"></span>
+                    <span>{{ $t('idleCount') }}</span>
+                    <span class="stat-value">{{ idleCount }}</span>
+                    <span>{{ $t('deviceUnit') }}</span>
+                </span>
             </div>
         </div>
 
@@ -21,12 +30,14 @@
                         <path d="m20 20-3.6-3.6" />
                     </svg>
                     <input
+                        ref="searchInputRef"
                         v-model="searchText"
                         type="text"
                         class="search-input"
                         :placeholder="$t('searchPlaceholder')"
                         @input="handleSearch"
                     >
+                    <span class="search-kbd" aria-hidden="true">Ctrl K</span>
                 </div>
 
                 <select v-model="selectedTag" class="tag-select">
@@ -88,7 +99,7 @@
                     <button class="primary" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
                     <button class="outline" :disabled="batchBusy" @click="handleBatchStop">{{ $t('batchStop') }}</button>
                     <button class="outline" :disabled="batchBusy" @click="handleBatchExportCookies">{{ $t('batchExportCookies') }}</button>
-                    <button class="danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
+                    <button class="soft-danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
                 </div>
             </div>
         </div>
@@ -112,6 +123,7 @@ const cloudAuthStore = useCloudAuthStore();
 const translate = (key) => (window.t ? window.t(key) : key);
 
 const searchText = ref(profileStore.searchText);
+const searchInputRef = ref(null);
 const transferMenuVisible = ref(false);
 const batchBusy = ref(false);
 
@@ -301,16 +313,47 @@ function handleDocumentPointerDown(event) {
     closeTransferMenu();
 }
 
+function hasActiveModal() {
+    const modalFlags = [
+        uiStore.addModalVisible,
+        uiStore.editModalVisible,
+        uiStore.proxyModalVisible,
+        uiStore.exportModalVisible,
+        uiStore.settingsModalVisible,
+        uiStore.alertModalVisible,
+        uiStore.confirmModalVisible,
+        uiStore.subEditModalVisible,
+        uiStore.passwordModalVisible,
+        uiStore.batchAddProxyModalVisible,
+        uiStore.exportSelectModalVisible,
+        uiStore.cloudAccountModalVisible,
+        uiStore.cookieImportModalVisible,
+        uiStore.progressModalVisible
+    ];
+    return modalFlags.some(Boolean);
+}
+
+function handleSearchShortcut(event) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (String(event.key || '').toLowerCase() !== 'k') return;
+    if (hasActiveModal()) return;
+    event.preventDefault();
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+}
+
 watch(() => profileStore.searchText, (value) => {
     if (value !== searchText.value) searchText.value = value;
 });
 
 onMounted(() => {
     document.addEventListener('pointerdown', handleDocumentPointerDown);
+    window.addEventListener('keydown', handleSearchShortcut);
 });
 
 onUnmounted(() => {
     document.removeEventListener('pointerdown', handleDocumentPointerDown);
+    window.removeEventListener('keydown', handleSearchShortcut);
 });
 </script>
 
@@ -346,31 +389,59 @@ onUnmounted(() => {
 
 .total-pill {
     padding: 2px 8px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
     font-weight: 600;
     color: var(--accent);
     background: var(--accent-soft);
-    border: 1px solid #D6E4FF;
+    border: 1px solid var(--accent-border);
     border-radius: 999px;
 }
 
 .title-stats {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 9px;
+    padding: 4px 12px;
     font-size: 11.5px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    box-shadow: 0 1px 2px rgba(24, 29, 38, 0.03);
+}
+
+.stat-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
 }
 
 .stat-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--success);
+}
+
+.stat-dot.running {
+    background: #12B76A;
+}
+
+.stat-dot.idle {
+    background: #86909C;
+}
+
+.stat-value {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--text-primary);
 }
 
 .stat-divider {
-    color: #C9CDD4;
+    color: #D3D9E4;
 }
 
 .filter-card {
@@ -406,21 +477,38 @@ onUnmounted(() => {
     pointer-events: none;
 }
 
-.search-input {
+.search-field .search-input[type="text"] {
     height: 30px;
     margin: 0;
-    padding-left: 30px;
-    background: var(--canvas);
-    border-color: transparent;
+    padding: 0 54px 0 30px;
+    background: #F7F9FC;
+    border: 1px solid var(--border);
 }
 
-.search-input:hover {
-    background: var(--surface-hover);
+.search-field .search-input[type="text"]:hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
 }
 
-.search-input:focus {
+.search-field .search-input[type="text"]:focus {
     background: var(--card-bg);
     border-color: var(--accent);
+}
+
+.search-kbd {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    padding: 1px 5px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    pointer-events: none;
 }
 
 .tag-select {
@@ -430,8 +518,8 @@ onUnmounted(() => {
     margin: 0;
     padding: 0 8px;
     font-size: 11.5px;
-    background: var(--canvas);
-    border-color: transparent;
+    background: #F7F9FC;
+    border: 1px solid var(--border);
     cursor: pointer;
 }
 
@@ -462,7 +550,7 @@ onUnmounted(() => {
 .view-button.active {
     color: var(--accent);
     background: var(--card-bg);
-    box-shadow: 0 1px 2px rgba(29, 33, 41, 0.1);
+    box-shadow: 0 1px 2px rgba(24, 29, 38, 0.1);
 }
 
 .transfer-wrap {
@@ -545,10 +633,12 @@ onUnmounted(() => {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
     font-weight: 700;
     color: #FFFFFF;
-    background: var(--accent);
+    background: #2468F2;
     border-radius: 5px;
 }
 

@@ -2,10 +2,10 @@
     <div class="profile-card" :class="{ selected: isSelected }">
         <div class="card-head">
             <input type="checkbox" class="card-check" :checked="isSelected" @change="profileStore.toggleSelected(profile.id)">
-            <span class="card-avatar" :style="avatarStyle">{{ avatarLetter }}</span>
+            <span class="card-avatar" :class="{ accent: isRunning || isSelected }">{{ avatarLetter }}</span>
             <div class="card-title">
                 <span class="card-name" :title="profile.name">{{ profile.name }}</span>
-                <span class="card-id" :title="profile.id">ID: {{ profile.id }}</span>
+                <span class="card-id" :title="`${profile.id} · Core ${kernelMajor}`">{{ profile.id }} · Core {{ kernelMajor }}</span>
             </div>
             <span v-if="isRunning" class="card-status running">{{ $t('runningStatus') }}</span>
             <span v-else-if="isLaunching" class="card-status launching">{{ $t('launchingStatus') }}</span>
@@ -13,10 +13,9 @@
         </div>
 
         <div class="card-meta">
-            <span class="meta-chip" :class="{ ready: cookieCount > 0 }">
-                {{ cookieCount > 0 ? `${$t('cookieReady')} · ${cookieCount}` : $t('cookieNone') }}
-            </span>
-            <span class="meta-chip proxy">{{ proxyProto }} {{ proxyHost }}</span>
+            <span v-if="cookieCount > 0" class="meta-chip ready">{{ $t('cookieReady') }} · <span class="meta-count">{{ cookieCount }}{{ $t('cookieUnit') }}</span></span>
+            <span v-else class="meta-chip">{{ $t('cookieNone') }}</span>
+            <span class="meta-chip proxy">{{ proxyChipText }}</span>
         </div>
 
         <div v-if="(profile.tags || []).length" class="card-tags">
@@ -26,10 +25,10 @@
         <div v-else class="card-tags empty">{{ $t('columnTags') }} —</div>
 
         <div class="card-actions">
-            <button v-if="isRunning" class="outline card-button" @click="handleClose">{{ $t('closeAction') }}</button>
+            <button v-if="isRunning" class="soft-danger card-button" @click="handleClose">{{ $t('closeAction') }}</button>
             <button v-else class="primary card-button" :disabled="isLaunching" @click="handleOpen">{{ $t('openAction') }}</button>
             <button class="outline card-button" @click="handleEdit">{{ $t('editAction') }}</button>
-            <button class="danger card-button narrow" @click="handleDelete">
+            <button class="soft-danger card-button narrow" @click="handleDelete">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" />
                 </svg>
@@ -50,7 +49,8 @@ const props = defineProps({
     profile: { type: Object, required: true },
     isRunning: { type: Boolean, default: false },
     isLaunching: { type: Boolean, default: false },
-    isSelected: { type: Boolean, default: false }
+    isSelected: { type: Boolean, default: false },
+    kernelMajor: { type: Number, default: 150 }
 });
 
 const uiStore = useUIStore();
@@ -60,13 +60,6 @@ const cloudAuthStore = useCloudAuthStore();
 const translate = (key) => (window.t ? window.t(key) : key);
 
 const avatarLetter = computed(() => String(props.profile.name || 'G').trim().charAt(0).toUpperCase() || 'G');
-const avatarStyle = computed(() => {
-    const palette = ['#2468F2', '#7B61FF', '#00A6A6', '#E37318', '#C4314B', '#2E7D32'];
-    let hash = 0;
-    const text = String(props.profile.name || props.profile.id || '');
-    for (let index = 0; index < text.length; index += 1) hash = (hash * 31 + text.charCodeAt(index)) % 9973;
-    return { background: palette[hash % palette.length] };
-});
 const cookieCount = computed(() => Math.max(0, Number(props.profile.cookieCount) || 0));
 
 const proxyParts = computed(() => {
@@ -82,6 +75,8 @@ const proxyParts = computed(() => {
 
 const proxyProto = computed(() => proxyParts.value.proto);
 const proxyHost = computed(() => proxyParts.value.host);
+const isDirectProxy = computed(() => !String(props.profile.proxyStr || '').trim());
+const proxyChipText = computed(() => (isDirectProxy.value ? proxyProto.value : `${proxyProto.value} ${proxyHost.value}`));
 
 function requireLogin() {
     if (cloudAuthStore.isLoggedIn) return true;
@@ -133,7 +128,7 @@ function handleDelete() {
 
 .profile-card:hover {
     border-color: var(--border-strong);
-    box-shadow: 0 4px 14px rgba(29, 33, 41, 0.07);
+    box-shadow: 0 4px 14px rgba(24, 29, 38, 0.07);
 }
 
 .profile-card.selected {
@@ -165,8 +160,16 @@ function handleDelete() {
     justify-content: center;
     font-size: 12px;
     font-weight: 700;
-    color: #FFFFFF;
+    color: var(--text-primary);
+    background: #F3F5F8;
+    border: 1px solid var(--border);
     border-radius: 8px;
+}
+
+.card-avatar.accent {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
 }
 
 .card-title {
@@ -186,7 +189,8 @@ function handleDelete() {
 }
 
 .card-id {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 10.5px;
     color: var(--text-muted);
     overflow: hidden;
@@ -196,28 +200,34 @@ function handleDelete() {
 
 .card-status {
     flex: 0 0 auto;
-    height: 19px;
-    padding: 0 6px;
+    height: 22px;
+    padding: 0 9px;
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     font-size: 10.5px;
     font-weight: 500;
-    border-radius: 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
 }
 
 .card-status.idle {
-    color: var(--text-muted);
-    background: #F2F4F8;
+    color: #4E5969;
+    background: #F3F5F8;
+    border-color: #E5E8EF;
 }
 
 .card-status.running {
-    color: #087F23;
-    background: var(--success-soft);
+    color: #067647;
+    background: #ECFDF3;
+    border-color: #ABEFC6;
 }
 
 .card-status.launching {
     color: #A15C00;
-    background: var(--warning-soft);
+    background: #FFF7E8;
+    border-color: #FFE0B2;
 }
 
 .card-meta {
@@ -228,20 +238,29 @@ function handleDelete() {
 }
 
 .meta-chip {
-    height: 20px;
-    padding: 0 7px;
+    height: 22px;
+    padding: 0 8px;
     display: inline-flex;
     align-items: center;
+    gap: 4px;
     font-size: 10.5px;
     color: var(--text-muted);
-    background: #F2F4F8;
-    border-radius: 4px;
+    background: #F3F5F8;
+    border: 1px solid var(--border);
+    border-radius: 5px;
     white-space: nowrap;
 }
 
 .meta-chip.ready {
-    color: #087F23;
-    background: var(--success-soft);
+    color: var(--text-primary);
+    background: #F8FAFC;
+    border-color: #DCE3EE;
+}
+
+.meta-chip.ready .meta-count {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
 }
 
 .meta-chip.proxy {
@@ -249,6 +268,7 @@ function handleDelete() {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 62%;
+    font-variant-numeric: tabular-nums;
 }
 
 .card-tags {
@@ -267,15 +287,17 @@ function handleDelete() {
 .card-tag {
     padding: 1px 6px;
     font-size: 10.5px;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border-radius: 4px;
+    font-weight: 500;
+    color: #475467;
+    background: #F3F5F8;
+    border: 1px solid var(--border);
+    border-radius: 5px;
     white-space: nowrap;
 }
 
 .card-tag.more {
     color: var(--text-muted);
-    background: #F2F4F8;
+    background: #F3F5F8;
 }
 
 .card-actions {

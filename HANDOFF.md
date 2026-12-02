@@ -4,17 +4,17 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by Antigravity，工单 T11 二次验收通过并推送，二期 T9–T11 收官并重打 Windows x64 安装包）
+- **最后更新**：2026-12-02（by Antigravity，工单 T12 二次验收通过并推送，Taste-Design v2 审美精修落地并重打 Windows x64 安装包）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固与远端 D1 迁移 `0002`（Worker 版本 `a6c69553-a2a9-4d11-b36d-ac7287270b1e`，`sync_upload_reservations` 已生效）。
-- **客户端状态**：一期（T4–T8）与二期（T9–T11）全部完成：AdsPower 浅色双栏工作台（`Sidebar.vue` + 固定列宽环境表 + 底部配额卡）、10 项冗余/泄流入口与主进程原上游更新模块（`release-check.js`）清理、多格式 Cookie 引擎（`profile-cookies.js` + `CookieImportModal.vue` + `sync-format v3` 加密种子云同步 + `startupUrls`）、新建/编辑浅色分组表单（三态代理校验、初始 Cookie 失败自动回滚、批量配额前置拦截），中英文 `616/616` 键对齐。
-- **构建状态**：`npm run build` 通过；已重新生成 `dist/GeekEZ Browser-1.8.2-x64.exe`
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）与 Taste-Design v2 审美精修（T12）全部完成：离线 `Geist` + `JetBrains Mono` 等宽表格数字栈、单主色秩序（中性灰 `#F3F5F8` 头像与分组标签、低噪警示红关闭按钮）、左栏品牌区与全宽配额卡、`Ctrl+K` 搜索聚焦、`.table-scroll` 纵向滚动与吸顶表头，中英文 `617/617` 键对齐。
+- **构建状态**：`npm run build` 通过；已重新生成含 T12 精修的 `dist/GeekEZ Browser-1.8.2-x64.exe`
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
-- [x] 二期 T9–T11（多格式 Cookie 引擎 + AdsPower 浅色工作台 + 新建/编辑弹窗重构 + Windows x64 安装包）已验收发版
+- [x] 二期 T9–T11 与 T12（Taste-Design v2 浅色工作台审美精修 + Windows x64 安装包）已验收发版
 - [ ] 安装新版 `dist/GeekEZ Browser-1.8.2-x64.exe`，创建首个环境跑 BrowserScan / Pixelscan 记录指纹基线
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -31,8 +31,14 @@
 - renderer dev server 已固定绑定 `127.0.0.1`：本机 `localhost` 优先解析到 IPv6，Electron 走 IPv4 会 `ERR_CONNECTION_REFUSED`。
 - 安装依赖时用了 npmmirror 源，`npm install` 会改写根目录 `package-lock.json` 里的 `peer` 标记（无 URL 变更），已回退避免噪声提交。
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
+- 全局 `index.html` 的 `button` 默认带 `display: inline-flex; align-items: center;`；若把 `<button>` 用作纵向多行卡片容器（`flex-direction: column`），必须显式加 `align-items: stretch; width: 100%;`，否则内部子块会水平收缩居中（T12 左栏配额条踩中并修复）。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → 结单（T12 二次验收通过并推送，Taste-Design v2 审美精修发版）
+- **完成内容**：验收 T12 及截图审查发现的 3 项细节返工（`index.html` 离线 `Geist` + `JetBrains Mono` 等宽数字令牌与触觉微高光按钮、`Sidebar.vue` 顶部品牌区与底部全宽配额条、`Toolbar.vue` 胶囊统计与 `Ctrl+K` 搜索聚焦、`ProfileList.vue` / `ProfileCard.vue` 中性灰头像与标签、软警示红关闭按钮、`.table-scroll` 吸顶滚动层、单行 `ID · Core 150`、中文 `statusReady` 改为「空闲」），提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
+- **验证情况**：60/60 双视口（1280x800 / 1440x900）无头渲染与滚动断言通过，中英文 `617/617` 键对齐，禁用字体/彩虹色/外部网络请求 0 命中，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
+- **交接说明**：T12 已结单，工作区干净无待办工单。
 
 ### 2026-12-02 | Antigravity → 结单（T11 二次验收通过并推送，二期 T9–T11 收官发版）
 - **完成内容**：验收 T11 及 3 项返工修复（新增 `CookieImportModal.vue` 并支持实时刷新顶部条数徽章、重构 `CreateProfileModal.vue` 含初始 Cookie 失败回滚与批量配额前置拦截、重构 `EditProfileModal.vue` 含空代理防直连泄漏校验、清理 `src/main/release-check.js` 与死更新通道、中英文 616 键对齐），推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
@@ -53,8 +59,3 @@
 - **完成内容**：验收 T8 全部 5 项 P1/P2 并发与配额安全修复（卡密核销与续期原子 batch、设备名额条件 SQL、Refresh Token 条件轮换、`aws4fetch` `allHeaders: true` 签入 `content-length`、`0002_sync_reservations.sql` 配额预留消除上传全量列举），提交并推送 `origin/main`。
 - **验证情况**：`test:security` 34/34、`npm test` 39/39、`test:sync` 38/38、根目录 `npm run build` 0 报错，全部改动无注释、无 BOM。
 - **交接说明**：待执行远端 D1 迁移 `0002` + Worker 部署 + Windows 客户端重新打包。
-
-### 2026-12-02 | Antigravity → WorkBuddy（T7 验收通过，签发 T8）
-- **完成内容**：验收 T7（AdsPower 浅色高信任 SaaS 登录双栏白卡 + 580px 已登录浅色管理卡、默认网关切换至生产域名并自动迁移旧 `127.0.0.1:8787`、`cloud-auth-test-connection` 延迟探测、中英文 34 键 100% 对齐），提交并推送 `origin/main`，签发 T8（5 项 P1/P2 并发与配额安全修复）。
-- **验证情况**：13/13 连接测试与真实 Worker 探测通过，无头渲染三态 0 溢出、0 外部请求，`missing_in_en = 0`，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
-- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T8。

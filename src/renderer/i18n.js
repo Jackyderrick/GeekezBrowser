@@ -480,6 +480,7 @@ const enTranslations = {
     sidebarExtensions: "Extensions",
     sidebarCloudSync: "Cloud Sync",
     sidebarSettings: "Settings",
+    sidebarBrandSub: "Isolated Multi-Login Workspace",
     sidebarLoginHint: "Not signed in \u00b7 Sign in",
     sidebarLoginSub: "Sign in to sync environments and cookies",
     quotaLabel: "Environment quota",

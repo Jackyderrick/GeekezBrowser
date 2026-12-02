@@ -1,6 +1,26 @@
 <template>
     <aside class="sidebar">
         <div class="sidebar-top">
+            <div class="sidebar-brand">
+                <span class="brand-logo">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+                        <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+                        <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+                        <path d="M2 12a10 10 0 0 1 18-6" />
+                        <path d="M2 16h.01" />
+                        <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+                        <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+                        <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+                        <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+                    </svg>
+                </span>
+                <span class="brand-text">
+                    <span class="brand-title">GeekEZ Browser</span>
+                    <span class="brand-subtitle">{{ $t('sidebarBrandSub') }}</span>
+                </span>
+            </div>
+
             <button class="create-button" @click="requestCreateProfile">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
                     <path d="M12 5v14M5 12h14" />
@@ -87,7 +107,7 @@
                         <span class="account-title" :title="accountEmail">{{ accountEmail }}</span>
                         <span class="plan-badge">{{ planLabel }}</span>
                     </span>
-                    <svg class="account-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg class="account-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />
                     </svg>
                 </div>
@@ -194,6 +214,50 @@ onMounted(async () => {
     padding: 14px 12px 0;
 }
 
+.sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 12px;
+    padding: 0 2px;
+    min-width: 0;
+}
+
+.brand-logo {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    background: var(--accent);
+    border-radius: 8px;
+}
+
+.brand-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.brand-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.brand-subtitle {
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .create-button {
     width: 100%;
     height: 34px;
@@ -203,7 +267,7 @@ onMounted(async () => {
     color: #FFFFFF;
     background: var(--accent);
     border-color: var(--accent);
-    box-shadow: 0 2px 6px rgba(36, 104, 242, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(24, 29, 38, 0.08);
 }
 
 .create-button:hover:not(:disabled) {
@@ -228,7 +292,7 @@ onMounted(async () => {
     font-weight: 500;
     color: var(--text-secondary);
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     border-radius: 8px;
     justify-content: flex-start;
 }
@@ -236,13 +300,14 @@ onMounted(async () => {
 .nav-item:hover:not(:disabled) {
     color: var(--text-primary);
     background: var(--surface-hover);
-    border: none;
+    border-color: transparent;
 }
 
 .nav-item.active {
     color: var(--accent);
     font-weight: 600;
     background: var(--accent-soft);
+    border-color: var(--accent-border);
 }
 
 .nav-icon {
@@ -264,6 +329,8 @@ onMounted(async () => {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 10.5px;
     font-weight: 600;
     color: var(--accent);
@@ -279,7 +346,7 @@ onMounted(async () => {
 }
 
 .nav-dot.online {
-    background: var(--success);
+    background: #12B76A;
 }
 
 .sidebar-bottom {
@@ -290,6 +357,7 @@ onMounted(async () => {
 .account-card {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: 10px;
     width: 100%;
     padding: 10px;
@@ -314,14 +382,15 @@ onMounted(async () => {
 .account-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    width: 100%;
     min-width: 0;
 }
 
 .account-avatar {
-    width: 28px;
-    height: 28px;
-    flex: 0 0 28px;
+    width: 26px;
+    height: 26px;
+    flex: 0 0 26px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -377,6 +446,7 @@ onMounted(async () => {
 }
 
 .quota-block {
+    width: 100%;
     padding-top: 8px;
     border-top: 1px solid var(--border);
 }
@@ -391,6 +461,8 @@ onMounted(async () => {
 }
 
 .quota-value {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
     color: var(--text-primary);
 }
@@ -411,6 +483,8 @@ onMounted(async () => {
 
 .sidebar-version {
     margin-top: 8px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 10px;
     color: var(--text-muted);
     text-align: center;
