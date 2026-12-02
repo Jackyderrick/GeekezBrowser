@@ -2,6 +2,12 @@ import { buildTenantKeyPrefix } from './sync-key-guard.js'
 
 const LIST_PAGE_SIZE = 1000
 
+const UPLOAD_RESERVATION_INSERT_QUERY = `INSERT INTO sync_upload_reservations (id, user_id, object_key, reserved_bytes, expires_at, created_at)
+SELECT ?, ?, ?, ?, ?, ?
+WHERE COALESCE((SELECT total_bytes FROM sync_usage WHERE user_id = ?), 0)
+  + COALESCE((SELECT SUM(reserved_bytes) FROM sync_upload_reservations WHERE user_id = ? AND expires_at > ?), 0)
+  + ? <= ?`
+
 const listTenantObjects = async (bucketBinding, tenantPrefix) => {
   const collectedObjects = []
   let pageCursor
@@ -32,7 +38,35 @@ const persistSyncUsage = async (database, userId, usageSummary) => {
     .run()
 }
 
+export const removeExpiredUploadReservations = async (database, userId, nowSeconds) => {
+  await database
+    .prepare('DELETE FROM sync_upload_reservations WHERE user_id = ? AND expires_at <= ?')
+    .bind(userId, nowSeconds)
+    .run()
+}
+
+export const reserveUploadQuota = async (database, reservation) => {
+  const insertResult = await database
+    .prepare(UPLOAD_RESERVATION_INSERT_QUERY)
+    .bind(
+      crypto.randomUUID(),
+      reservation.userId,
+      reservation.objectKey,
+      reservation.reservedBytes,
+      reservation.expiresAt,
+      reservation.createdAt,
+      reservation.userId,
+      reservation.userId,
+      reservation.nowSeconds,
+      reservation.reservedBytes,
+      reservation.quotaBytes
+    )
+    .run()
+  return Number(insertResult.meta?.changes ?? 0) === 1
+}
+
 export const collectTenantUsage = async (bucketBinding, database, userId) => {
+  await removeExpiredUploadReservations(database, userId, Math.floor(Date.now() / 1000))
   const objectRows = await listTenantObjects(bucketBinding, buildTenantKeyPrefix(userId))
   const usageSummary = { objectCount: objectRows.length, totalBytes: sumObjectBytes(objectRows) }
   await persistSyncUsage(database, userId, usageSummary)

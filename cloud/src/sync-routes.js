@@ -6,7 +6,7 @@ import { respondError, respondSuccess } from './json-responses.js'
 import { parseIntegerValue } from './request-validators.js'
 import { createPresignedObjectUrl, PRESIGN_URL_EXPIRES_SECONDS, resolveR2Configuration } from './r2-presigner.js'
 import { buildTenantObjectKey, isValidObjectKey } from './sync-key-guard.js'
-import { collectTenantUsage, toPublicSyncObject } from './sync-usage-store.js'
+import { collectTenantUsage, removeExpiredUploadReservations, reserveUploadQuota, toPublicSyncObject } from './sync-usage-store.js'
 
 const MAXIMUM_OBJECT_BYTES = 33554432
 const ALLOWED_PRESIGN_METHODS = ['GET', 'PUT', 'DELETE']
@@ -106,16 +106,33 @@ syncRoutes.post('/api/sync/presign', async (context) => {
     if (contentLength === null || contentLength <= 0 || contentLength > MAXIMUM_OBJECT_BYTES) {
       return respondError(context, 'INVALID_INPUT', '请求参数不合法', 400)
     }
+
+    const nowSeconds = Math.floor(Date.now() / 1000)
+    await removeExpiredUploadReservations(context.env.DB, currentUser.id, nowSeconds)
     const existingObjectMetadata = await context.env.SYNC_BUCKET.head(fullObjectKey)
     const existingObjectBytes = existingObjectMetadata ? Number(existingObjectMetadata.size ?? 0) : 0
-    const usageCollection = await collectTenantUsage(context.env.SYNC_BUCKET, context.env.DB, currentUser.id)
-    const projectedBytes = usageCollection.usageSummary.totalBytes - existingObjectBytes + contentLength
-    if (projectedBytes > quotaBytes) {
+    const reservedDeltaBytes = Math.max(0, contentLength - existingObjectBytes)
+
+    const reservationAccepted = await reserveUploadQuota(context.env.DB, {
+      userId: currentUser.id,
+      objectKey: fullObjectKey,
+      reservedBytes: reservedDeltaBytes,
+      expiresAt: nowSeconds + PRESIGN_URL_EXPIRES_SECONDS,
+      createdAt: nowSeconds,
+      nowSeconds,
+      quotaBytes
+    })
+    if (!reservationAccepted) {
       return respondError(context, 'QUOTA_EXCEEDED', '存储配额不足', 403)
     }
   }
 
-  const presignedUrl = await createPresignedObjectUrl(configurationResult.r2Configuration, httpMethod, fullObjectKey)
+  const presignedUrl = await createPresignedObjectUrl(
+    configurationResult.r2Configuration,
+    httpMethod,
+    fullObjectKey,
+    contentLength
+  )
 
   await writeAuditLog(context.env.DB, {
     userId: currentUser.id,

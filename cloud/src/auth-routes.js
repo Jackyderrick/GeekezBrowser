@@ -17,7 +17,20 @@ import {
 } from './request-validators.js'
 
 const FREE_PLAN_ID = 'free'
-const MAX_ACTIVE_DEVICE_COUNT_QUERY = 'SELECT COUNT(*) AS active_device_count FROM devices WHERE user_id = ? AND revoked = 0'
+
+const COUNT_ACTIVE_DEVICES_SUBQUERY = (databaseUserIdPlaceholder, maxDevicesPlaceholder) =>
+  `(SELECT COUNT(*) FROM devices WHERE user_id = ${databaseUserIdPlaceholder} AND revoked = 0) < ${maxDevicesPlaceholder}`
+
+const CONDITIONAL_DEVICE_ACTIVATION_QUERY = `UPDATE devices
+SET device_name = ?, os = ?, refresh_token_hash = ?, last_seen_at = ?, revoked = 0
+WHERE id = ? AND (revoked = 0 OR ${COUNT_ACTIVE_DEVICES_SUBQUERY('?', '?')})`
+
+const CONDITIONAL_DEVICE_INSERT_QUERY = `INSERT INTO devices (id, user_id, device_id, device_name, os, refresh_token_hash, last_seen_at, revoked)
+SELECT ?, ?, ?, ?, ?, ?, ?, 0
+WHERE ${COUNT_ACTIVE_DEVICES_SUBQUERY('?', '?')}`
+
+const CONDITIONAL_REFRESH_ROTATION_QUERY =
+  'UPDATE devices SET refresh_token_hash = ?, last_seen_at = ? WHERE id = ? AND refresh_token_hash = ? AND revoked = 0'
 
 export const authRoutes = new Hono()
 
@@ -44,13 +57,54 @@ const requireJwtSecret = (context) => {
   return respondError(context, 'INTERNAL_ERROR', '服务未配置 JWT 密钥', 500)
 }
 
-const countActiveDevices = async (database, userId) => {
-  const activeDeviceRow = await database.prepare(MAX_ACTIVE_DEVICE_COUNT_QUERY).bind(userId).first()
-  return Number(activeDeviceRow?.active_device_count ?? 0)
+const findDeviceRecordId = async (database, userId, deviceId) => {
+  const deviceRow = await database
+    .prepare('SELECT id FROM devices WHERE user_id = ? AND device_id = ?')
+    .bind(userId, deviceId)
+    .first()
+  return deviceRow?.id ?? null
 }
 
-const isDeviceLimitReached = async (database, userId, maxDevices) =>
-  (await countActiveDevices(database, userId)) >= Number(maxDevices)
+const activateExistingDeviceSession = async (database, deviceRecordId, deviceSession) => {
+  const updateResult = await database
+    .prepare(CONDITIONAL_DEVICE_ACTIVATION_QUERY)
+    .bind(
+      deviceSession.deviceName,
+      deviceSession.operatingSystem,
+      deviceSession.refreshTokenHash,
+      deviceSession.lastSeenAt,
+      deviceRecordId,
+      deviceSession.userId,
+      deviceSession.maxDevices
+    )
+    .run()
+  return Number(updateResult.meta?.changes ?? 0) === 1
+}
+
+const insertNewDeviceSession = async (database, deviceSession) => {
+  try {
+    const insertResult = await database
+      .prepare(CONDITIONAL_DEVICE_INSERT_QUERY)
+      .bind(
+        crypto.randomUUID(),
+        deviceSession.userId,
+        deviceSession.deviceId,
+        deviceSession.deviceName,
+        deviceSession.operatingSystem,
+        deviceSession.refreshTokenHash,
+        deviceSession.lastSeenAt,
+        deviceSession.userId,
+        deviceSession.maxDevices
+      )
+      .run()
+    return { inserted: Number(insertResult.meta?.changes ?? 0) === 1, uniqueConflict: false }
+  } catch (insertError) {
+    if (/UNIQUE constraint failed/i.test(String(insertError?.message ?? ''))) {
+      return { inserted: false, uniqueConflict: true }
+    }
+    throw insertError
+  }
+}
 
 authRoutes.post('/api/auth/register', async (context) => {
   const secretError = requireJwtSecret(context)
@@ -149,48 +203,35 @@ authRoutes.post('/api/auth/login', async (context) => {
     deviceId
   })
 
-  const existingDeviceRow = await database
-    .prepare('SELECT id, revoked FROM devices WHERE user_id = ? AND device_id = ?')
-    .bind(userRow.id, deviceId)
-    .first()
-
-  if (existingDeviceRow && Number(existingDeviceRow.revoked) === 1) {
-    if (await isDeviceLimitReached(database, userRow.id, entitlement.maxDevices)) {
-      return respondError(context, 'DEVICE_LIMIT_EXCEEDED', '设备数量已达套餐上限', 403)
-    }
+  const deviceSession = {
+    userId: userRow.id,
+    deviceId,
+    deviceName: normalizeDeviceName(requestBody?.deviceName),
+    operatingSystem: normalizeOperatingSystem(requestBody?.os),
+    refreshTokenHash: sessionTokens.refreshTokenHash,
+    lastSeenAt: nowSeconds,
+    maxDevices: Number(entitlement.maxDevices)
   }
 
-  if (existingDeviceRow) {
-    await database
-      .prepare(
-        'UPDATE devices SET device_name = ?, os = ?, refresh_token_hash = ?, last_seen_at = ?, revoked = 0 WHERE id = ?'
-      )
-      .bind(
-        normalizeDeviceName(requestBody?.deviceName),
-        normalizeOperatingSystem(requestBody?.os),
-        sessionTokens.refreshTokenHash,
-        nowSeconds,
-        existingDeviceRow.id
-      )
-      .run()
-  } else {
-    if (await isDeviceLimitReached(database, userRow.id, entitlement.maxDevices)) {
+  const existingDeviceRecordId = await findDeviceRecordId(database, userRow.id, deviceId)
+  if (existingDeviceRecordId) {
+    if (!(await activateExistingDeviceSession(database, existingDeviceRecordId, deviceSession))) {
       return respondError(context, 'DEVICE_LIMIT_EXCEEDED', '设备数量已达套餐上限', 403)
     }
-    await database
-      .prepare(
-        'INSERT INTO devices (id, user_id, device_id, device_name, os, refresh_token_hash, last_seen_at, revoked) VALUES (?, ?, ?, ?, ?, ?, ?, 0)'
-      )
-      .bind(
-        crypto.randomUUID(),
-        userRow.id,
-        deviceId,
-        normalizeDeviceName(requestBody?.deviceName),
-        normalizeOperatingSystem(requestBody?.os),
-        sessionTokens.refreshTokenHash,
-        nowSeconds
-      )
-      .run()
+  } else {
+    const insertionOutcome = await insertNewDeviceSession(database, deviceSession)
+    if (!insertionOutcome.inserted) {
+      if (!insertionOutcome.uniqueConflict) {
+        return respondError(context, 'DEVICE_LIMIT_EXCEEDED', '设备数量已达套餐上限', 403)
+      }
+      const concurrentDeviceRecordId = await findDeviceRecordId(database, userRow.id, deviceId)
+      if (
+        !concurrentDeviceRecordId ||
+        !(await activateExistingDeviceSession(database, concurrentDeviceRecordId, deviceSession))
+      ) {
+        return respondError(context, 'DEVICE_LIMIT_EXCEEDED', '设备数量已达套餐上限', 403)
+      }
+    }
   }
 
   await writeAuditLog(database, {
@@ -241,10 +282,18 @@ authRoutes.post('/api/auth/refresh', async (context) => {
     role: deviceSessionRow.role,
     deviceId: deviceSessionRow.device_id
   })
-  await database
-    .prepare('UPDATE devices SET refresh_token_hash = ?, last_seen_at = ? WHERE id = ?')
-    .bind(sessionTokens.refreshTokenHash, Math.floor(Date.now() / 1000), deviceSessionRow.device_record_id)
+  const rotationResult = await database
+    .prepare(CONDITIONAL_REFRESH_ROTATION_QUERY)
+    .bind(
+      sessionTokens.refreshTokenHash,
+      Math.floor(Date.now() / 1000),
+      deviceSessionRow.device_record_id,
+      refreshTokenHash
+    )
     .run()
+  if (Number(rotationResult.meta?.changes ?? 0) !== 1) {
+    return respondError(context, 'TOKEN_INVALID', '刷新令牌无效', 401)
+  }
 
   const entitlement = await loadEntitlement(database, deviceSessionRow.user_id)
   return respondSuccess(context, {

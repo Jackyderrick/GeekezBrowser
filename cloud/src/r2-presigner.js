@@ -27,7 +27,7 @@ export const buildR2ObjectUrl = (r2Configuration, fullKey) =>
     `https://${r2Configuration.accountId}.${R2_STORAGE_HOST_SUFFIX}/${r2Configuration.bucketName}/${encodeObjectKeyPath(fullKey)}`
   )
 
-export const createPresignedObjectUrl = async (r2Configuration, httpMethod, fullKey) => {
+export const createPresignedObjectUrl = async (r2Configuration, httpMethod, fullKey, contentLength) => {
   const signingClient = new AwsClient({
     accessKeyId: r2Configuration.accessKeyId,
     secretAccessKey: r2Configuration.secretAccessKey,
@@ -36,9 +36,12 @@ export const createPresignedObjectUrl = async (r2Configuration, httpMethod, full
   })
   const objectUrl = buildR2ObjectUrl(r2Configuration, fullKey)
   objectUrl.searchParams.set('X-Amz-Expires', String(PRESIGN_URL_EXPIRES_SECONDS))
+  const lockedContentLength =
+    httpMethod === 'PUT' && Number.isInteger(contentLength) && contentLength > 0 ? String(contentLength) : null
   const signedRequest = await signingClient.sign(objectUrl.toString(), {
     method: httpMethod,
-    aws: { signQuery: true }
+    headers: lockedContentLength ? { 'Content-Length': lockedContentLength } : undefined,
+    aws: { signQuery: true, allHeaders: lockedContentLength !== null }
   })
   return signedRequest.url
 }

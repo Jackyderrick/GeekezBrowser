@@ -369,6 +369,7 @@ class PlatformR2Store extends R2ObjectStore {
         try {
             return await this.fetch(signedUrl, {
                 method: httpMethod,
+                headers: body ? { 'Content-Length': String(body.length) } : undefined,
                 body: body || undefined,
                 signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
             });
