@@ -4,19 +4,19 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by Antigravity，工单 T10 验收通过并推送，已签发 T11 至 WORKORDER.md）
+- **最后更新**：2026-12-02（by Antigravity，工单 T11 二次验收通过并推送，二期 T9–T11 收官并重打 Windows x64 安装包）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固与远端 D1 迁移 `0002`（Worker 版本 `a6c69553-a2a9-4d11-b36d-ac7287270b1e`，`sync_upload_reservations` 已生效）。
-- **客户端状态**：已完成 T4、T5、T7、T8、T9、T10：AdsPower 浅色双栏首页工作台（`220px` `Sidebar.vue` + 固定列宽环境表 + 底部配额卡）已上线，10 项冗余/泄流/冷启动偷跑按钮与死组件（`HelpModal.vue`、`InputModal.vue`、`#splash`、`#themeSelect`、`#btnUpdate`、GitHub 外链等）全部清除，中英文 `547/547` 键对齐。
-- **构建状态**：`npm run build` 通过；`npm run dev` 可正常起窗口
-- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T11）
+- **客户端状态**：一期（T4–T8）与二期（T9–T11）全部完成：AdsPower 浅色双栏工作台（`Sidebar.vue` + 固定列宽环境表 + 底部配额卡）、10 项冗余/泄流入口与主进程原上游更新模块（`release-check.js`）清理、多格式 Cookie 引擎（`profile-cookies.js` + `CookieImportModal.vue` + `sync-format v3` 加密种子云同步 + `startupUrls`）、新建/编辑浅色分组表单（三态代理校验、初始 Cookie 失败自动回滚、批量配额前置拦截），中英文 `616/616` 键对齐。
+- **构建状态**：`npm run build` 通过；已重新生成 `dist/GeekEZ Browser-1.8.2-x64.exe`
+- **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
-- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T11（新建/编辑环境 Cookie 导入面板与 `startupUrls` + `CookieImportModal.vue` + 清理主进程死更新通道 + 实机冒烟验证）
-- [ ] T11 验收后：执行 Windows x64 安装包打包发版
-- [ ] 建第一个环境跑 BrowserScan / Pixelscan，记录指纹基线
+- [x] 二期 T9–T11（多格式 Cookie 引擎 + AdsPower 浅色工作台 + 新建/编辑弹窗重构 + Windows x64 安装包）已验收发版
+- [ ] 安装新版 `dist/GeekEZ Browser-1.8.2-x64.exe`，创建首个环境跑 BrowserScan / Pixelscan 记录指纹基线
+- [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
 ## 活跃约束与已知坑
 
@@ -33,6 +33,11 @@
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → 结单（T11 二次验收通过并推送，二期 T9–T11 收官发版）
+- **完成内容**：验收 T11 及 3 项返工修复（新增 `CookieImportModal.vue` 并支持实时刷新顶部条数徽章、重构 `CreateProfileModal.vue` 含初始 Cookie 失败回滚与批量配额前置拦截、重构 `EditProfileModal.vue` 含空代理防直连泄漏校验、清理 `src/main/release-check.js` 与死更新通道、中英文 616 键对齐），推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
+- **验证情况**：47/47 无头渲染检查 + 16/16 返工回归检查 + 20/20 真实 Electron 闭环检查全部通过，`missing_in_en = 0`、`missing_in_zh = 0`，上游残留 0 命中，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
+- **交接说明**：二期 T9–T11 全部收官，工作区干净无待办工单。
 
 ### 2026-12-02 | Antigravity → WorkBuddy（T10 验收通过，签发 T11）
 - **完成内容**：验收 T10（`Sidebar.vue` 220px 左栏、AdsPower 浅色工作台、固定列宽环境表、10 项冗余/泄流/冷启动偷跑按钮清理、删除 `HelpModal.vue` 与 `InputModal.vue`、前置代理开关迁入 `ProxyModal`、`WebDavSettings` 默认切 `platform-r2`、`native-glass.js` 改浅灰 `#F5F7FA` 底层、中英文 547 键对齐），提交并推送 `origin/main`，签发 T11。
@@ -53,11 +58,3 @@
 - **完成内容**：验收 T7（AdsPower 浅色高信任 SaaS 登录双栏白卡 + 580px 已登录浅色管理卡、默认网关切换至生产域名并自动迁移旧 `127.0.0.1:8787`、`cloud-auth-test-connection` 延迟探测、中英文 34 键 100% 对齐），提交并推送 `origin/main`，签发 T8（5 项 P1/P2 并发与配额安全修复）。
 - **验证情况**：13/13 连接测试与真实 Worker 探测通过，无头渲染三态 0 溢出、0 外部请求，`missing_in_en = 0`，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
 - **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T8。
-
-### 2026-12-02 | WorkBuddy → 总工（T6-UI-FIX 返工交工，待复核）
-- **触发原因**：总工验收发现 `src/renderer/locales/zh-CN.js` 新增的 5 个文案键未同步到英文侧。英文界面切换时会显示原始键名。同时 `HANDOFF.md` 保留了已被总工处理完的 D1 清理待办。
-- **完成内容**：①`src/renderer/i18n.js` 的 `enTranslations` 补齐 5 个英文键，取值与工单指定一致，插入位置与中文侧逐行对齐（`cloudAccountSubtitle` 随 `cloudAccountTitle`、`cloudServerSettings` 随 `cloudServiceUrl`、`cloudEmailPlaceholder` 随 `cloudEmail`、`cloudPasswordPlaceholder` 与 `cloudSubmitting` 随 `cloudPassword`）；②`HANDOFF.md` 移除「清理真实 D1 联调测试账号」待办，并把首条待办与「最后更新」「当前锁定方」同步为 T6-UI-FIX 交工状态。
-- **验证情况**：用脚本解析两侧键集合，`missing_in_en = 0`（中文 439 键全部在英文侧存在），5 个新增键 `five_all_present = true`；`npm run build` 通过，`out/main/index.js` 415.54 kB、`out/preload/index.js` 2.17 kB、`out/renderer/assets/index-CaOTc4CN.js` 705.58 kB；产物中 5 条英文文案均可检索到（`Multi-profile isolation` / `Server Settings` / `Enter your password` / `Submitting...` / `you@company.com`）。
-- **总工裁决落实**：弹窗保持固定深色青蓝卡片，不跟随浅色主题；登录失败保留底部内联红色提示条。两项均未改动 `CloudAccountModal.vue`。
-- **越界检查**：改动仅 `src/renderer/i18n.js`、`HANDOFF.md`、`WORKORDER.md` 三个文件。未触碰 `CloudAccountModal.vue`、`locales/zh-CN.js`、`cloud/**`。新增内容无注释、文件无 BOM。
-- **交接说明**：未 commit、未 push。

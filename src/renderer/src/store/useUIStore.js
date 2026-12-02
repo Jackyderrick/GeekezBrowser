@@ -16,6 +16,8 @@ export const useUIStore = defineStore('ui', () => {
     const batchAddProxyModalVisible = ref(false);
     const exportSelectModalVisible = ref(false);
     const cloudAccountModalVisible = ref(false);
+    const cookieImportModalVisible = ref(false);
+    const cookieImportTargetProfile = ref(null);
     const exportType = ref('all');
 
     const theme = ref('light');
@@ -82,6 +84,15 @@ export const useUIStore = defineStore('ui', () => {
 
     const openCloudAccount = () => { cloudAccountModalVisible.value = true; };
     const closeCloudAccount = () => { cloudAccountModalVisible.value = false; };
+
+    const openCookieImportModal = (profile) => {
+        cookieImportTargetProfile.value = profile ? JSON.parse(JSON.stringify(profile)) : null;
+        cookieImportModalVisible.value = true;
+    };
+    const closeCookieImportModal = () => {
+        cookieImportTargetProfile.value = null;
+        cookieImportModalVisible.value = false;
+    };
 
     const setTheme = (persist = true) => {
         theme.value = 'light';
@@ -162,6 +173,8 @@ export const useUIStore = defineStore('ui', () => {
         batchAddProxyModalVisible,
         exportSelectModalVisible,
         cloudAccountModalVisible,
+        cookieImportModalVisible,
+        cookieImportTargetProfile,
         exportType,
         theme,
         lang,
@@ -187,6 +200,8 @@ export const useUIStore = defineStore('ui', () => {
         closeSettings,
         openCloudAccount,
         closeCloudAccount,
+        openCookieImportModal,
+        closeCookieImportModal,
         setTheme,
         setLanguage,
         toggleLang,

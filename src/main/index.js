@@ -14,7 +14,6 @@ const zlib = require('zlib');
 const { promisify } = require('util');
 const chromiumLocator = require('./chromium-path');
 const { CLOSE_BEHAVIOR, decideCloseAction, normalizeCloseBehavior } = require('./close-behavior');
-const { fetchLatestGitHubReleaseInfo } = require('./release-check');
 const xrayRelease = require('./xray-assets');
 const { supportsNativeGlass, getMainWindowMaterialOptions } = require('./native-glass');
 const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-proxy-port');
@@ -4072,39 +4071,6 @@ ipcMain.handle('get-app-info', () => {
     };
 });
 
-// Check for updates via GitHub Releases API
-ipcMain.handle('check-updates', async () => {
-    try {
-        const currentVersion = app.getVersion();
-        // Notify UI that check is in progress
-        if (mainWindow && mainWindow.webContents) {
-            mainWindow.webContents.send('update-status', { type: 'checking' });
-        }
-
-        const releaseInfo = await fetchLatestGitHubReleaseInfo({
-            owner: 'EchoHS',
-            repo: 'GeekezBrowser',
-            currentVersion
-        });
-        const latestVersion = releaseInfo.latestVersion;
-        const hasUpdate = compareVersions(latestVersion, currentVersion) > 0;
-
-        if (hasUpdate) {
-            return {
-                hasUpdate: true,
-                currentVersion,
-                latestVersion,
-                downloadUrl: releaseInfo.downloadUrl || 'https://github.com/EchoHS/GeekezBrowser/releases',
-                message: 'appUpdateFound'
-            };
-        }
-
-        return { hasUpdate: false, currentVersion, latestVersion, message: 'noUpdate' };
-    } catch (err) {
-        console.error('Check updates failed:', err.message);
-        return { hasUpdate: false, error: err.message, message: 'updateError' };
-    }
-});
 ipcMain.handle('get-proxy-remark', (event, link) => { return getProxyRemark(link) || ''; });
 ipcMain.handle('fetch-url', async (e, url) => { try { const res = await fetch(url); if (!res.ok) throw new Error('HTTP ' + res.status); return await res.text(); } catch (e) { throw e.message; } });
 async function waitForLocalPortReady(port, timeoutMs = 1500) {
@@ -4675,7 +4641,6 @@ ipcMain.handle('set-title-bar-color', (e, colors) => {
     }
     win.setBackgroundColor(colors.bg);
 });
-ipcMain.handle('check-app-update', async () => { try { const releaseInfo = await fetchLatestGitHubReleaseInfo({ owner: 'EchoHS', repo: 'GeekezBrowser', currentVersion: app.getVersion() }); if (compareVersions(releaseInfo.latestVersion, app.getVersion()) > 0) { return { update: true, remote: releaseInfo.latestVersion, url: 'https://browser.geekez.net/#downloads', notes: releaseInfo.notes }; } return { update: false }; } catch (e) { return { update: false, error: e.message }; } });
 async function checkXrayUpdateAvailable() {
     try {
         const release = await fetchJson('https://api.github.com/repos/XTLS/Xray-core/releases/latest');

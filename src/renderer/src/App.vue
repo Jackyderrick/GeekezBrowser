@@ -23,6 +23,7 @@
         <AlertModal :class="{ active: uiStore.alertModalVisible }" />
         <ProgressModal :class="{ active: uiStore.progressModalVisible }" />
         <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
+        <CookieImportModal :class="{ active: uiStore.cookieImportModalVisible }" />
     </div>
 </template>
 
@@ -44,6 +45,7 @@ import AlertModal from './components/AlertModal.vue';
 import SettingsModal from './components/SettingsModal.vue';
 import ProgressModal from './components/ProgressModal.vue';
 import CloudAccountModal from './components/CloudAccountModal.vue';
+import CookieImportModal from './components/CookieImportModal.vue';
 import { profileService } from './services/profile.service';
 import { ipcService } from './services/ipc.service';
 import { useUIStore } from './store/useUIStore';

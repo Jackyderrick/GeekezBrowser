@@ -278,26 +278,9 @@ function closeMenu() {
     menuProfile.value = null;
 }
 
-async function handleImportCookies(profile) {
+function handleImportCookies(profile) {
     closeMenu();
-    let rawText = '';
-    try {
-        rawText = await navigator.clipboard.readText();
-    } catch {
-        uiStore.showAlert(translate('cookieClipboardFailed'));
-        return;
-    }
-    if (!String(rawText || '').trim()) {
-        uiStore.showAlert(translate('cookieClipboardEmpty'));
-        return;
-    }
-    try {
-        const result = await profileService.importCookies(profile.id, rawText, '', true);
-        await profileStore.loadProfiles();
-        uiStore.showAlert(`${translate('cookieImportSuccess')} ${result?.cookieCount ?? 0}`);
-    } catch (error) {
-        uiStore.showAlert(`${translate('cookieImportFailed')} ${error.message || error}`);
-    }
+    uiStore.openCookieImportModal(profile);
 }
 
 async function handleExportCookies(profile, format) {
