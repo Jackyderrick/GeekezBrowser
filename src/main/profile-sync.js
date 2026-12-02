@@ -3,7 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { normalizePasskeyStore } = require('./passkeys');
 const { WebDavSync } = require('./webdav-sync');
-const { syncError, contentHash, portableProfile, portablePasswords, portableSettings, validateRecord, validId, MAX_BYTES } = require('./sync-format');
+const { syncError, contentHash, portableProfile, portablePasswords, portableSettings, portableCookies, validateRecord, validId, MAX_BYTES } = require('./sync-format');
+const { createCookieSeed, encodeCookieSeed, readCookieSeed } = require('./profile-cookies');
 
 function bookmarkTree(document) {
     let count = 0;
@@ -56,7 +57,7 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
     const { DATA_PATH, PROFILES_FILE, SETTINGS_FILE, DEFAULT_PASSWORDS_FILE } = paths;
     const {
         runProfileApiTask, readEncryptedPasswords, readDefaultPasswordSettings, normalizeDefaultPasswords, readPasskeyStore,
-        normalizeSettingsSnapshot, normalizeBookmarksDocument, buildProfileFromInput, encryptData,
+        normalizeSettingsSnapshot, normalizeBookmarksDocument, buildProfileFromInput, encryptData, decryptData,
         commitProfileFiles, profileResourceWrites, busyProfileIds, notifyUIRefresh, onSettingsApplied = () => {}
     } = helpers;
     const readJson = async (file, fallback) => await fs.pathExists(file) ? fs.readJson(file) : fallback;
@@ -89,9 +90,14 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                 const file = path.join(directory, 'browser_data', 'Default', 'Bookmarks');
                 const bookmarks = await fs.pathExists(file)
                     ? normalizeBookmarksDocument(await fs.readJson(file), { strict: true }) : normalizeBookmarksDocument({});
+                const cookieSeed = await readCookieSeed(directory, profile.id, decryptData);
+                const cookieItems = cookieSeed?.items || [];
+                const hasCookies = cookieItems.length > 0;
                 records[`profile:${profile.id}`] = {
-                    version: passkeys ? 2 : 1, kind: 'profile', profile: portableProfile(profile),
+                    version: hasCookies ? 3 : passkeys ? 2 : 1, kind: 'profile',
+                    profile: { ...portableProfile(profile), cookieCount: cookieItems.length },
                     passwords: portablePasswords(passwords), bookmarks: bookmarkTree(bookmarks),
+                    ...(hasCookies ? { cookies: { version: 1, updatedAt: cookieSeed.updatedAt, items: portableCookies(cookieItems) } } : {}),
                     ...(passkeys ? { passkeys: normalizePasskeyStore(passkeys) } : {})
                 };
             }
@@ -129,6 +135,12 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                 const files = [];
                 const profiles = await readJson(PROFILES_FILE, []);
                 const settings = normalizeSettingsSnapshot(await readJson(SETTINGS_FILE, {}));
+                const newProfileCount = changes.filter(({ key, record }) =>
+                    key !== 'settings' && !profiles.some(profile => profile.id === record.profile.id)).length;
+                if (newProfileCount > 0 && typeof cloudAuth?.assertCanCreateProfile === 'function') {
+                    const createGuard = cloudAuth.assertCanCreateProfile(profiles.length + newProfileCount - 1);
+                    if (!createGuard.allowed) throw syncError('syncQuotaExceeded', createGuard.code);
+                }
                 let settingsUpdate = null;
                 for (const { record, key } of changes) {
                     if (key === 'settings') {
@@ -151,7 +163,15 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                     if (at < 0) profiles.push(profile); else profiles[at] = profile;
                     const passwords = portablePasswords(record.passwords);
                     const directory = path.join(DATA_PATH, profile.id);
-                    if (record.version === 2) {
+                    if (record.cookies !== undefined) {
+                        const cookieSeed = createCookieSeed(record.cookies.items);
+                        files.push({ file: path.join(directory, 'cookies-seed.json'), data: encodeCookieSeed(cookieSeed, profile.id, encryptData) });
+                        profile.cookieCount = cookieSeed.items.length;
+                    } else {
+                        const localSeed = await readCookieSeed(directory, profile.id, decryptData);
+                        profile.cookieCount = localSeed?.items?.length || 0;
+                    }
+                    if (record.passkeys !== undefined) {
                         const passkeys = normalizePasskeyStore(record.passkeys);
                         const existing = current.records[key]?.passkeys?.credentials || [];
                         for (const credential of passkeys.credentials) {
@@ -164,7 +184,7 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                             }
                         }
                         files.push({ file: path.join(directory, 'passkeys.json'), data: encryptData(Buffer.from(JSON.stringify(passkeys)), 'GeekEZ_PK_' + profile.id) });
-                    } else if (await fs.pathExists(path.join(directory, 'passkeys.json'))) {
+                    } else if (record.version === 1 && await fs.pathExists(path.join(directory, 'passkeys.json'))) {
                         throw syncError('syncInvalidData', `profile:${profile.id}.passkeys: older snapshot cannot replace a Passkey-enabled environment`);
                     }
                     files.push({ file: path.join(directory, 'passwords.json'), data: encryptData(Buffer.from(JSON.stringify(passwords)), 'GeekEZ_PW_' + profile.id) });

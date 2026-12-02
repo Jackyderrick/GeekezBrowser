@@ -16,6 +16,7 @@ export default defineConfig({
           'r2-store': resolve(__dirname, 'src/main/r2-store.js'),
           'webdav-sync': resolve(__dirname, 'src/main/webdav-sync.js'),
           'profile-sync': resolve(__dirname, 'src/main/profile-sync.js'),
+          'profile-cookies': resolve(__dirname, 'src/main/profile-cookies.js'),
           'passkeys': resolve(__dirname, 'src/main/passkeys.js'),
           'local-api-security': resolve(__dirname, 'src/main/local-api-security.js'),
           'chromium-path': resolve(__dirname, 'src/main/chromium-path.js'),

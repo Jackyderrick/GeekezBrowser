@@ -21,7 +21,7 @@ class WebDavSync {
         this.fetchImpl = fetchImpl;
         this.state = { deviceId: uuid(), bases: {}, lastSync: null };
         this.config = {
-            provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '',
+            provider: 'platform-r2', url: '', folder: 'GeekEZ-Sync', username: '',
             r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', automatic: false, remember: false
         };
         this.credentials = null;
@@ -58,8 +58,9 @@ class WebDavSync {
         const file = path.join(this.directory, 'connection.json');
         if (await fs.pathExists(file)) {
             const stored = await fs.readJson(file);
+            const hasStoredProvider = stored && Object.prototype.hasOwnProperty.call(stored.config || {}, 'provider');
             this.config = { ...this.config, ...stored.config };
-            if (!SYNC_PROVIDERS.includes(this.config.provider)) this.config.provider = 'webdav';
+            if (!hasStoredProvider || !SYNC_PROVIDERS.includes(this.config.provider)) this.config.provider = 'webdav';
             this.connectionSaved = this.isConnectionConfigured();
             if (stored.credentials && this.canRemember()) {
                 try { this.credentials = JSON.parse(await this.safeStorage.decryptStringAsync(Buffer.from(stored.credentials, 'base64'))); }
@@ -147,7 +148,7 @@ class WebDavSync {
         await this.operation(async () => {
             clearTimeout(this.timer);
             const config = {
-                provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '',
+                provider: 'platform-r2', url: '', folder: 'GeekEZ-Sync', username: '',
                 r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', automatic: false, remember: false
             };
             const state = { deviceId: this.state.deviceId, bases: {}, lastSync: null };

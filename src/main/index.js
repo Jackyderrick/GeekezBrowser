@@ -19,6 +19,7 @@ const xrayRelease = require('./xray-assets');
 const { supportsNativeGlass, getMainWindowMaterialOptions } = require('./native-glass');
 const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-proxy-port');
 const { createProfileSync } = require('./profile-sync');
+const { validId } = require('./sync-format');
 const { createCloudAuth } = require('./cloud-auth');
 const { normalizePasskeyStore, createPasskeyManager } = require('./passkeys');
 const { resolveConfiguredLanguage, resolveSystemLanguage } = require('./language');
@@ -37,7 +38,20 @@ const {
 } = require('./local-api-security');
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
-const initSqlJs = require('sql.js');
+const {
+    applyCookiesToBrowser,
+    clearCookieFiles,
+    createCookieSeed,
+    formatCookiesAsNetscape,
+    hasPendingCookieSeed,
+    mergeSeedItems,
+    normalizeStartupUrls,
+    parseCookiesInput,
+    readAppliedRevision,
+    readCookieSeed,
+    writeAppliedRevision,
+    writeCookieSeed
+} = require('./profile-cookies');
 const { SocksClient } = require('socks');
 
 function handleProcessStreamError(error) {
@@ -2451,6 +2465,8 @@ async function buildProfileFromInput(rawData, profiles, settings, existingProfil
         preProxyOverride: firstDefined(data.preProxyOverride, existingProfile?.preProxyOverride, 'default'),
         debugPort,
         customArgs: normalizedCustomArgs,
+        startupUrls: normalizeStartupUrls(firstDefined(data.startupUrls, existingProfile?.startupUrls, [])),
+        cookieCount: Math.max(0, Number(firstDefined(data.cookieCount, existingProfile?.cookieCount, 0)) || 0),
         isSetup: existingProfile?.isSetup || false,
         createdAt: existingProfile?.createdAt || Date.now()
     };
@@ -2670,6 +2686,107 @@ async function commitProfileFiles(files) {
     }
 }
 
+function profileCookieDirectory(profileId) {
+    return path.join(DATA_PATH, profileId);
+}
+
+function assertValidProfileId(profileId) {
+    if (!validId(profileId)) throw Object.assign(profileResourceError('profileId is invalid', 400), { code: 'invalidProfileId' });
+    return profileId;
+}
+
+async function assertExistingProfileCookieTarget(profileId) {
+    assertValidProfileId(profileId);
+    const profiles = await readAllProfilesSafe();
+    if (!profiles.some(entry => entry.id === profileId)) throw Object.assign(profileResourceError('profile not found', 404), { code: 'profileNotFound' });
+    return profileId;
+}
+
+async function readProfileCookieSeed(profileId) {
+    return readCookieSeed(profileCookieDirectory(profileId), profileId, decryptData);
+}
+
+async function updateProfileCookieCount(profileId, cookieCount) {
+    if (!fs.existsSync(PROFILES_FILE)) return;
+    const profiles = await fs.readJson(PROFILES_FILE).catch(() => []);
+    const target = Array.isArray(profiles) ? profiles.find(entry => entry.id === profileId) : null;
+    if (!target) return;
+    const nextCount = Math.max(0, Number(cookieCount) || 0);
+    if (Number(target.cookieCount || 0) === nextCount) return;
+    target.cookieCount = nextCount;
+    await fs.writeJson(PROFILES_FILE, profiles);
+}
+
+async function persistProfileCookieSeed(profileId, rawCookies, { markApplied = false, merge = false } = {}) {
+    const directory = profileCookieDirectory(profileId);
+    const existingSeed = merge ? await readCookieSeed(directory, profileId, decryptData) : null;
+    const seed = createCookieSeed(merge ? mergeSeedItems(existingSeed?.items || [], rawCookies) : rawCookies);
+    await writeCookieSeed(directory, profileId, seed, encryptData);
+    if (markApplied) await writeAppliedRevision(directory, seed.revision);
+    await updateProfileCookieCount(profileId, seed.items.length);
+    return seed;
+}
+
+async function readProfileStartupUrl(profileId) {
+    const profiles = await readAllProfilesSafe();
+    const profile = profiles.find(entry => entry.id === profileId);
+    return normalizeStartupUrls(profile?.startupUrls)[0] || '';
+}
+
+async function captureProfileCookiesIntoSeed(profileId) {
+    const running = activeProcesses[profileId];
+    if (!running || !isBrowserConnected(running.browser)) return null;
+    const runningCookies = await running.browser.cookies();
+    return persistProfileCookieSeed(profileId, runningCookies, { markApplied: true });
+}
+
+async function readCookiesThroughHeadlessLaunch(profileId) {
+    const chromePath = getChromiumPath();
+    if (!chromePath) return [];
+    const browser = await puppeteer.launch({
+        headless: 'new',
+        executablePath: chromePath,
+        userDataDir: path.join(DATA_PATH, profileId, 'browser_data'),
+        args: ['--no-first-run', '--disable-extensions', '--disable-sync', '--disable-gpu'],
+        defaultViewport: null,
+        ignoreDefaultArgs: ['--enable-automation']
+    });
+    try {
+        return await browser.cookies();
+    } finally {
+        await browser.close().catch(() => { });
+        await sleep(800);
+    }
+}
+
+function assertProfileQuotaForNewProfiles(currentProfileCount, newProfileCount) {
+    if (newProfileCount <= 0) return;
+    const activeCloudAuth = readCloudGuard();
+    if (!activeCloudAuth) return;
+    const createGuard = activeCloudAuth.assertCanCreateProfile(Number(currentProfileCount) + Number(newProfileCount) - 1);
+    if (!createGuard.allowed) throw cloudGuardError(createGuard);
+}
+
+async function restoreBackupBrowserFiles(profileDirectory, browserFiles) {
+    if (!browserFiles || typeof browserFiles !== 'object') return;
+    const defaultDirectory = path.join(profileDirectory, 'browser_data', 'Default');
+    await fs.ensureDir(defaultDirectory);
+    for (const [fileName, content] of Object.entries(browserFiles)) {
+        if (fileName.startsWith('_') || typeof content !== 'string') continue;
+        try {
+            await fs.writeFile(path.join(defaultDirectory, path.basename(fileName)), Buffer.from(content, 'base64'));
+        } catch (error) {
+            console.error(`备份文件还原失败 ${fileName}:`, error.message);
+        }
+    }
+}
+
+async function restoreBackupPasswords(profileId, profileDirectory, browserFiles) {
+    if (!Array.isArray(browserFiles?._passwords) || browserFiles._passwords.length === 0) return 0;
+    await writeEncryptedPasswords(path.join(profileDirectory, 'passwords.json'), browserFiles._passwords, profileId);
+    return browserFiles._passwords.length;
+}
+
 async function saveApiProfile(body, idOrName = null) {
     const data = parseApiBody(body);
     const resources = normalizeApiProfileResources(data);
@@ -2678,6 +2795,13 @@ async function saveApiProfile(body, idOrName = null) {
     const at = idOrName === null ? -1 : profiles.findIndex(p => p.id === idOrName || p.name === idOrName);
     if (idOrName !== null && at < 0) throw profileResourceError('Profile not found', 404);
     const previous = profiles[at] || null;
+    if (!previous) {
+        const activeCloudAuth = readCloudGuard();
+        if (activeCloudAuth) {
+            const createGuard = activeCloudAuth.assertCanCreateProfile(profiles.length);
+            if (!createGuard.allowed) throw cloudGuardError(createGuard);
+        }
+    }
     const hasResources = resources.passwords.length > 0 || resources.bookmarks.length > 0;
     if (previous && hasResources && (activeProcesses[previous.id] || launchingProfiles.has(previous.id))) {
         throw profileResourceError('Stop the profile before updating passwords or bookmarks', 409);
@@ -2996,6 +3120,7 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
             try {
                 const yamlData = yaml.load(content);
                 if (Array.isArray(yamlData)) {
+                    assertProfileQuotaForNewProfiles(profiles.length, yamlData.length);
                     let imported = 0;
                     for (const item of yamlData) {
                         const name = generateUniqueName(item.name || `Imported-${Date.now()}`);
@@ -3015,7 +3140,9 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
                     notifyUIRefresh(); // Notify UI to refresh
                     return { success: true, message: `Imported ${imported} profiles from YAML`, count: imported };
                 }
-            } catch (yamlErr) { }
+            } catch (yamlErr) {
+                if (yamlErr.status) throw yamlErr;
+            }
 
             // Try encrypted backup
             if (!password) return { status: 400, data: { success: false, error: 'Password required for encrypted backup' } };
@@ -3026,21 +3153,34 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
                 const decompressed = await gunzip(decrypted);
                 const backupData = JSON.parse(decompressed.toString('utf8'));
 
-                let imported = 0;
-                for (const profile of backupData.profiles || []) {
-                    const name = generateUniqueName(profile.name);
-                    const newProfile = { ...profile, id: uuidv4(), name };
-                    profiles.push(newProfile);
-                    imported++;
-                }
+                const incomingProfiles = backupData.profiles || [];
+                assertProfileQuotaForNewProfiles(profiles.length, incomingProfiles.length);
+                const preparedProfiles = incomingProfiles.map(profile => {
+                    const newProfile = { ...profile, id: uuidv4(), name: generateUniqueName(profile.name) };
+                    const browserFiles = backupData.browserData?.[profile.id] || null;
+                    const cookieItems = Array.isArray(browserFiles?._cookies) ? browserFiles._cookies : [];
+                    const cookieSeed = cookieItems.length ? createCookieSeed(cookieItems) : null;
+                    if (cookieSeed) newProfile.cookieCount = cookieSeed.items.length;
+                    return { newProfile, browserFiles, cookieSeed };
+                });
+                for (const { newProfile } of preparedProfiles) profiles.push(newProfile);
                 await fs.writeJson(PROFILES_FILE, profiles);
+
+                for (const { newProfile, browserFiles, cookieSeed } of preparedProfiles) {
+                    const profileDirectory = path.join(DATA_PATH, newProfile.id);
+                    if (cookieSeed) await writeCookieSeed(profileDirectory, newProfile.id, cookieSeed, encryptData);
+                    await restoreBackupBrowserFiles(profileDirectory, browserFiles);
+                    await restoreBackupPasswords(newProfile.id, profileDirectory, browserFiles);
+                }
+
                 notifyUIRefresh(); // Notify UI to refresh
-                return { success: true, message: `Imported ${imported} profiles from backup`, count: imported };
+                return { success: true, message: `Imported ${preparedProfiles.length} profiles from backup`, count: preparedProfiles.length };
             } catch (decryptErr) {
+                if (decryptErr.status) throw decryptErr;
                 return { status: 400, data: { success: false, error: 'Invalid password or corrupted backup' } };
             }
         } catch (err) {
-            return { status: 400, data: { success: false, error: err.message } };
+            return { status: err.status || 400, data: { success: false, error: err.message } };
         }
     }
 
@@ -3358,6 +3498,11 @@ async function stopRunningProfile(profileId, options = {}) {
     }
     passkeyRuntimes.delete(profileId);
     clearProfileRuntimeLanguageState(profileId);
+    try {
+        await captureProfileCookiesIntoSeed(profileId);
+    } catch (error) {
+        console.warn(`[Cookie Capture] ${profileId}: ${error?.message || error}`);
+    }
     await forceKill(proc.xrayPid);
     try { await proc.browser.close(); } catch (e) { }
     if (proc.logFd !== undefined) {
@@ -3842,7 +3987,7 @@ app.whenReady().then(async () => {
         helpers: {
             runProfileApiTask, readEncryptedPasswords, readDefaultPasswordSettings, normalizeDefaultPasswords,
             readPasskeyStore,
-            normalizeSettingsSnapshot, normalizeBookmarksDocument, buildProfileFromInput, encryptData,
+            normalizeSettingsSnapshot, normalizeBookmarksDocument, buildProfileFromInput, encryptData, decryptData,
             commitProfileFiles, profileResourceWrites, notifyUIRefresh,
             onSettingsApplied: settings => { cachedCloseBehavior = normalizeCloseBehavior(settings.closeBehavior); },
             busyProfileIds: () => [...new Set([...Object.keys(activeProcesses), ...launchingProfiles,
@@ -5353,7 +5498,6 @@ ipcMain.handle('export-full-backup', async (e, { profileIds, password, filePath 
 
         // --- 2. CDP 获取 Cookie + 解密密码 ---
         currentImportProgress = { percent: 50, message: 'Extracting Browser Cookies & Passwords...', processing: true };
-        const chromePath = getChromiumPath();
         profileIndex = 0;
         for (const profile of selectedProfiles) {
             profileIndex++;
@@ -5362,24 +5506,21 @@ ipcMain.handle('export-full-backup', async (e, { profileIds, password, filePath 
             if (!fs.existsSync(profileDataDir)) continue;
             if (!backupData.browserData[profile.id]) backupData.browserData[profile.id] = {};
 
-            // 2a. Cookie: 无头启动浏览器 → CDP 获取明文 Cookie
             try {
-                const browser = await puppeteer.launch({
-                    headless: 'new',
-                    executablePath: chromePath,
-                    userDataDir: profileDataDir,
-                    args: ['--no-first-run', '--disable-extensions', '--disable-sync', '--disable-gpu'],
-                    defaultViewport: null,
-                    ignoreDefaultArgs: ['--enable-automation'],
-                });
-                const page = (await browser.pages())[0] || await browser.newPage();
-                const client = await page.createCDPSession();
-                const { cookies } = await client.send('Network.getAllCookies');
-                await browser.close();
-                backupData.browserData[profile.id]._cookies = cookies;
-                console.log(`已导出 ${cookies.length} 个 Cookie (${profile.id})`);
+                const running = activeProcesses[profile.id];
+                let exportedCookies = [];
+                if (running && isBrowserConnected(running.browser)) {
+                    exportedCookies = await running.browser.cookies();
+                } else {
+                    const cookieSeed = await readProfileCookieSeed(profile.id);
+                    exportedCookies = cookieSeed?.items?.length
+                        ? cookieSeed.items
+                        : await readCookiesThroughHeadlessLaunch(profile.id);
+                }
+                backupData.browserData[profile.id]._cookies = exportedCookies;
+                console.log(`已导出 ${exportedCookies.length} 个 Cookie (${profile.id})`);
             } catch (err) {
-                console.error(`CDP Cookie 导出失败 (${profile.id}):`, err.message);
+                console.error(`Cookie 导出失败 (${profile.id}):`, err.message);
             }
 
             // 2b. 密码: 读取 passwords.json (GeeKez 扩展，解密)
@@ -5459,8 +5600,11 @@ ipcMain.handle('import-full-backup', (e, { filePath, password }) => runProfileAp
         // 还原 profiles
         currentImportProgress = { percent: 40, message: 'Restoring Profiles...', processing: true };
         const currentProfiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+        const incomingProfiles = Array.isArray(backupData.profiles) ? backupData.profiles : [];
+        const newProfileCount = incomingProfiles.filter(profile => !currentProfiles.some(current => current.id === profile.id)).length;
+        assertProfileQuotaForNewProfiles(currentProfiles.length, newProfileCount);
         let importedCount = 0;
-        for (const profile of backupData.profiles) {
+        for (const profile of incomingProfiles) {
             const idx = currentProfiles.findIndex(cp => cp.id === profile.id);
             if (idx > -1) { currentProfiles[idx] = profile; } else { currentProfiles.push(profile); }
             importedCount++;
@@ -5518,42 +5662,28 @@ ipcMain.handle('import-full-backup', (e, { filePath, password }) => runProfileAp
                 }
             }
 
-            // 2. v2 格式: 还原 Cookie (CDP) - 必须先于密码写入
-            const hasCookies = browserFiles._cookies && browserFiles._cookies.length > 0;
-            const hasPasswords = browserFiles._passwords && browserFiles._passwords.length > 0;
+            const hasCookies = Array.isArray(browserFiles._cookies) && browserFiles._cookies.length > 0;
+            const hasPasswords = Array.isArray(browserFiles._passwords) && browserFiles._passwords.length > 0;
+            const profileDirectory = path.join(DATA_PATH, profileId);
 
-            if (hasCookies || hasPasswords) {
-                // 先启动浏览器处理 Cookie（这也会生成 Local State 和加密密钥）
+            if (hasCookies) {
                 try {
+                    const cookieSeed = createCookieSeed(browserFiles._cookies);
+                    await writeCookieSeed(profileDirectory, profileId, cookieSeed, encryptData);
                     const browser = await puppeteer.launch({
                         headless: 'new', executablePath: chromePath, userDataDir: profileDataDir,
                         args: ['--no-first-run', '--disable-extensions', '--disable-sync', '--disable-gpu'],
                         defaultViewport: null, ignoreDefaultArgs: ['--enable-automation'],
                     });
-                    if (hasCookies) {
-                        const page = (await browser.pages())[0] || await browser.newPage();
-                        const client = await page.createCDPSession();
-                        let cookieCount = 0;
-                        for (const cookie of browserFiles._cookies) {
-                            try {
-                                const params = {
-                                    name: cookie.name, value: cookie.value,
-                                    domain: cookie.domain, path: cookie.path,
-                                    secure: cookie.secure, httpOnly: cookie.httpOnly,
-                                    sameSite: cookie.sameSite || 'Lax',
-                                };
-                                if (cookie.expires > 0) params.expires = cookie.expires;
-                                await client.send('Network.setCookie', params);
-                                cookieCount++;
-                            } catch (ce) { }
-                        }
-                        console.log(`已导入 ${cookieCount}/${browserFiles._cookies.length} 个 Cookie (${profileId})`);
-                    }
+                    const cookieResult = await applyCookiesToBrowser(browser, cookieSeed.items);
+                    if (cookieResult.appliedCount > 0) await writeAppliedRevision(profileDirectory, cookieSeed.revision);
                     await browser.close();
                     // 等待浏览器完全释放文件锁
                     await new Promise(r => setTimeout(r, 1000));
+                    await updateProfileCookieCount(profileId, cookieSeed.items.length);
+                    console.log(`已导入 ${cookieResult.appliedCount}/${cookieSeed.items.length} 个 Cookie (${profileId})`);
                 } catch (err) {
-                    console.error(`CDP Cookie 导入失败 (${profileId}):`, err.message);
+                    console.error(`Cookie 导入失败 (${profileId}):`, err.message);
                 }
             }
 
@@ -5597,6 +5727,9 @@ ipcMain.handle('import-data', async () => {
                 if (data.profiles || data.preProxies || data.subscriptions) {
                     if (Array.isArray(data.profiles)) {
                         const currentProfiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+                        const newProfileCount = data.profiles.filter(profile =>
+                            !currentProfiles.some(current => current.id === profile.id)).length;
+                        assertProfileQuotaForNewProfiles(currentProfiles.length, newProfileCount);
                         data.profiles.forEach(p => {
                             const idx = currentProfiles.findIndex(cp => cp.id === p.id);
                             if (idx > -1) currentProfiles[idx] = p;
@@ -5628,6 +5761,7 @@ ipcMain.handle('import-data', async () => {
                 } else if (data.name && data.proxyStr && data.fingerprint) {
                     // 单个环境导入
                     const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+                    assertProfileQuotaForNewProfiles(profiles.length, 1);
                     const newProfile = { ...data, id: uuidv4(), isSetup: false, createdAt: Date.now() };
                     profiles.push(newProfile);
                     await fs.writeJson(PROFILES_FILE, profiles);
@@ -5640,37 +5774,6 @@ ipcMain.handle('import-data', async () => {
                 throw e;
             }
         });
-    }
-    return false;
-});
-
-// 保留旧的 export-data 用于向后兼容 (deprecated)
-ipcMain.handle('export-data', async (e, type) => {
-    const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
-    const settings = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : { preProxies: [], subscriptions: [] };
-
-    // 清理 fingerprint
-    const cleanedProfiles = profiles.map(p => ({
-        ...p,
-        fingerprint: cleanFingerprint(p.fingerprint)
-    }));
-
-    let exportObj = {};
-    if (type === 'all' || type === 'profiles') exportObj.profiles = cleanedProfiles;
-    if (type === 'all' || type === 'proxies') {
-        exportObj.preProxies = settings.preProxies || [];
-        exportObj.subscriptions = settings.subscriptions || [];
-    }
-    if (Object.keys(exportObj).length === 0) return false;
-
-    const { filePath } = await dialog.showSaveDialog({
-        title: 'Export Data',
-        defaultPath: `GeekEZ_Backup_${type}_${Date.now()}.yaml`,
-        filters: [{ name: 'YAML', extensions: ['yml', 'yaml'] }]
-    });
-    if (filePath) {
-        await fs.writeFile(filePath, yaml.dump(exportObj));
-        return true;
     }
     return false;
 });
@@ -6396,6 +6499,23 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
         } catch (e) { }
 
+        let cookiesJustInjected = false;
+        try {
+            const profileDirectory = profileCookieDirectory(profileId);
+            const pendingCookieSeed = await readCookieSeed(profileDirectory, profileId, decryptData);
+            if (pendingCookieSeed?.items?.length) {
+                const appliedRevision = await readAppliedRevision(profileDirectory);
+                if (pendingCookieSeed.revision !== appliedRevision) {
+                    const cookieResult = await applyCookiesToBrowser(browser, pendingCookieSeed.items);
+                    if (cookieResult.appliedCount > 0) await writeAppliedRevision(profileDirectory, pendingCookieSeed.revision);
+                    cookiesJustInjected = cookieResult.appliedCount > 0;
+                    console.log(`[Cookie Inject] ${profileId}: applied=${cookieResult.appliedCount} skipped=${cookieResult.skippedCount}`);
+                }
+            }
+        } catch (cookieError) {
+            console.warn(`[Cookie Inject] ${profileId}: ${cookieError?.message || cookieError}`);
+        }
+
         const isBlankPageUrl = (url) => {
             const value = String(url || '').trim().toLowerCase();
             return value === 'about:blank' || value === 'chrome://newtab/' || value === 'chrome://new-tab-page/';
@@ -6474,6 +6594,18 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             if (firstPage) {
                 await ensureBrowserWindowVisible(firstPage, { nudge: process.platform === 'win32' });
                 await firstPage.bringToFront().catch(() => { });
+            }
+
+            const startupUrls = normalizeStartupUrls(profile.startupUrls);
+            if (startupUrls.length && (cookiesJustInjected || !shouldRestoreSession)) {
+                const startupPages = await browser.pages();
+                const primaryPage = startupPages[0] || await browser.newPage();
+                for (const [startupIndex, startupUrl] of startupUrls.entries()) {
+                    const navigationPage = startupIndex === 0 ? primaryPage : await browser.newPage();
+                    await navigationPage.goto(startupUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+                }
+                await primaryPage.bringToFront().catch(() => { });
+                console.log(`[Startup Url] ${profileId}: opened ${startupUrls.length} page(s)`);
             }
         } catch (e) {
             console.error('Failed to process startup pages:', e);
@@ -6613,6 +6745,96 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     }
 };
 ipcMain.handle('launch-profile', launchProfileHandler);
+
+async function importProfileCookies(payload) {
+    const profileId = await assertExistingProfileCookieTarget(String(payload.profileId || ''));
+    const defaultUrl = String(payload.defaultUrl || '').trim() || await readProfileStartupUrl(profileId);
+    const parsedCookies = parseCookiesInput(payload.rawText, defaultUrl);
+    const running = activeProcesses[profileId];
+    if (running && isBrowserConnected(running.browser)) {
+        const applyResult = await applyCookiesToBrowser(running.browser, parsedCookies);
+        const liveCookies = await running.browser.cookies();
+        const profileDirectory = profileCookieDirectory(profileId);
+        const seed = createCookieSeed(liveCookies);
+        await writeCookieSeed(profileDirectory, profileId, seed, encryptData);
+        await writeAppliedRevision(profileDirectory, seed.revision);
+        await updateProfileCookieCount(profileId, seed.items.length);
+        notifyUIRefresh();
+        return {
+            profileId, appliedToRunningProfile: true, cookieCount: seed.items.length,
+            appliedCount: applyResult.appliedCount, skippedCount: applyResult.skippedCount, invalidNames: applyResult.invalidNames
+        };
+    }
+    const seed = await persistProfileCookieSeed(profileId, parsedCookies, { merge: payload.merge === true });
+    notifyUIRefresh();
+    return {
+        profileId, appliedToRunningProfile: false, cookieCount: seed.items.length,
+        appliedCount: 0, skippedCount: 0, invalidNames: []
+    };
+}
+
+async function exportProfileCookies(payload) {
+    const profileId = await assertExistingProfileCookieTarget(String(payload.profileId || ''));
+    const format = String(payload.format || 'json').trim().toLowerCase();
+    if (!['json', 'netscape'].includes(format)) throw profileResourceError('format must be json or netscape', 400);
+    const profileDirectory = profileCookieDirectory(profileId);
+    const running = activeProcesses[profileId];
+    let cookies;
+    if (running && isBrowserConnected(running.browser)) {
+        cookies = await running.browser.cookies();
+    } else if (await hasPendingCookieSeed(profileDirectory, profileId, decryptData)) {
+        cookies = (await readCookieSeed(profileDirectory, profileId, decryptData))?.items || [];
+    } else {
+        try {
+            cookies = await readCookiesThroughHeadlessLaunch(profileId);
+        } catch (error) {
+            console.warn(`[Cookie Export] ${profileId}: ${error?.message || error}`);
+            cookies = (await readCookieSeed(profileDirectory, profileId, decryptData))?.items || [];
+        }
+    }
+    return {
+        profileId, format, cookieCount: cookies.length,
+        content: format === 'netscape' ? formatCookiesAsNetscape(cookies) : JSON.stringify(cookies, null, 2)
+    };
+}
+
+async function clearProfileCookies(payload) {
+    const profileId = await assertExistingProfileCookieTarget(String(payload.profileId || ''));
+    const running = activeProcesses[profileId];
+    if (running && isBrowserConnected(running.browser)) {
+        const liveCookies = await running.browser.cookies();
+        if (liveCookies.length) await running.browser.deleteCookie(...liveCookies);
+    }
+    await clearCookieFiles(profileCookieDirectory(profileId));
+    await updateProfileCookieCount(profileId, 0);
+    notifyUIRefresh();
+    return { profileId, cookieCount: 0 };
+}
+
+const registerProfileCookieHandler = (channel, handler) => ipcMain.handle(channel, async (event, payload) => {
+    try {
+        return { success: true, data: await runProfileApiTask(() => handler(payload || {}, event)) };
+    } catch (error) {
+        return { success: false, error: error.code || 'profileCookieError', detail: error.message || '', status: error.status || 500 };
+    }
+});
+
+registerProfileCookieHandler('import-profile-cookies', importProfileCookies);
+registerProfileCookieHandler('export-profile-cookies', exportProfileCookies);
+registerProfileCookieHandler('clear-profile-cookies', clearProfileCookies);
+
+ipcMain.handle('stop-profile', (event, profileId) =>
+    runProfileApiTask(() => stopRunningProfile(assertValidProfileId(String(profileId || '')))));
+
+ipcMain.handle('stop-profiles-batch', (event, profileIds) => runProfileApiTask(async () => {
+    const targets = Array.isArray(profileIds) ? profileIds.map(String).filter(validId) : [];
+    let stoppedCount = 0;
+    for (const profileId of targets) {
+        if (await stopRunningProfile(profileId, { refreshMenu: false })) stoppedCount += 1;
+    }
+    await refreshTrayMenu();
+    return { stoppedCount };
+}));
 
 let drainingPasskeys = false;
 app.on('before-quit', event => {

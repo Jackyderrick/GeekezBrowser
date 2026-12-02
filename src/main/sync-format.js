@@ -8,7 +8,9 @@ const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 const MAGIC = Buffer.from('GKSC0001');
 const MAX_BYTES = 32 * 1024 * 1024;
-const PROFILE_FIELDS = ['id', 'name', 'proxyStr', 'tags', 'notes', 'fingerprint', 'preProxyOverride', 'customArgs', 'createdAt'];
+const PROFILE_FIELDS = ['id', 'name', 'proxyStr', 'tags', 'notes', 'fingerprint', 'preProxyOverride', 'customArgs', 'createdAt', 'startupUrls', 'cookieCount'];
+const COOKIE_PORTABLE_FIELDS = ['name', 'value', 'domain', 'url', 'path', 'secure', 'httpOnly', 'sameSite', 'expires', 'priority', 'partitionKey'];
+const MAXIMUM_COOKIE_COUNT = 5000;
 const PASSWORD_FIELDS = ['id', 'name', 'url', 'origin', 'username', 'password', 'notes', 'twoFactorEnabled', 'twoFactorSecret', 'createdAt', 'updatedAt'];
 const SETTING_FIELDS = ['preProxies', 'subscriptions', 'mode', 'selectedId', 'enablePreProxy', 'notify', 'lang', 'theme', 'watermarkStyle', 'enableUaWebglModify', 'enableCustomArgs', 'enableRemoteDebugging', 'closeBehavior', 'defaultBookmarks', 'defaultBookmarkScope', 'defaultPasswordScope'];
 
@@ -72,11 +74,47 @@ function validId(id) {
     return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
 }
 
+function portableCookies(cookies) {
+    if (!Array.isArray(cookies)) throw syncError('syncInvalidData', 'cookies');
+    if (cookies.length > MAXIMUM_COOKIE_COUNT) throw syncError('syncInvalidData', 'cookies.length');
+    return cookies.map((cookie, index) => {
+        const fieldPath = `cookies[${index}]`;
+        if (!cookie || typeof cookie !== 'object' || Array.isArray(cookie)) throw syncError('syncInvalidData', fieldPath);
+        if (typeof cookie.name !== 'string' || !cookie.name || cookie.name.length > 256) throw syncError('syncInvalidData', `${fieldPath}.name`);
+        if (typeof cookie.value !== 'string') throw syncError('syncInvalidData', `${fieldPath}.value`);
+        for (const field of ['domain', 'url', 'path', 'sameSite', 'priority']) {
+            if (cookie[field] !== undefined && typeof cookie[field] !== 'string') throw syncError('syncInvalidData', `${fieldPath}.${field}`);
+        }
+        if (cookie.domain === undefined && cookie.url === undefined) throw syncError('syncInvalidData', `${fieldPath}.domain`);
+        if (cookie.expires !== undefined && !Number.isFinite(Number(cookie.expires))) throw syncError('syncInvalidData', `${fieldPath}.expires`);
+        for (const field of ['secure', 'httpOnly']) {
+            if (cookie[field] !== undefined && typeof cookie[field] !== 'boolean') throw syncError('syncInvalidData', `${fieldPath}.${field}`);
+        }
+        if (cookie.partitionKey !== undefined) {
+            const partitionKey = cookie.partitionKey;
+            if (!partitionKey || typeof partitionKey !== 'object' || Array.isArray(partitionKey)) throw syncError('syncInvalidData', `${fieldPath}.partitionKey`);
+            if (typeof partitionKey.topLevelSite !== 'string' || !partitionKey.topLevelSite) throw syncError('syncInvalidData', `${fieldPath}.partitionKey.topLevelSite`);
+        }
+        return pick(cookie, COOKIE_PORTABLE_FIELDS);
+    });
+}
+
+function validateStartupUrls(startupUrls, invalid) {
+    if (!Array.isArray(startupUrls) || startupUrls.length > 20) throw invalid('startupUrls');
+    for (const [index, value] of startupUrls.entries()) {
+        if (typeof value !== 'string' || value.length > 2048) throw invalid(`startupUrls[${index}]`);
+        let parsedUrl;
+        try { parsedUrl = new URL(value); } catch { throw invalid(`startupUrls[${index}]`); }
+        if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw invalid(`startupUrls[${index}]`);
+    }
+    return startupUrls;
+}
+
 function validateRecord(record, key) {
     const location = key === 'settings' ? 'settings' : validId(record?.profile?.id) ? `profile:${record.profile.id}` : 'profile';
     const invalid = field => syncError('syncInvalidData', `${location}.${field}`);
     if (!record || typeof record !== 'object' || Array.isArray(record) ||
-        !(record.version === 1 || (key !== 'settings' && record.version === 2))) throw invalid('version');
+        !(record.version === 1 || (key !== 'settings' && (record.version === 2 || record.version === 3)))) throw invalid('version');
     if (key === 'settings') {
         if (record.kind !== 'settings' || !record.settings || typeof record.settings !== 'object' || Array.isArray(record.settings)) throw invalid('record');
         const settings = record.settings;
@@ -111,9 +149,23 @@ function validateRecord(record, key) {
         }
     } else {
         if (record.kind !== 'profile') throw invalid('kind');
-        if (record.version === 2 || record.passkeys !== undefined) {
-            if (record.version !== 2) throw invalid('version');
+        if (record.version === 2) {
+            if (record.cookies !== undefined) throw invalid('cookies');
             try { normalizePasskeyStore(record.passkeys); } catch { throw invalid('passkeys'); }
+        } else if (record.version === 3) {
+            if (record.passkeys !== undefined) {
+                try { normalizePasskeyStore(record.passkeys); } catch { throw invalid('passkeys'); }
+            }
+            if (record.cookies !== undefined) {
+                const cookiePayload = record.cookies;
+                if (!cookiePayload || typeof cookiePayload !== 'object' || Array.isArray(cookiePayload)) throw invalid('cookies');
+                if (cookiePayload.version !== 1) throw invalid('cookies.version');
+                if (!Number.isFinite(Number(cookiePayload.updatedAt))) throw invalid('cookies.updatedAt');
+                try { portableCookies(cookiePayload.items); }
+                catch (error) { throw invalid(`cookies.${error.detail || 'items'}`); }
+            }
+        } else if (record.passkeys !== undefined || record.cookies !== undefined) {
+            throw invalid('version');
         }
         if (!validId(record.profile?.id) || key !== `profile:${record.profile.id}`) throw invalid('id');
         for (const field of ['name', 'proxyStr']) {
@@ -122,6 +174,9 @@ function validateRecord(record, key) {
         if (!Array.isArray(record.passwords)) throw invalid('passwords');
         if (!record.bookmarks || typeof record.bookmarks !== 'object') throw invalid('bookmarks');
         if (record.profile.tags !== undefined && (!Array.isArray(record.profile.tags) || record.profile.tags.some(tag => typeof tag !== 'string'))) throw invalid('tags');
+        if (record.profile.startupUrls !== undefined) validateStartupUrls(record.profile.startupUrls, invalid);
+        if (record.profile.cookieCount !== undefined &&
+            (!Number.isInteger(record.profile.cookieCount) || record.profile.cookieCount < 0)) throw invalid('cookieCount');
         const ids = new Set();
         for (const [index, entry] of record.passwords.entries()) {
             const fieldPath = `passwords[${index}]`;
@@ -179,6 +234,6 @@ async function decryptSyncData(buffer, secretOrPassphrase) {
 }
 
 module.exports = {
-    MAX_BYTES, syncError, contentHash, portableProfile, portablePasswords, portableSettings,
+    MAX_BYTES, syncError, contentHash, portableProfile, portablePasswords, portableSettings, portableCookies,
     validId, validateRecord, deriveSyncKey, encryptSyncData, decryptSyncData
 };

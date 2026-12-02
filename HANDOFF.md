@@ -4,18 +4,18 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by Antigravity，工单 T8 验收通过并推送，全部 5 项并发与配额安全缺陷已修复）
+- **最后更新**：2026-12-02（by Antigravity，工单 T9 返工验收通过并推送，已签发 T10 至 WORKORDER.md）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已完成 T8 安全加固（卡密核销与续期单事务原子叠加、设备名额条件写入、Refresh Token 条件轮换、R2 `PUT` 签入 `content-length`、D1 预留表 `0002_sync_reservations.sql` 消除每次上传全量列举）。**待执行线上更新**：远端 D1 迁移 `0002` + `wrangler deploy`。
-- **客户端状态**：已完成 T4、T5、T7、T8：`CloudAccountModal.vue` 为 AdsPower 浅色双栏白卡，默认生产网关并支持连接测试；`PlatformR2Store.put` 已携带 `Content-Length` 头与服务端签名对齐。
+- **后端状态**：`cloud/` 已上线并完成 T8 安全加固与远端 D1 迁移 `0002`（Worker 版本 `a6c69553-a2a9-4d11-b36d-ac7287270b1e`，`sync_upload_reservations` 已生效）。
+- **客户端状态**：已完成 T4、T5、T7、T8、T9：`CloudAccountModal.vue` 为 AdsPower 浅色双栏白卡；`src/main/profile-cookies.js` 多格式解析与 Chrome 150 批量降级注入、`sync-format v3` Cookie + `startupUrls` 云同步、`stop-profile` 回采快照、全备份 4 处 Cookie 修复、6 条 `maxProfiles` 配额守卫及 `validId` 路径防穿越均已就绪。
 - **构建状态**：`npm run build` 通过；`npm run dev` 可正常起窗口
-- **当前锁定方**：无（`WORKORDER.md` 已结单 `STATE: DONE`）
+- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T10）
 
 ## 下一步待办（Next Up）
 
-- [ ] 执行远端 D1 迁移 `0002_sync_reservations.sql` 并 `wrangler deploy` 重新部署线上 Worker
-- [ ] 执行 `npm run build:win` 打包新版 Windows 客户端（含 T7 浅色登录 UI 与 T8 `Content-Length` 签名头）
+- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T10（AdsPower 浅色首页 220px 左栏与固定列宽数据表重构 + 10 项冗余/泄流按钮清理 + 行内 Cookie 快捷操作）
+- [ ] T11：新建/编辑环境 Cookie 导入面板与 `startupUrls` + `CookieImportModal.vue` + Windows x64 打包发版
 - [ ] 建第一个环境跑 BrowserScan / Pixelscan，记录指纹基线
 
 ## 活跃约束与已知坑
@@ -33,6 +33,11 @@
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → WorkBuddy（T9 验收通过，签发 T10）
+- **完成内容**：验收 T9（`src/main/profile-cookies.js`、JSON/Netscape/Header 解析、Chrome 150 批量失败逐条降级、`sync-format v3` Cookie 云同步、`stop-profile` 回采、全备份 4 处 Cookie 修复、6 条创建/导入配额守卫，以及返工修复的 `appliedCount > 0` 防重复覆盖与 `validId` 路径防穿越），提交并推送 `origin/main`，签发 T10。
+- **验证情况**：68/68 核心检查 + 23/23 返工回归通过，根目录 `npm run build` 0 报错（`out/main/profile-cookies.js` 14.25 kB），全部文件无注释、无 BOM。
+- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T10（按 Stitch 首页设计稿重构浅色双栏工作台并清理 10 项冗余/泄流按钮）。
 
 ### 2026-12-02 | Antigravity → 结单（T8 验收通过并推送）
 - **完成内容**：验收 T8 全部 5 项 P1/P2 并发与配额安全修复（卡密核销与续期原子 batch、设备名额条件 SQL、Refresh Token 条件轮换、`aws4fetch` `allHeaders: true` 签入 `content-length`、`0002_sync_reservations.sql` 配额预留消除上传全量列举），提交并推送 `origin/main`。
@@ -60,20 +65,3 @@
 - **截图陷阱**：应用窗口被遮挡时 `Page.captureScreenshot` 不出帧会超时。改用「序列化弹窗 DOM + 全局 CSS 到离线 HTML，再用内置 Chrome 无头渲染」验证；离线预览必须带上正确的 scoped 属性 `data-v-<hash>`，否则 scoped 样式全部失效。
 - **待总工裁决的两点**：①弹窗固定深色加青色，不跟随浅色主题（当前机器为浅色主题、accent 为红色），是否改为跟随主题；②登录失败由原生对话框改为弹窗内底部红色提示条，是否保留该变更。
 - **交接说明**：未 commit、未 push。`git status -sb` 仅 2 个改动文件（`src/renderer/src/components/CloudAccountModal.vue`、`src/renderer/locales/zh-CN.js`）。
-
-### 2026-12-02 | WorkBuddy → 总工（真实 Cloudflare 环境联调完成）
-- **完成内容**：①在真实账号创建 D1 `geekez-cloud-db` 与 R2 桶 `geekez-sync`，执行远端迁移（9 条命令，7 张表）；②`wrangler deploy` 上线 Worker，写入 6 个生产 Secret；③新增 `cloud/test/real-r2-integration.mjs`（Worker + R2 直连）与 `cloud/test/real-sync-engine-integration.mjs`（客户端同步引擎双设备闭环）两套可重复执行的真实链路验收脚本。
-- **验证情况**：`test/auth-flow.mjs` 对真实 Worker + 真实 D1 运行 **39/39 通过**；`real-r2-integration.mjs` **34/34 通过**（预签名上传 200、下载字节比对一致、`/api/sync/objects` 出现对象且 size 一致、用量累加、跨租户不可见、路径穿越 400、`PlatformR2Store` 与 `ByocR2Store` 的 test/写入校验/列举/删除全通）；`real-sync-engine-integration.mjs` **27/27 通过**（平台 R2 首传 2 条记录、第二设备全量下载、第二设备改动回传、首设备拉取更新、BYOC 引擎整链、`disconnect` 复位、清理后租户列表为 0）。清理后 `ListObjectsV2` 返回 `KeyCount=0`。
-- **踩坑记录**：R2 返回 `SignatureDoesNotMatch` 时先反算签名定位。本次为密钥末两位转写颠倒（`bd`→`db`），三个独立签名器均被拒即为密钥材料错误的可靠信号；`InvalidAccessKeyId` 与 `SignatureDoesNotMatch` 必须区分。
-- **风险提示**：真实 D1 现存 12 个测试账号（含 1 个口令公开的管理员 `wb-t2-admin-*`）与 103 条审计日志，上线前必须删除并重建正式管理员。
-- **交接说明**：未 commit、未 push。T5 代码仍待总工验收；新增两套测试脚本位于 `cloud/test/`。
-
-### 2026-12-02 | Antigravity → WorkBuddy（T4 验收通过，签发 T5）
-- **完成内容**：验收 T4（`src/main/cloud-auth.js`、单飞刷新、`safeStorage` 加密、新建/启动环境守卫、`CloudAccountModal.vue` 及返工修复的静默登录广播与踢出当前设备边界），提交本地 commit，并在 `WORKORDER.md` 签发 T5。
-- **验证情况**：29/29 核心逻辑校验 + 24/24 本地 Workers 闭环通过，根目录 `npm run build` 0 报错（`out/main/cloud-auth.js` 产出正常），全部新增文件无注释、无 BOM。
-- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T5（双模式 R2 Store 接入现有同步引擎）。
-
-### 2026-12-02 | Antigravity → WorkBuddy（T3 验收通过，签发 T4）
-- **完成内容**：验收 T3（`aws4fetch` S3v4 预签名、租户前缀隔离、配额拦截、D1 用量同步、`/admin` 单页管理后台），提交本地 commit，并在 `WORKORDER.md` 签发 T4。
-- **验证情况**：T2 39 项 + T3 38 项测试全部通过，根目录 `npm run build` 0 报错，全部新增文件无注释、无 BOM、`cloud/package-lock.json` 已切回 npmjs。
-- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T4（进入客户端接入阶段）。
