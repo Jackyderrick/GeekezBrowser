@@ -18,6 +18,8 @@ export const useUIStore = defineStore('ui', () => {
     const cloudAccountModalVisible = ref(false);
     const cookieImportModalVisible = ref(false);
     const cookieImportTargetProfile = ref(null);
+    const fingerprintCheckModalVisible = ref(false);
+    const fingerprintCheckTargetProfile = ref(null);
     const exportType = ref('all');
 
     const theme = ref('light');
@@ -93,6 +95,15 @@ export const useUIStore = defineStore('ui', () => {
     const closeCookieImportModal = () => {
         cookieImportTargetProfile.value = null;
         cookieImportModalVisible.value = false;
+    };
+
+    const openFingerprintCheckModal = (profile = null) => {
+        fingerprintCheckTargetProfile.value = profile ? JSON.parse(JSON.stringify(profile)) : null;
+        fingerprintCheckModalVisible.value = true;
+    };
+    const closeFingerprintCheckModal = () => {
+        fingerprintCheckTargetProfile.value = null;
+        fingerprintCheckModalVisible.value = false;
     };
 
     const setTheme = (persist = true) => {
@@ -176,6 +187,8 @@ export const useUIStore = defineStore('ui', () => {
         cloudAccountModalVisible,
         cookieImportModalVisible,
         cookieImportTargetProfile,
+        fingerprintCheckModalVisible,
+        fingerprintCheckTargetProfile,
         exportType,
         theme,
         lang,
@@ -203,6 +216,8 @@ export const useUIStore = defineStore('ui', () => {
         closeCloudAccount,
         openCookieImportModal,
         closeCookieImportModal,
+        openFingerprintCheckModal,
+        closeFingerprintCheckModal,
         setTheme,
         setLanguage,
         toggleLang,

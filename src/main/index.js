@@ -108,6 +108,12 @@ import { generateXrayConfig, parseProxyLink, getProxyRemark } from './utils';
 import { generateFingerprint, getInjectScript } from './fingerprint';
 const { installWorkerFingerprint } = require('./worker-fingerprint');
 const { getKernelVersion } = require('./kernel-version');
+const {
+    FINGERPRINT_CHECK_SITES,
+    readFingerprintBaselines,
+    saveFingerprintBaseline,
+    deleteFingerprintBaseline
+} = require('./fingerprint-baselines');
 import guardBackground from './guard/background.js?raw';
 import guardPasswordContent from './guard/content-passwords.js?raw';
 import guardPopupHtml from './guard/popup.html?raw';
@@ -6709,6 +6715,94 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     }
 };
 ipcMain.handle('launch-profile', launchProfileHandler);
+
+function readKernelSnapshot() {
+    const kernelVersion = getKernelVersion();
+    if (!kernelVersion) return null;
+    return { buildId: kernelVersion.buildId, major: kernelVersion.major, source: kernelVersion.source };
+}
+
+function readBaselineDefaults(profile) {
+    const kernelVersion = getKernelVersion();
+    const profileProxyStr = profile ? String(profile.proxyStr || '').trim() : '';
+    return {
+        profileId: profile ? profile.id : '',
+        profileName: profile ? String(profile.name || '') : '',
+        proxyMode: !profile || !profileProxyStr || isDirectProxy(profileProxyStr) ? 'direct' : 'proxy',
+        kernelBuildId: kernelVersion ? kernelVersion.buildId : '',
+        kernelMajor: kernelVersion ? kernelVersion.major : null,
+        platform: process.platform
+    };
+}
+
+ipcMain.handle('get-fingerprint-baselines', () => ({
+    success: true,
+    data: {
+        sites: FINGERPRINT_CHECK_SITES,
+        kernelVersion: readKernelSnapshot(),
+        platform: process.platform,
+        records: readFingerprintBaselines(DATA_PATH)
+    }
+}));
+
+ipcMain.handle('save-fingerprint-baseline', (event, payload) => runProfileApiTask(async () => {
+    try {
+        const profileId = String(payload?.profileId || '').trim();
+        let targetProfile = null;
+        if (profileId) {
+            if (!validId(profileId)) throw profileResourceError('profileId is invalid', 400);
+            const profiles = await readAllProfilesSafe();
+            targetProfile = profiles.find(entry => entry.id === profileId) || null;
+            if (!targetProfile) throw profileResourceError('profile not found', 404);
+        }
+        const saved = saveFingerprintBaseline(DATA_PATH, payload, readBaselineDefaults(targetProfile));
+        return { success: true, data: { record: saved.record, records: saved.records } };
+    } catch (error) {
+        return { success: false, error: error.message, status: error.status || 500 };
+    }
+}));
+
+ipcMain.handle('delete-fingerprint-baseline', (event, recordId) => runProfileApiTask(async () => {
+    const result = deleteFingerprintBaseline(DATA_PATH, recordId);
+    return { success: true, data: { deleted: result.deleted, records: result.records } };
+}));
+
+ipcMain.handle('open-profile-urls', async (event, payload) => {
+    try {
+        const activeCloudAuth = readCloudGuard();
+        if (activeCloudAuth) {
+            const launchGuard = activeCloudAuth.assertCanLaunchProfile();
+            if (!launchGuard.allowed) throw cloudGuardError(launchGuard);
+        }
+        const profileId = String(payload?.profileId || '').trim();
+        if (!validId(profileId)) throw profileResourceError('profileId is invalid', 400);
+        const profiles = await readAllProfilesSafe();
+        if (!profiles.some(entry => entry.id === profileId)) throw profileResourceError('profile not found', 404);
+        const targetUrls = normalizeStartupUrls(payload?.urls).slice(0, 5);
+        if (!targetUrls.length) throw profileResourceError('urls is required', 400);
+
+        let running = activeProcesses[profileId];
+        if (!running || !isBrowserConnected(running.browser)) {
+            await launchProfileHandler(event, profileId, payload?.watermarkStyle, payload?.preferredLang);
+            running = activeProcesses[profileId];
+        }
+        if (!running || !isBrowserConnected(running.browser)) {
+            throw profileResourceError('profile browser is not ready', 409);
+        }
+
+        const tabs = [];
+        for (const url of targetUrls) {
+            const page = await running.browser.newPage();
+            tabs.push({ page, url });
+        }
+        await ensureBrowserWindowVisible(tabs[0].page, { nudge: process.platform === 'win32' });
+        await tabs[0].page.bringToFront().catch(() => { });
+        await Promise.allSettled(tabs.map(({ page, url }) => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })));
+        return { success: true, data: { profileId, openedCount: tabs.length } };
+    } catch (error) {
+        return { success: false, error: error.message, detail: error.detail, status: error.status || 500 };
+    }
+});
 
 async function importProfileCookies(payload) {
     const profileId = await assertExistingProfileCookieTarget(String(payload.profileId || ''));

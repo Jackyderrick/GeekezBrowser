@@ -178,9 +178,10 @@ import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
 import { getProxyRemark, getUnsupportedXrayInsecureWarning } from '../utils/helpers';
-import { getBrowserVersionPresetOptions, webglProfileOptions, getOptionLabel } from '../utils/fingerprintOptions';
+import { getBrowserVersionPresetOptions, getWebglProfileOptions, getOptionLabel } from '../utils/fingerprintOptions';
 
 const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
+const webglProfileOptions = computed(() => getWebglProfileOptions());
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -244,11 +245,10 @@ function showNotice(kind, text, upgrade = false) {
 function parseBrowserVersionPreset(preset) {
     if (!preset || preset === 'none') return { uaMode: 'none', browserType: 'auto', browserMajorVersion: 'auto' };
     if (preset === 'auto') return { uaMode: 'spoof', browserType: 'auto', browserMajorVersion: 'auto' };
-    const [browserTypeRaw, majorRaw] = String(preset).split(':');
-    const browserType = browserTypeRaw === 'edge' ? 'edge' : 'chrome';
+    const [, majorRaw] = String(preset).split(':');
     const major = Number(majorRaw);
     if (!Number.isFinite(major)) return { uaMode: 'none', browserType: 'auto', browserMajorVersion: 'auto' };
-    return { uaMode: 'spoof', browserType, browserMajorVersion: major };
+    return { uaMode: 'spoof', browserType: 'chrome', browserMajorVersion: major };
 }
 
 const AUTO_TIMEZONE_LABEL = 'Auto (IP Based)';

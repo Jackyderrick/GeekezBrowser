@@ -1,18 +1,17 @@
 import { ref } from 'vue';
+import { activeLanguage } from './language';
 
 function makeOption(value, label, labelZh = '') {
     return { value, label, labelZh: labelZh || label };
 }
 
-export const browserTypeOptions = [
-    makeOption('auto', 'Auto Random', '自动随机'),
-    makeOption('chrome', 'Google Chrome', 'Google Chrome'),
-    makeOption('edge', 'Microsoft Edge', 'Microsoft Edge')
-];
-
-// 本机只内置一个 Chromium 内核，UA 版本必须与内核主版本一致，否则会暴露
-// 「UA 声称的版本」与「实际 JS 特性集」不符。真实版本由主进程探测后回填。
 const FALLBACK_KERNEL_MAJOR = 150;
+
+const PLATFORM_PREFIXES = {
+    windows: 'win_',
+    mac: 'mac_',
+    linux: 'linux_'
+};
 
 export const kernelMajorVersion = ref(FALLBACK_KERNEL_MAJOR);
 
@@ -23,23 +22,47 @@ export function setKernelMajorVersion(major) {
     }
 }
 
-/**
- * UA 版本选项：只暴露与内置内核主版本一致的版本，不再提供历史上那些低于内核的版本号。
- */
+function detectInitialHostPlatform() {
+    const platform = String(navigator.platform || '');
+    const userAgent = String(navigator.userAgent || '');
+    if (/Win/i.test(platform) || /Windows/i.test(userAgent)) return 'windows';
+    if (/Mac/i.test(platform) || /Macintosh/i.test(userAgent)) return 'mac';
+    return 'linux';
+}
+
+export const hostPlatform = ref(detectInitialHostPlatform());
+
+export function setHostPlatform(platform) {
+    const normalized = String(platform || '').toLowerCase();
+    if (normalized === 'win32' || normalized === 'windows') {
+        hostPlatform.value = 'windows';
+        return hostPlatform.value;
+    }
+    if (normalized === 'darwin' || normalized === 'mac') {
+        hostPlatform.value = 'mac';
+        return hostPlatform.value;
+    }
+    hostPlatform.value = 'linux';
+    return hostPlatform.value;
+}
+
+export const browserTypeOptions = [
+    makeOption('auto', 'Auto Random', '自动随机'),
+    makeOption('chrome', 'Google Chrome', 'Google Chrome')
+];
+
 export function getBrowserVersionPresetOptions() {
     const major = kernelMajorVersion.value;
     return [
         makeOption('none', 'No UA Modification', '不修改 UA'),
         makeOption('auto', 'Auto Random', '自动随机'),
-        makeOption(`chrome:${major}`, `Chrome v${major}`, `Chrome v${major}`),
-        makeOption(`edge:${major}`, `Edge v${major}`, `Edge v${major}`)
+        makeOption(`chrome:${major}`, `Chrome v${major}`, `Chrome v${major}`)
     ];
 }
 
 export const tlsClientHelloOptions = [
     makeOption('auto', 'Auto (Map by Browser Version)', '自动（按浏览器版本映射）'),
     makeOption('chrome', 'Chrome uTLS', 'Chrome 指纹'),
-    makeOption('edge', 'Edge uTLS', 'Edge 指纹'),
     makeOption('firefox', 'Firefox uTLS', 'Firefox 指纹'),
     makeOption('safari', 'Safari uTLS', 'Safari 指纹'),
     makeOption('ios', 'iOS Safari uTLS', 'iOS Safari 指纹'),
@@ -51,10 +74,7 @@ export const tlsClientHelloOptions = [
     makeOption('hellorandomizednoalpn', 'Randomized (No ALPN)', '随机化（无 ALPN）')
 ];
 
-export const webglProfileOptions = [
-    makeOption('none', 'No WebGL Modification', '不修改 WebGL'),
-    makeOption('auto', 'Auto Random', '自动随机'),
-
+const WEBGL_PROFILE_CATALOG = [
     makeOption('win_intel_uhd_620', 'Windows - Intel UHD 620', 'Windows - Intel UHD 620'),
     makeOption('win_intel_uhd_630', 'Windows - Intel UHD 630', 'Windows - Intel UHD 630'),
     makeOption('win_intel_iris_xe', 'Windows - Intel Iris Xe', 'Windows - Intel Iris Xe'),
@@ -96,8 +116,17 @@ export const webglProfileOptions = [
     makeOption('linux_mesa_intel', 'Linux - Mesa Intel UHD 620 (Legacy)', 'Linux - Mesa Intel UHD 620（兼容）')
 ];
 
+export function getWebglProfileOptions() {
+    const prefix = PLATFORM_PREFIXES[hostPlatform.value] || PLATFORM_PREFIXES.windows;
+    return [
+        makeOption('none', 'No WebGL Modification', '不修改 WebGL'),
+        makeOption('auto', 'Auto Random', '自动随机'),
+        ...WEBGL_PROFILE_CATALOG.filter(option => option.value.startsWith(prefix))
+    ];
+}
+
 export function getOptionLabel(option) {
     if (!option) return '';
-    if (window.curLang === 'cn') return option.labelZh || option.label;
+    if (activeLanguage.value === 'cn') return option.labelZh || option.label;
     return option.label;
 }

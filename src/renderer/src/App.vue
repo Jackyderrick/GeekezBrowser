@@ -24,6 +24,7 @@
         <ProgressModal :class="{ active: uiStore.progressModalVisible }" />
         <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
         <CookieImportModal :class="{ active: uiStore.cookieImportModalVisible }" />
+        <FingerprintCheckModal :class="{ active: uiStore.fingerprintCheckModalVisible }" />
     </div>
 </template>
 
@@ -46,6 +47,7 @@ import SettingsModal from './components/SettingsModal.vue';
 import ProgressModal from './components/ProgressModal.vue';
 import CloudAccountModal from './components/CloudAccountModal.vue';
 import CookieImportModal from './components/CookieImportModal.vue';
+import FingerprintCheckModal from './components/FingerprintCheckModal.vue';
 import { profileService } from './services/profile.service';
 import { ipcService } from './services/ipc.service';
 import { useUIStore } from './store/useUIStore';

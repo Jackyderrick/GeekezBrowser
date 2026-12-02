@@ -12,6 +12,15 @@ const MAXIMUM_COOKIE_NAME_LENGTH = 256;
 const MAXIMUM_SEED_COOKIE_COUNT = 5000;
 const HOST_COOKIE_NAME_PREFIX = '__Host-';
 const SECURE_COOKIE_NAME_PREFIX = '__Secure-';
+const DEFAULT_HEADER_COOKIE_TTL_SECONDS = 365 * 24 * 60 * 60;
+const TWO_LABEL_PUBLIC_SUFFIXES = new Set([
+    'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+    'com.cn', 'net.cn', 'org.cn', 'gov.cn',
+    'com.hk', 'com.tw', 'com.au', 'net.au', 'org.au',
+    'co.jp', 'ne.jp', 'or.jp', 'com.sg', 'com.my', 'com.br',
+    'com.mx', 'co.kr', 'co.in', 'com.vn', 'co.id', 'com.tr',
+    'co.za', 'co.nz', 'com.ar', 'com.ph', 'co.th'
+]);
 const CDP_COOKIE_FIELDS = ['name', 'value', 'url', 'domain', 'path', 'secure', 'httpOnly', 'sameSite', 'expires', 'priority', 'partitionKey'];
 
 function parseStartupUrl(value) {
@@ -176,10 +185,37 @@ function parseNetscapeCookies(text) {
     return cookies;
 }
 
+function isIpOrSingleLabelHost(hostname) {
+    const host = String(hostname || '').trim().toLowerCase();
+    if (!host) return true;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+    if (host.startsWith('[') || host.includes(':')) return true;
+    return !host.includes('.');
+}
+
+function resolveHeaderCookieScope(hostname, cookieName) {
+    const cleanHost = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+    if (String(cookieName || '').startsWith(HOST_COOKIE_NAME_PREFIX) || isIpOrSingleLabelHost(cleanHost)) {
+        return { domain: cleanHost, hostOnly: true };
+    }
+
+    const labels = cleanHost.split('.').filter(Boolean);
+    if (labels.length < 2) return { domain: cleanHost, hostOnly: true };
+
+    const lastTwo = labels.slice(-2).join('.');
+    if (TWO_LABEL_PUBLIC_SUFFIXES.has(lastTwo)) {
+        if (labels.length <= 2) return { domain: cleanHost, hostOnly: true };
+        return { domain: '.' + labels.slice(-3).join('.'), hostOnly: false };
+    }
+
+    return { domain: '.' + lastTwo, hostOnly: false };
+}
+
 function parseHeaderCookies(text, defaultUrl) {
     const targetUrl = parseStartupUrl(defaultUrl);
     if (!targetUrl) throw new Error('Cookie 头格式需要提供合法的 http 或 https 默认网址');
     const headerText = text.replace(/^\s*cookie\s*:/i, '').replace(/\r?\n/g, ' ');
+    const defaultExpires = Math.floor(Date.now() / 1000) + DEFAULT_HEADER_COOKIE_TTL_SECONDS;
     const cookies = [];
     for (const segment of headerText.split(';')) {
         const pair = segment.trim();
@@ -188,15 +224,22 @@ function parseHeaderCookies(text, defaultUrl) {
         if (separatorIndex <= 0) continue;
         const name = pair.slice(0, separatorIndex).trim();
         if (!name) continue;
-        cookies.push({
+        const scope = resolveHeaderCookieScope(targetUrl.hostname, name);
+        const secure = targetUrl.protocol === 'https:' ||
+            name.startsWith(HOST_COOKIE_NAME_PREFIX) ||
+            name.startsWith(SECURE_COOKIE_NAME_PREFIX);
+        const cookie = {
             name,
             value: pair.slice(separatorIndex + 1).trim(),
-            domain: targetUrl.hostname,
-            hostOnly: true,
+            domain: scope.domain,
+            hostOnly: scope.hostOnly,
             path: '/',
-            secure: targetUrl.protocol === 'https:',
-            httpOnly: false
-        });
+            secure,
+            httpOnly: false,
+            expires: defaultExpires
+        };
+        if (secure) cookie.sameSite = 'None';
+        cookies.push(cookie);
     }
     if (!cookies.length) throw new Error('Cookie 头中没有有效的键值对');
     return cookies;

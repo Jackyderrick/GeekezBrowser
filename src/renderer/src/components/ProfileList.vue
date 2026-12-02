@@ -140,6 +140,7 @@
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'netscape')">{{ $t('menuExportCookieNetscape') }}</button>
                 <button class="context-item" @click="handleClearCookies(menuProfile)">{{ $t('menuClearCookies') }}</button>
                 <div class="context-divider"></div>
+                <button class="context-item" @click="handleFingerprintCheck(menuProfile)">{{ $t('menuFingerprintCheck') }}</button>
                 <button class="context-item" @click="handleCopyId(menuProfile)">{{ $t('menuCopyId') }}</button>
                 <button class="context-item danger" @click="handleDelete(menuProfile)">{{ $t('menuDelete') }}</button>
             </div>
@@ -270,7 +271,7 @@ function handleEdit(profile) {
 function openMenu(event, profile) {
     const rect = event.currentTarget.getBoundingClientRect();
     const menuWidth = 188;
-    const menuHeight = 264;
+    const menuHeight = 304;
     const margin = 12;
     const maxLeft = window.innerWidth - menuWidth - margin;
     const preferredLeft = rect.right - menuWidth + 12;
@@ -289,6 +290,11 @@ function closeMenu() {
 function handleImportCookies(profile) {
     closeMenu();
     uiStore.openCookieImportModal(profile);
+}
+
+function handleFingerprintCheck(profile) {
+    closeMenu();
+    uiStore.openFingerprintCheckModal(profile);
 }
 
 async function handleExportCookies(profile, format) {

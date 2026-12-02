@@ -174,9 +174,10 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { profileService } from '../services/profile.service';
 import { getUnsupportedXrayInsecureWarning } from '../utils/helpers';
-import { getBrowserVersionPresetOptions, kernelMajorVersion, webglProfileOptions, getOptionLabel } from '../utils/fingerprintOptions';
+import { getBrowserVersionPresetOptions, getWebglProfileOptions, kernelMajorVersion, getOptionLabel } from '../utils/fingerprintOptions';
 
 const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
+const webglProfileOptions = computed(() => getWebglProfileOptions());
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -232,23 +233,23 @@ function showNotice(kind, text) {
 function parseBrowserVersionPreset(preset) {
     if (!preset || preset === 'none') return { uaMode: 'none', browserType: 'auto', browserMajorVersion: 'auto' };
     if (preset === 'auto') return { uaMode: 'spoof', browserType: 'auto', browserMajorVersion: 'auto' };
-    const [browserTypeRaw, majorRaw] = String(preset).split(':');
-    const browserType = browserTypeRaw === 'edge' ? 'edge' : 'chrome';
+    const [, majorRaw] = String(preset).split(':');
     const major = Number(majorRaw);
     if (!Number.isFinite(major)) return { uaMode: 'none', browserType: 'auto', browserMajorVersion: 'auto' };
-    return { uaMode: 'spoof', browserType, browserMajorVersion: major };
+    return { uaMode: 'spoof', browserType: 'chrome', browserMajorVersion: major };
 }
 
 function toBrowserVersionPreset(uaMode, browserType, browserMajorVersion) {
     if (uaMode === 'none') return 'none';
-    const type = browserType === 'edge' ? 'edge' : (browserType === 'chrome' ? 'chrome' : 'auto');
-    const major = Number(browserMajorVersion);
-    if (type === 'auto' || !Number.isFinite(major)) return 'none';
+    const type = browserType === 'chrome' || browserType === 'edge' ? 'chrome' : 'auto';
+    if (type === 'auto') return 'auto';
+    const requestedMajor = Number(browserMajorVersion);
+    const major = Number.isFinite(requestedMajor) ? requestedMajor : kernelMajorVersion.value;
     const options = getBrowserVersionPresetOptions();
-    const preset = `${type}:${major}`;
+    const preset = `chrome:${major}`;
     if (options.some(option => option.value === preset)) return preset;
-    const kernelPreset = `${type}:${kernelMajorVersion.value}`;
-    return options.some(option => option.value === kernelPreset) ? kernelPreset : 'none';
+    const kernelPreset = `chrome:${kernelMajorVersion.value}`;
+    return options.some(option => option.value === kernelPreset) ? kernelPreset : 'auto';
 }
 
 const AUTO_TIMEZONE_LABEL = 'Auto (IP Based)';
@@ -359,7 +360,8 @@ watch(() => uiStore.editModalVisible, async (visible) => {
     form.debugPort = profile.debugPort || null;
     form.customArgs = profile.customArgs || '';
     form.browserVersionPreset = toBrowserVersionPreset(fingerprint.uaMode, fingerprint.browserType, fingerprint.browserMajorVersion);
-    form.webglProfile = fingerprint.webglProfile || fingerprint.webgl?.profileId || 'none';
+    const storedWebglProfile = fingerprint.webglProfile || fingerprint.webgl?.profileId || 'none';
+    form.webglProfile = webglProfileOptions.value.some(option => option.value === storedWebglProfile) ? storedWebglProfile : 'auto';
 
     form.timezone = fingerprint.timezone || 'Auto';
     timezoneSearch.value = form.timezone === NO_OVERRIDE_VALUE ? NO_OVERRIDE_LABEL : (form.timezone === 'Auto' ? AUTO_TIMEZONE_LABEL : form.timezone);

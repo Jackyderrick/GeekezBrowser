@@ -6,7 +6,7 @@ function resolveActiveLanguage() {
     return String(navigator.language || '').toLowerCase().startsWith('zh') ? 'cn' : 'en';
 }
 
-async function invokeCookieChannel(channel, payload) {
+async function invokeEnvelopeChannel(channel, payload) {
     const result = await ipcService.invoke(channel, payload);
     if (result && result.success) return result.data;
     throw new Error(result?.detail || result?.error || channel);
@@ -27,6 +27,30 @@ export const profileService = {
         } catch (error) {
             return { success: false, message: error.message || 'Launch failed' };
         }
+    },
+
+    async openUrls(profileId, urls = []) {
+        const settings = await ipcService.getSettings().catch(() => null);
+        const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'enhanced';
+        const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'off' ? rawWatermarkStyle : 'enhanced';
+        return await invokeEnvelopeChannel('open-profile-urls', {
+            profileId,
+            urls,
+            watermarkStyle,
+            preferredLang: resolveActiveLanguage()
+        });
+    },
+
+    async getFingerprintBaselines() {
+        return await invokeEnvelopeChannel('get-fingerprint-baselines');
+    },
+
+    async saveFingerprintBaseline(payload) {
+        return await invokeEnvelopeChannel('save-fingerprint-baseline', payload);
+    },
+
+    async deleteFingerprintBaseline(recordId) {
+        return await invokeEnvelopeChannel('delete-fingerprint-baseline', recordId);
     },
 
     async launchBatch(ids = []) {
@@ -95,15 +119,15 @@ export const profileService = {
     },
 
     async importCookies(profileId, rawText, defaultUrl = '', merge = true) {
-        return await invokeCookieChannel('import-profile-cookies', { profileId, rawText, defaultUrl, merge });
+        return await invokeEnvelopeChannel('import-profile-cookies', { profileId, rawText, defaultUrl, merge });
     },
 
     async exportCookies(profileId, format = 'json') {
-        return await invokeCookieChannel('export-profile-cookies', { profileId, format });
+        return await invokeEnvelopeChannel('export-profile-cookies', { profileId, format });
     },
 
     async clearCookies(profileId) {
-        return await invokeCookieChannel('clear-profile-cookies', { profileId });
+        return await invokeEnvelopeChannel('clear-profile-cookies', { profileId });
     },
 
     onStatusChange(callback) {

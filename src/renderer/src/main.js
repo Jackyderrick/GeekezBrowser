@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
-import { setKernelMajorVersion } from './utils/fingerprintOptions'
+import { setHostPlatform, setKernelMajorVersion } from './utils/fingerprintOptions'
 import { activeLanguage, syncActiveLanguage } from './utils/language'
 
 const app = createApp(App)
@@ -23,5 +23,8 @@ app.use(createPinia())
 app.mount('#app')
 
 Promise.resolve(window.electronAPI?.invoke('get-app-info'))
-    .then((info) => setKernelMajorVersion(info?.kernelVersion?.major))
+    .then((info) => {
+        setKernelMajorVersion(info?.kernelVersion?.major)
+        setHostPlatform(info?.platform)
+    })
     .catch(() => { })

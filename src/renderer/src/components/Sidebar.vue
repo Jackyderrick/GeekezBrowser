@@ -41,6 +41,19 @@
                     <span class="nav-badge">{{ profileStore.profiles.length }}</span>
                 </button>
 
+                <button class="nav-item" @click="uiStore.openFingerprintCheckModal()">
+                    <span class="nav-icon">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2" />
+                            <path d="M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2" />
+                            <path d="M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2" />
+                            <path d="M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2" />
+                            <path d="M8 12h8" />
+                        </svg>
+                    </span>
+                    <span class="nav-label">{{ $t('sidebarFingerprintCheck') }}</span>
+                </button>
+
                 <button class="nav-item" @click="uiStore.openProxyManager()">
                     <span class="nav-icon">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

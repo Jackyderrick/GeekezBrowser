@@ -22,7 +22,7 @@ const KERNEL_MAJOR_VERSION = KERNEL_VERSION ? KERNEL_VERSION.major : null;
 const BROWSER_MAJOR_VERSIONS = KERNEL_MAJOR_VERSION
     ? [KERNEL_MAJOR_VERSION]
     : Array.from({ length: 19 }, (_, i) => 129 + i); // 129 - 147（无法探测内核时的兜底）
-const BROWSER_TYPES = ['chrome', 'edge'];
+const BROWSER_TYPES = ['chrome'];
 const UTLS_SIGNATURES = [
     'none',
     'chrome',
@@ -514,11 +514,7 @@ function asNumber(value) {
     return Number.isFinite(num) ? num : null;
 }
 
-function resolveRuntimePlatform(explicitPlatform) {
-    if (explicitPlatform === 'Win32') return 'windows';
-    if (explicitPlatform === 'MacIntel') return 'mac';
-    if (explicitPlatform === 'Linux x86_64') return 'linux';
-
+function resolveRuntimePlatform() {
     const platform = os.platform();
     if (platform === 'win32') return 'windows';
     if (platform === 'darwin') return 'mac';
@@ -558,8 +554,8 @@ function getPlatformValues(runtimePlatform) {
     };
 }
 
-function resolveBrowserType(type) {
-    return BROWSER_TYPES.includes(type) ? type : getRandom(BROWSER_TYPES);
+function resolveBrowserType() {
+    return BROWSER_TYPES[0];
 }
 
 function resolveUaMode(mode) {
@@ -593,15 +589,7 @@ function resolveBrowserFullVersion(fullVersion, majorVersion) {
     return `${majorVersion}.0.0.0`;
 }
 
-function mapBrowserMajorToUtls(browserType, majorVersion) {
-    // Xray supports a limited set of uTLS signatures, so we map major versions to those
-    // signatures to keep TLS handshake style closer to the chosen browser family.
-    if (browserType === 'edge') {
-        if (majorVersion >= 132) return 'edge';
-        if (majorVersion >= 126) return 'chrome';
-        return 'randomized';
-    }
-
+function mapBrowserMajorToUtls(majorVersion) {
     if (majorVersion >= 134) return 'chrome';
     if (majorVersion >= 128) return 'randomized';
     if (majorVersion >= 123) return 'hellorandomizednoalpn';
@@ -610,12 +598,11 @@ function mapBrowserMajorToUtls(browserType, majorVersion) {
 
 function resolveTlsClientHello(value, browserType, majorVersion, uaMode) {
     if (uaMode === 'none') return 'none';
-    // Keep TLS ClientHello aligned with the selected UA family/version.
-    return mapBrowserMajorToUtls(browserType, majorVersion);
+    return mapBrowserMajorToUtls(majorVersion);
 }
 
-function buildBrowserBrands(browserType, majorVersion, fullVersion) {
-    const browserBrand = browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome';
+function buildBrowserBrands(majorVersion, fullVersion) {
+    const browserBrand = 'Google Chrome';
     const brands = [
         { brand: 'Not.A/Brand', version: '99' },
         { brand: 'Chromium', version: String(majorVersion) },
@@ -632,10 +619,8 @@ function buildBrowserBrands(browserType, majorVersion, fullVersion) {
     };
 }
 
-function buildUserAgent(browserType, fullVersion, uaPlatformToken) {
-    const base = `Mozilla/5.0 (${uaPlatformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${fullVersion} Safari/537.36`;
-    if (browserType === 'edge') return `${base} Edg/${fullVersion}`;
-    return base;
+function buildUserAgent(fullVersion, uaPlatformToken) {
+    return `Mozilla/5.0 (${uaPlatformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${fullVersion} Safari/537.36`;
 }
 
 function isNoLanguageOverrideValue(value) {
@@ -685,7 +670,34 @@ function getWebglProfilesByRuntime(runtimePlatform) {
     return WEBGL_CATALOG.linux;
 }
 
-function resolveWebglProfile(runtimePlatform, requestedProfile, explicitWebgl) {
+const WEBGL_PROFILE_PREFIXES_BY_PLATFORM = {
+    windows: ['win_', 'ext_windows_'],
+    mac: ['mac_', 'ext_mac_'],
+    linux: ['linux_', 'ext_linux_']
+};
+
+function matchesRuntimeProfilePrefix(runtimePlatform, profileId) {
+    const normalizedId = String(profileId || '');
+    if (!normalizedId || normalizedId === 'custom') return true;
+    const prefixes = WEBGL_PROFILE_PREFIXES_BY_PLATFORM[runtimePlatform] || [];
+    return prefixes.some(prefix => normalizedId.startsWith(prefix));
+}
+
+function shouldKeepExplicitWebgl(runtimePlatform, explicitWebgl, requestedEntry, requestedProfile) {
+    if (!explicitWebgl || typeof explicitWebgl !== 'object') return false;
+    if (requestedEntry && explicitWebgl.profileId !== requestedEntry.id) return false;
+    if (explicitWebgl.disabled === true) return !requestedProfile || requestedProfile === 'custom';
+    if (inferWebglRuntimeBucket(explicitWebgl.renderer) !== runtimePlatform) return false;
+    return matchesRuntimeProfilePrefix(runtimePlatform, explicitWebgl.profileId);
+}
+
+function selectRuntimeWebglProfile(runtimeCatalog, noiseSeed) {
+    const seed = asNumber(noiseSeed);
+    if (seed !== null) return runtimeCatalog[Math.abs(Math.floor(seed)) % runtimeCatalog.length];
+    return getRandom(runtimeCatalog);
+}
+
+function resolveWebglProfile(runtimePlatform, requestedProfile, explicitWebgl, noiseSeed) {
     if (requestedProfile === 'none') {
         return {
             profileId: 'none',
@@ -693,7 +705,10 @@ function resolveWebglProfile(runtimePlatform, requestedProfile, explicitWebgl) {
         };
     }
 
-    if (explicitWebgl && typeof explicitWebgl === 'object') {
+    const runtimeCatalog = getWebglProfilesByRuntime(runtimePlatform);
+    const requestedEntry = runtimeCatalog.find(item => item.id === requestedProfile) || null;
+
+    if (shouldKeepExplicitWebgl(runtimePlatform, explicitWebgl, requestedEntry, requestedProfile)) {
         return {
             profileId: explicitWebgl.profileId || requestedProfile || 'custom',
             disabled: !!explicitWebgl.disabled,
@@ -706,10 +721,7 @@ function resolveWebglProfile(runtimePlatform, requestedProfile, explicitWebgl) {
         };
     }
 
-    const runtimeCatalog = getWebglProfilesByRuntime(runtimePlatform);
-    const allCatalog = [...WEBGL_CATALOG.windows, ...WEBGL_CATALOG.mac, ...WEBGL_CATALOG.linux];
-    const exact = allCatalog.find(item => item.id === requestedProfile);
-    const selected = exact || getRandom(runtimeCatalog);
+    const selected = requestedEntry || selectRuntimeWebglProfile(runtimeCatalog, noiseSeed);
 
     return {
         profileId: selected.id,
@@ -728,18 +740,19 @@ function buildSecChUa(brands) {
 }
 
 function generateFingerprint(options = {}) {
-    const runtimePlatform = resolveRuntimePlatform(options.platform);
+    const runtimePlatform = resolveRuntimePlatform();
     const platformValues = getPlatformValues(runtimePlatform);
     const uaMode = resolveUaMode(options.uaMode);
+    const resolvedNoiseSeed = asNumber(options.noiseSeed) || generateCanvasSafeNoiseSeed();
 
-    const resolvedBrowserType = resolveBrowserType(options.browserType);
+    const resolvedBrowserType = resolveBrowserType();
     const resolvedBrowserMajorVersion = resolveBrowserMajorVersion(options.browserMajorVersion);
     const resolvedBrowserFullVersion = resolveBrowserFullVersion(options.browserFullVersion, resolvedBrowserMajorVersion);
     const browserType = uaMode === 'none' ? null : resolvedBrowserType;
     const browserMajorVersion = uaMode === 'none' ? null : resolvedBrowserMajorVersion;
     const browserFullVersion = uaMode === 'none' ? null : resolvedBrowserFullVersion;
 
-    const brandInfo = buildBrowserBrands(resolvedBrowserType, resolvedBrowserMajorVersion, resolvedBrowserFullVersion);
+    const brandInfo = buildBrowserBrands(resolvedBrowserMajorVersion, resolvedBrowserFullVersion);
     const defaultUaMetadata = {
         brands: brandInfo.brands,
         fullVersionList: brandInfo.fullVersionList,
@@ -762,17 +775,12 @@ function generateFingerprint(options = {}) {
     const language = hasLanguageOverride ? options.language : (leaveLanguageUnmodified ? 'none' : 'auto');
     const languages = hasLanguageOverride ? normalizeLanguages(language, options.languages) : [];
 
-    const webgl = resolveWebglProfile(runtimePlatform, options.webglProfile || options.webglProfileId, options.webgl);
+    const webgl = resolveWebglProfile(runtimePlatform, options.webglProfile || options.webglProfileId, options.webgl, resolvedNoiseSeed);
     const tlsClientHello = resolveTlsClientHello(options.tlsClientHello, resolvedBrowserType, resolvedBrowserMajorVersion, uaMode);
-    const userAgentMetadata = uaMode === 'none'
-        ? null
-        : {
-            ...defaultUaMetadata,
-            ...(options.userAgentMetadata || {})
-        };
+    const userAgentMetadata = uaMode === 'none' ? null : defaultUaMetadata;
     const userAgent = uaMode === 'none'
         ? null
-        : (options.userAgent || buildUserAgent(resolvedBrowserType, resolvedBrowserFullVersion, platformValues.uaPlatformToken));
+        : buildUserAgent(resolvedBrowserFullVersion, platformValues.uaPlatformToken);
 
     const fingerprint = {
         uaMode,
@@ -790,7 +798,7 @@ function generateFingerprint(options = {}) {
             a: randInt(-5, 5)
         },
         audioNoise: typeof options.audioNoise === 'number' ? options.audioNoise : (Math.random() * 0.000001),
-        noiseSeed: asNumber(options.noiseSeed) || generateCanvasSafeNoiseSeed(),
+        noiseSeed: resolvedNoiseSeed,
         timezone: options.timezone || 'America/Los_Angeles',
         city: options.city || null,
         geolocation: options.geolocation || null,
