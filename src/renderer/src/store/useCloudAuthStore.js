@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 import { ipcService } from '../services/ipc.service';
 
 const EMPTY_CLOUD_AUTH_STATE = {
-    apiBaseUrl: 'http://127.0.0.1:8787',
+    apiBaseUrl: 'https://geekez-cloud-api.power.workers.dev',
     authenticated: false,
     user: null,
     subscription: null,
@@ -53,6 +53,16 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     };
 
     const saveApiUrl = (apiBaseUrl) => callChannel('cloud-auth-set-api-url', apiBaseUrl);
+
+    const testConnection = async (apiBaseUrl) => {
+        try {
+            const result = await ipcService.invoke('cloud-auth-test-connection', { apiBaseUrl });
+            if (result && result.ok) return { ok: true, data: result.data };
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '连接测试失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '连接测试失败' } };
+        }
+    };
 
     const login = (email, password) => callChannel('cloud-auth-login', { email, password });
 
@@ -106,6 +116,7 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         applyState,
         refreshState,
         saveApiUrl,
+        testConnection,
         login,
         register,
         logout,

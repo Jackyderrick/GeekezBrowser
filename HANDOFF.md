@@ -4,19 +4,18 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by WorkBuddy，T6-UI-FIX 返工交工：补齐英文 5 键并同步待办）
+- **最后更新**：2026-12-02（by Antigravity，工单 T7 验收通过并推送，已签发 T8 至 WORKORDER.md）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已完成 T1（骨架 + D1 7 表）、T2（12 个认证/设备/卡密/管理接口）、T3（平台 R2 预签名同步 API + 单页管理后台 `/admin`）与 T5（双模式 R2 Store）。**已部署到真实 Cloudflare 账号**：D1 `geekez-cloud-db` 迁移完成，R2 桶 `geekez-sync` 已建，Worker `geekez-cloud-api` 已上线，`JWT_SECRET`、`ADMIN_BOOTSTRAP_TOKEN`、`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET_NAME` 六个生产 Secret 已写入。
-- **客户端状态**：已完成 T4（`src/main/cloud-auth.js`、Preload IPC、新建/启动环境配额守卫、账号/套餐/卡密/设备管理 UI）。T6 验收后追加视觉改版：`CloudAccountModal.vue` 模板与 scoped 样式整体重写为深色卡片形态（渐变指纹徽标、胶囊分段切换、44px 输入框、青蓝渐变主按钮、可折叠服务器设置），业务逻辑未改。
+- **后端状态**：`cloud/` 已上线真实 Cloudflare（Worker `geekez-cloud-api`、D1 `geekez-cloud-db`、R2 `geekez-sync`、6 个生产 Secret）。线上 D1 测试数据已清空（仅保留 3 档 `plans`）。
+- **客户端状态**：已完成 T4、T5、T7：`CloudAccountModal.vue` 已按 AdsPower 浅色高信任 SaaS 语言重构（920px 双栏登录白卡 + 580px 已登录浅色管理卡、内联状态条、密码显隐切换、无外部 CDN）；默认网关统一为 `https://geekez-cloud-api.power.workers.dev` 并自动迁移旧本地地址；新增 `cloud-auth-test-connection` 连接测试。
 - **构建状态**：`npm run build` 通过；`npm run dev` 可正常起窗口
-- **当前锁定方**：WorkBuddy（T1-T6 已由总工验收并推送 `origin/main`，基线 `6d31d63`；T6-UI-FIX 已交工，见下方交接记录，等待总工复核）
+- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T8）
 
 ## 下一步待办（Next Up）
 
-- [ ] 总工复核 T6-UI-FIX 交工（英文 5 键已补齐；弹窗固定深色与内联错误条已按裁决保留）
-- [ ] T6 剩余项：自定义域绑定与 `workers.dev` 关闭策略、R2 生命周期规则、配额与用量告警
-- [ ] GUI 实测同步设置面板：三种后端切换、凭据记忆、自动同步开关
+- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T8（修复代码审查报告中的 5 项 P1/P2 后端并发与 R2 配额安全缺陷 + 自动化并发测试）
+- [ ] T8 验收后：执行远端 D1 迁移 `0002`、重新部署线上 Worker、打包 Windows 新版客户端（含 T7 浅色登录 UI 与 T8 `Content-Length` 签名头）
 - [ ] 建第一个环境跑 BrowserScan / Pixelscan，记录指纹基线
 
 ## 活跃约束与已知坑
@@ -34,6 +33,11 @@
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → WorkBuddy（T7 验收通过，签发 T8）
+- **完成内容**：验收 T7（AdsPower 浅色高信任 SaaS 登录双栏白卡 + 580px 已登录浅色管理卡、默认网关切换至生产域名并自动迁移旧 `127.0.0.1:8787`、`cloud-auth-test-connection` 延迟探测、中英文 34 键 100% 对齐），提交并推送 `origin/main`，签发 T8（5 项 P1/P2 并发与配额安全修复）。
+- **验证情况**：13/13 连接测试与真实 Worker 探测通过，无头渲染三态 0 溢出、0 外部请求，`missing_in_en = 0`，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
+- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T8。
 
 ### 2026-12-02 | WorkBuddy → 总工（T6-UI-FIX 返工交工，待复核）
 - **触发原因**：总工验收发现 `src/renderer/locales/zh-CN.js` 新增的 5 个文案键未同步到英文侧。英文界面切换时会显示原始键名。同时 `HANDOFF.md` 保留了已被总工处理完的 D1 清理待办。

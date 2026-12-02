@@ -1,64 +1,307 @@
 <template>
     <div id="cloudAccountModal" class="modal-overlay cloud-overlay" :class="{ active: uiStore.cloudAccountModalVisible }" @mousedown.self="close">
-        <div class="cloud-card">
-            <header class="cloud-card-header">
-                <div class="cloud-brand">
-                    <span class="cloud-brand-mark">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M12 3.6c-4.6 0-8.4 3.8-8.4 8.4v2.2" />
-                            <path d="M20.4 12c0-4.6-3.8-8.4-8.4-8.4" />
-                            <path d="M12 6.6c-3 0-5.4 2.4-5.4 5.4v3.6" />
-                            <path d="M17.4 12c0-3-2.4-5.4-5.4-5.4" />
-                            <path d="M9.6 12c0-1.3 1.1-2.4 2.4-2.4s2.4 1.1 2.4 2.4v4.6" />
-                            <path d="M12 12.2v6.3" />
-                            <path d="M6.7 18.4c.6.9 1.3 1.7 2.1 2.3" />
-                            <path d="M17.3 17.9c-.5 1-1.1 1.8-1.9 2.5" />
-                        </svg>
-                    </span>
-                    <div class="cloud-brand-text">
-                        <div class="cloud-brand-title">{{ t('cloudAccountTitle') }}</div>
-                        <div class="cloud-brand-subtitle">{{ t('cloudAccountSubtitle') }}</div>
-                    </div>
-                </div>
-                <button class="cloud-close" type="button" @click="close">✕</button>
-            </header>
+        <div class="cloud-card" :class="{ 'cloud-card-manage': isLoggedIn }">
+            <template v-if="!isLoggedIn">
+                <aside class="cloud-brand-pane">
+                    <div class="cloud-brand-top">
+                        <div class="cloud-brand-lockup">
+                            <span class="cloud-brand-mark">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 3.6c-4.6 0-8.4 3.8-8.4 8.4v2.2" />
+                                    <path d="M20.4 12c0-4.6-3.8-8.4-8.4-8.4" />
+                                    <path d="M12 6.6c-3 0-5.4 2.4-5.4 5.4v3.6" />
+                                    <path d="M17.4 12c0-3-2.4-5.4-5.4-5.4" />
+                                    <path d="M9.6 12c0-1.3 1.1-2.4 2.4-2.4s2.4 1.1 2.4 2.4v4.6" />
+                                    <path d="M12 12.2v6.3" />
+                                    <path d="M6.7 18.4c.6.9 1.3 1.7 2.1 2.3" />
+                                    <path d="M17.3 17.9c-.5 1-1.1 1.8-1.9 2.5" />
+                                </svg>
+                            </span>
+                            <div class="cloud-brand-text">
+                                <div class="cloud-brand-line">
+                                    <span class="cloud-brand-name">GeekEZ</span>
+                                    <span class="cloud-brand-badge">{{ t('cloudBrandBadge') }}</span>
+                                </div>
+                                <p class="cloud-brand-pane-title">{{ t('cloudBrandPaneTitle') }}</p>
+                            </div>
+                        </div>
 
-            <div class="cloud-card-body">
-                <template v-if="!isLoggedIn">
-                    <div class="cloud-switch">
-                        <button type="button" class="cloud-switch-item" :class="{ active: authMode === 'login' }" @click="switchMode('login')">
-                            {{ t('cloudLogin') }}
+                        <div class="cloud-engine-pill">
+                            <i class="cloud-engine-dot"></i>
+                            <span>{{ t('cloudEngineStatus') }}</span>
+                        </div>
+
+                        <div class="cloud-profile-stage">
+                            <div class="cloud-profile-node cloud-profile-node-primary">
+                                <div class="cloud-node-head">
+                                    <div class="cloud-node-title">
+                                        <span class="cloud-node-logo cloud-node-logo-amazon">a</span>
+                                        <span>{{ t('cloudStageProfileOne') }}</span>
+                                    </div>
+                                    <span class="cloud-node-latency"><i></i>42ms</span>
+                                </div>
+                                <div class="cloud-node-tags">
+                                    <span>US-CA Resi</span>
+                                    <span>Canvas 99.8%</span>
+                                    <span>WebGL Safe</span>
+                                </div>
+                            </div>
+                            <div class="cloud-profile-node cloud-profile-node-secondary">
+                                <div class="cloud-node-head">
+                                    <div class="cloud-node-title">
+                                        <span class="cloud-node-logo cloud-node-logo-tiktok">TT</span>
+                                        <span>{{ t('cloudStageProfileTwo') }}</span>
+                                    </div>
+                                    <span class="cloud-node-latency"><i></i>18ms</span>
+                                </div>
+                                <div class="cloud-node-tags">
+                                    <span class="cloud-node-tag-accent">SG Static ISP</span>
+                                    <span>AudioBuffer</span>
+                                    <span>Fonts Matched</span>
+                                </div>
+                            </div>
+                            <div class="cloud-sandbox-badge">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 3.4 5.2 6.1v5.2c0 4.2 2.8 7.5 6.8 9.2 4-1.7 6.8-5 6.8-9.2V6.1L12 3.4Z" />
+                                    <path d="m9 11.8 2.1 2.1 4-4.3" />
+                                </svg>
+                                <span>{{ t('cloudSandboxIsolation') }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cloud-value-list">
+                        <div class="cloud-value-item">
+                            <span class="cloud-value-icon">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="2.6" />
+                                    <circle cx="12" cy="4.8" r="1.7" />
+                                    <circle cx="12" cy="19.2" r="1.7" />
+                                    <circle cx="5.4" cy="8.4" r="1.7" />
+                                    <circle cx="18.6" cy="8.4" r="1.7" />
+                                    <circle cx="5.4" cy="15.6" r="1.7" />
+                                    <circle cx="18.6" cy="15.6" r="1.7" />
+                                    <path d="M10.2 10.4 6.9 9.1" />
+                                    <path d="M13.8 10.4 17.1 9.1" />
+                                    <path d="M10.2 13.6 6.9 14.9" />
+                                    <path d="M13.8 13.6 17.1 14.9" />
+                                </svg>
+                            </span>
+                            <div>
+                                <div class="cloud-value-title">{{ t('cloudValueTitleIsolation') }}</div>
+                                <div class="cloud-value-desc">{{ t('cloudValueDescIsolation') }}</div>
+                            </div>
+                        </div>
+                        <div class="cloud-value-item">
+                            <span class="cloud-value-icon">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M7.2 17.6h9.4a3.9 3.9 0 0 0 .4-7.8A5.4 5.4 0 0 0 6.9 8.4a3.8 3.8 0 0 0 .3 9.2Z" />
+                                    <path d="M12 10.6v4.4" />
+                                    <path d="m10.3 13.1 1.7 1.7 1.7-1.7" />
+                                </svg>
+                            </span>
+                            <div>
+                                <div class="cloud-value-title">{{ t('cloudValueTitleSync') }}</div>
+                                <div class="cloud-value-desc">{{ t('cloudValueDescSync') }}</div>
+                            </div>
+                        </div>
+                        <div class="cloud-value-item">
+                            <span class="cloud-value-icon">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 3.4 5.2 6.1v5.2c0 4.2 2.8 7.5 6.8 9.2 4-1.7 6.8-5 6.8-9.2V6.1L12 3.4Z" />
+                                    <path d="M8.9 12.3h2.2l1-2.3 1.6 4.5 1-2.2h2.4" />
+                                </svg>
+                            </span>
+                            <div>
+                                <div class="cloud-value-title">{{ t('cloudValueTitleGovernance') }}</div>
+                                <div class="cloud-value-desc">{{ t('cloudValueDescGovernance') }}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cloud-brand-footer">
+                        <span>{{ t('cloudBrandFooterLicense') }}</span>
+                        <span class="cloud-brand-footer-mono">{{ t('cloudBrandFooterEncryption') }}</span>
+                    </div>
+                </aside>
+
+                <section class="cloud-auth-pane">
+                    <div class="cloud-auth-top">
+                        <div class="cloud-tab-group">
+                            <button type="button" class="cloud-tab" :class="{ active: authMode === 'login' }" @click="switchMode('login')">
+                                {{ t('cloudTabLogin') }}
+                            </button>
+                            <button type="button" class="cloud-tab" :class="{ active: authMode === 'register' }" @click="switchMode('register')">
+                                {{ t('cloudTabRegister') }}
+                            </button>
+                        </div>
+                        <button class="cloud-close" type="button" @click="close">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M6.4 6.4l11.2 11.2" />
+                                <path d="M17.6 6.4 6.4 17.6" />
+                            </svg>
                         </button>
-                        <button type="button" class="cloud-switch-item" :class="{ active: authMode === 'register' }" @click="switchMode('register')">
-                            {{ t('cloudRegister') }}
-                        </button>
+                    </div>
+
+                    <div class="cloud-heading">
+                        <h2 class="cloud-heading-title">{{ authMode === 'login' ? t('cloudLoginTitle') : t('cloudRegisterTitle') }}</h2>
+                        <p class="cloud-heading-subtitle">{{ authMode === 'login' ? t('cloudLoginSubtitle') : t('cloudRegisterSubtitle') }}</p>
+                    </div>
+
+                    <div v-if="message" class="cloud-status" :class="'cloud-status-' + messageTone">
+                        <svg v-if="messageTone === 'success'" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.6" />
+                            <path d="m8.4 12.2 2.5 2.5 4.7-5.1" />
+                        </svg>
+                        <svg v-else-if="messageTone === 'error'" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.6" />
+                            <path d="M12 7.8v5" />
+                            <path d="M12 16.2h.01" />
+                        </svg>
+                        <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M7.4 18.2h9.3a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7-1.4 4 4 0 0 0 .9 9.6Z" />
+                            <path d="m9.6 13.4 1.9 1.9 3.5-3.8" />
+                        </svg>
+                        <span class="cloud-status-text">{{ message }}</span>
+                        <span v-if="messageMeta" class="cloud-status-meta">{{ messageMeta }}</span>
                     </div>
 
                     <form class="cloud-form" @submit.prevent="submitAuth">
                         <div class="cloud-field">
                             <label class="cloud-label">{{ t('cloudEmail') }}</label>
-                            <input type="email" v-model="email" autocomplete="username" :disabled="busy" :placeholder="t('cloudEmailPlaceholder')">
+                            <div class="cloud-input-wrap">
+                                <svg class="cloud-input-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="3" y="5.2" width="18" height="13.6" rx="2.6" />
+                                    <path d="M3.7 7.3 12 12.9l8.3-5.6" />
+                                </svg>
+                                <input type="email" v-model="email" autocomplete="username" :disabled="busy" :placeholder="t('cloudEmailPlaceholder')">
+                            </div>
                         </div>
+
                         <div class="cloud-field">
                             <label class="cloud-label">{{ t('cloudPassword') }}</label>
-                            <input type="password" v-model="password" autocomplete="current-password" :disabled="busy" :placeholder="t('cloudPasswordPlaceholder')">
+                            <div class="cloud-input-wrap cloud-input-wrap-password">
+                                <svg class="cloud-input-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="4.6" y="10.4" width="14.8" height="9.4" rx="2.4" />
+                                    <path d="M8.3 10.4V7.9a3.7 3.7 0 0 1 7.4 0v2.5" />
+                                </svg>
+                                <input :type="passwordVisible ? 'text' : 'password'" v-model="password" autocomplete="current-password" :disabled="busy" :placeholder="t('cloudPasswordPlaceholder')">
+                                <button class="cloud-input-action" type="button" @click="passwordVisible = !passwordVisible">
+                                    <svg v-if="passwordVisible" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M4 4.2 20 20" />
+                                        <path d="M9.9 5.5A10.4 10.4 0 0 1 12 5.2c6 0 9.4 6.8 9.4 6.8a17.6 17.6 0 0 1-2.7 3.7" />
+                                        <path d="M6.5 7.6A17 17 0 0 0 2.6 12s3.4 6.8 9.4 6.8a9.8 9.8 0 0 0 4-.84" />
+                                        <path d="M9.9 10a2.9 2.9 0 0 0 4.1 4.1" />
+                                    </svg>
+                                    <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M2.6 12S6 5.2 12 5.2 21.4 12 21.4 12 18 18.8 12 18.8 2.6 12 2.6 12Z" />
+                                        <circle cx="12" cy="12" r="2.8" />
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
+
+                        <div class="cloud-form-utility">
+                            <button class="cloud-server-toggle" type="button" @click="serverSettingsOpen = !serverSettingsOpen">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M4 7h8.4" />
+                                    <path d="M17.2 7H20" />
+                                    <path d="M4 17h3.4" />
+                                    <path d="M12.2 17H20" />
+                                    <circle cx="14.8" cy="7" r="2" />
+                                    <circle cx="9.8" cy="17" r="2" />
+                                </svg>
+                                <span>{{ t('cloudServerSettings') }}</span>
+                                <svg class="cloud-server-toggle-arrow" :class="{ open: serverSettingsOpen }" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m6.6 9.6 5.4 5.4 5.4-5.4" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div v-if="serverSettingsOpen" class="cloud-server-drawer">
+                            <div class="cloud-server-drawer-head">
+                                <span class="cloud-server-drawer-title">{{ t('cloudServerDrawerTitle') }}</span>
+                                <button class="cloud-server-reset" type="button" @click="resetApiBaseUrl">{{ t('cloudServerResetDefault') }}</button>
+                            </div>
+                            <div class="cloud-server-row">
+                                <input type="text" v-model="apiBaseUrl" :disabled="busy || testingConnection" :placeholder="defaultApiBaseUrl">
+                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="runConnectionTest">
+                                    {{ testingConnection ? t('cloudTestingConnection') : t('cloudTestConnection') }}
+                                </button>
+                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="saveApiUrl">
+                                    {{ t('cloudSaveUrl') }}
+                                </button>
+                            </div>
+                            <span class="cloud-server-hint">{{ t('cloudServerDrawerHint') }}</span>
+                        </div>
+
                         <button class="cloud-primary-button" type="submit" :disabled="busy || !email || !password">
-                            {{ busy ? t('cloudSubmitting') : (authMode === 'login' ? t('cloudLogin') : t('cloudRegister')) }}
+                            <span>{{ busy ? t('cloudSubmitting') : (authMode === 'login' ? t('cloudSubmitLogin') : t('cloudSubmitRegister')) }}</span>
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M4.6 12h14" />
+                                <path d="m13.2 6.6 5.8 5.4-5.8 5.4" />
+                            </svg>
                         </button>
                     </form>
 
-                    <p v-if="!secureStorageAvailable" class="cloud-warn">{{ t('cloudSecureStorageOff') }}</p>
-                </template>
+                    <div class="cloud-trust">
+                        <svg v-if="secureStorageAvailable" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="4.6" y="10.4" width="14.8" height="9.4" rx="2.4" />
+                            <path d="M8.3 10.4V7.9a3.7 3.7 0 0 1 7.4 0v2.5" />
+                        </svg>
+                        <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.6" />
+                            <path d="M12 7.8v5" />
+                            <path d="M12 16.2h.01" />
+                        </svg>
+                        <span>{{ secureStorageAvailable ? t('cloudTrustNotice') : t('cloudSecureStorageOff') }}</span>
+                    </div>
 
-                <template v-else>
+                    <div class="cloud-legal">
+                        <span>{{ t('cloudLegalNotice') }}</span>
+                        <span class="cloud-legal-mono">{{ t('cloudSyncVersionLabel') }}</span>
+                    </div>
+                </section>
+            </template>
+
+            <template v-else>
+                <div class="cloud-manage-pane">
+                    <div class="cloud-manage-head">
+                        <div class="cloud-brand-lockup">
+                            <span class="cloud-brand-mark">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 3.6c-4.6 0-8.4 3.8-8.4 8.4v2.2" />
+                                    <path d="M20.4 12c0-4.6-3.8-8.4-8.4-8.4" />
+                                    <path d="M12 6.6c-3 0-5.4 2.4-5.4 5.4v3.6" />
+                                    <path d="M17.4 12c0-3-2.4-5.4-5.4-5.4" />
+                                    <path d="M9.6 12c0-1.3 1.1-2.4 2.4-2.4s2.4 1.1 2.4 2.4v4.6" />
+                                    <path d="M12 12.2v6.3" />
+                                    <path d="M6.7 18.4c.6.9 1.3 1.7 2.1 2.3" />
+                                    <path d="M17.3 17.9c-.5 1-1.1 1.8-1.9 2.5" />
+                                </svg>
+                            </span>
+                            <div class="cloud-brand-text">
+                                <div class="cloud-brand-line">
+                                    <span class="cloud-brand-name">{{ t('cloudAccountTitle') }}</span>
+                                </div>
+                                <p class="cloud-brand-pane-title">{{ t('cloudBrandPaneTitle') }}</p>
+                            </div>
+                        </div>
+                        <button class="cloud-close" type="button" @click="close">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M6.4 6.4l11.2 11.2" />
+                                <path d="M17.6 6.4 6.4 17.6" />
+                            </svg>
+                        </button>
+                    </div>
+
                     <div class="cloud-identity">
                         <span class="cloud-avatar">{{ userInitial }}</span>
                         <div class="cloud-identity-text">
                             <div class="cloud-identity-email">{{ userEmail }}</div>
                             <div class="cloud-identity-plan">{{ planName }} · {{ t('cloudExpiresAt') }} {{ expiresText }}</div>
                         </div>
-                        <span class="cloud-plan-badge">{{ planId }}</span>
+                        <span v-if="planId" class="cloud-plan-badge">{{ planId }}</span>
                     </div>
 
                     <div class="cloud-metrics">
@@ -113,23 +356,69 @@
                             </div>
                         </div>
                     </div>
-                </template>
 
-                <div class="cloud-server-row" :class="{ 'cloud-server-row-centered': !isLoggedIn }">
-                    <button type="button" class="cloud-server-toggle" @click="serverSettingsOpen = !serverSettingsOpen">
-                        {{ t('cloudServerSettings') }}
-                    </button>
-                </div>
-                <div v-if="serverSettingsOpen" class="cloud-server-panel">
-                    <label class="cloud-label">{{ t('cloudServiceUrl') }}</label>
-                    <div class="cloud-inline-row">
-                        <input type="text" v-model="apiBaseUrl" :disabled="busy" :placeholder="defaultApiBaseUrl">
-                        <button class="cloud-ghost-button" type="button" :disabled="busy" @click="saveApiUrl">{{ t('cloudSaveUrl') }}</button>
+                    <div class="cloud-section">
+                        <div class="cloud-form-utility">
+                            <button class="cloud-server-toggle" type="button" @click="serverSettingsOpen = !serverSettingsOpen">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M4 7h8.4" />
+                                    <path d="M17.2 7H20" />
+                                    <path d="M4 17h3.4" />
+                                    <path d="M12.2 17H20" />
+                                    <circle cx="14.8" cy="7" r="2" />
+                                    <circle cx="9.8" cy="17" r="2" />
+                                </svg>
+                                <span>{{ t('cloudServerSettings') }}</span>
+                                <svg class="cloud-server-toggle-arrow" :class="{ open: serverSettingsOpen }" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m6.6 9.6 5.4 5.4 5.4-5.4" />
+                                </svg>
+                            </button>
+                        </div>
+                        <div v-if="serverSettingsOpen" class="cloud-server-drawer">
+                            <div class="cloud-server-drawer-head">
+                                <span class="cloud-server-drawer-title">{{ t('cloudServerDrawerTitle') }}</span>
+                                <button class="cloud-server-reset" type="button" @click="resetApiBaseUrl">{{ t('cloudServerResetDefault') }}</button>
+                            </div>
+                            <div class="cloud-server-row">
+                                <input type="text" v-model="apiBaseUrl" :disabled="busy || testingConnection" :placeholder="defaultApiBaseUrl">
+                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="runConnectionTest">
+                                    {{ testingConnection ? t('cloudTestingConnection') : t('cloudTestConnection') }}
+                                </button>
+                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="saveApiUrl">
+                                    {{ t('cloudSaveUrl') }}
+                                </button>
+                            </div>
+                            <span class="cloud-server-hint">{{ t('cloudServerDrawerHint') }}</span>
+                        </div>
+                    </div>
+
+                    <div v-if="message" class="cloud-status" :class="'cloud-status-' + messageTone">
+                        <svg v-if="messageTone === 'success'" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.6" />
+                            <path d="m8.4 12.2 2.5 2.5 4.7-5.1" />
+                        </svg>
+                        <svg v-else-if="messageTone === 'error'" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8.6" />
+                            <path d="M12 7.8v5" />
+                            <path d="M12 16.2h.01" />
+                        </svg>
+                        <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M7.4 18.2h9.3a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7-1.4 4 4 0 0 0 .9 9.6Z" />
+                            <path d="m9.6 13.4 1.9 1.9 3.5-3.8" />
+                        </svg>
+                        <span class="cloud-status-text">{{ message }}</span>
+                        <span v-if="messageMeta" class="cloud-status-meta">{{ messageMeta }}</span>
+                    </div>
+
+                    <div class="cloud-trust">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="4.6" y="10.4" width="14.8" height="9.4" rx="2.4" />
+                            <path d="M8.3 10.4V7.9a3.7 3.7 0 0 1 7.4 0v2.5" />
+                        </svg>
+                        <span>{{ t('cloudTrustNotice') }}</span>
                     </div>
                 </div>
-
-                <p v-if="message" class="cloud-message" :class="{ 'cloud-message-error': messageIsError }">{{ message }}</p>
-            </div>
+            </template>
         </div>
     </div>
 </template>
@@ -140,7 +429,7 @@ import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 
-const defaultApiBaseUrl = 'http://127.0.0.1:8787';
+const defaultApiBaseUrl = 'https://geekez-cloud-api.power.workers.dev';
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -152,10 +441,13 @@ const apiBaseUrl = ref(defaultApiBaseUrl);
 const authMode = ref('login');
 const email = ref('');
 const password = ref('');
+const passwordVisible = ref(false);
 const redeemCode = ref('');
 const message = ref('');
-const messageIsError = ref(false);
+const messageTone = ref('info');
+const messageMeta = ref('');
 const serverSettingsOpen = ref(false);
+const testingConnection = ref(false);
 let unsubscribeStateChange = null;
 
 const busy = computed(() => cloudAuthStore.busy);
@@ -178,9 +470,10 @@ const expiresText = computed(() => {
     return new Date(Number(expiresAt) * 1000).toLocaleString();
 });
 
-function setMessage(text, isError) {
+function setMessage(text, tone, meta) {
     message.value = text || '';
-    messageIsError.value = Boolean(isError);
+    messageTone.value = tone || 'info';
+    messageMeta.value = meta || '';
 }
 
 function close() {
@@ -189,16 +482,36 @@ function close() {
 
 function switchMode(mode) {
     authMode.value = mode;
-    setMessage('', false);
+    passwordVisible.value = false;
+    setMessage('', 'info');
+}
+
+function resetApiBaseUrl() {
+    apiBaseUrl.value = defaultApiBaseUrl;
+    setMessage('', 'info');
+}
+
+async function runConnectionTest() {
+    if (testingConnection.value) return;
+    testingConnection.value = true;
+    setMessage(t('cloudTestingConnection'), 'info');
+    const result = await cloudAuthStore.testConnection(apiBaseUrl.value.trim());
+    testingConnection.value = false;
+    if (!result.ok) {
+        setMessage(`${t('cloudTestFailed')} · ${result.error.message}`, 'error');
+        return;
+    }
+    const plansCount = Number(result.data?.plansCount ?? 0);
+    setMessage(`${t('cloudTestConnected')} ${result.data?.latencyMs ?? 0}ms`, 'success', plansCount > 0 ? `PLANS ${plansCount}` : '');
 }
 
 async function saveApiUrl() {
     const result = await cloudAuthStore.saveApiUrl(apiBaseUrl.value);
     if (!result.ok) {
-        setMessage(result.error.message, true);
+        setMessage(result.error.message, 'error');
         return;
     }
-    setMessage(t('cloudUrlSaved'), false);
+    setMessage(t('cloudUrlSaved'), 'success');
 }
 
 async function submitAuth() {
@@ -206,37 +519,37 @@ async function submitAuth() {
     const action = authMode.value === 'login' ? cloudAuthStore.login : cloudAuthStore.register;
     const result = await action(email.value.trim(), password.value);
     if (!result.ok) {
-        setMessage(result.error.message, true);
+        setMessage(result.error.message, 'error');
         return;
     }
     password.value = '';
-    setMessage(authMode.value === 'login' ? t('cloudLoginSuccess') : t('cloudRegisterSuccess'), false);
+    setMessage(authMode.value === 'login' ? t('cloudLoginSuccess') : t('cloudRegisterSuccess'), 'success');
     await cloudAuthStore.loadDevices();
 }
 
 async function submitRedeem() {
     const result = await cloudAuthStore.redeemCode(redeemCode.value.trim());
     if (!result.ok) {
-        setMessage(result.error.message, true);
+        setMessage(result.error.message, 'error');
         return;
     }
     redeemCode.value = '';
-    setMessage(t('cloudRedeemSuccess'), false);
+    setMessage(t('cloudRedeemSuccess'), 'success');
 }
 
 async function submitLogout() {
     await cloudAuthStore.logout();
-    setMessage(t('cloudLoggedOut'), false);
+    setMessage(t('cloudLoggedOut'), 'info');
 }
 
 async function refreshEntitlement() {
     const result = await cloudAuthStore.refreshSession();
     if (!result.ok) {
-        setMessage(result.error.message, true);
+        setMessage(result.error.message, 'error');
         return;
     }
     await cloudAuthStore.loadDevices();
-    setMessage(t('cloudRefreshDone'), false);
+    setMessage(t('cloudRefreshDone'), 'success');
 }
 
 async function reloadDevices() {
@@ -247,10 +560,10 @@ function confirmRevoke(device) {
     uiStore.showConfirm(t('cloudRevokeConfirm'), async () => {
         const result = await cloudAuthStore.revokeDevice(device.deviceId);
         if (!result.ok) {
-            setMessage(result.error.message, true);
+            setMessage(result.error.message, 'error');
             return;
         }
-        setMessage(device.deviceId === deviceId.value ? t('cloudRevokedCurrent') : t('cloudRevokedDevice'), false);
+        setMessage(device.deviceId === deviceId.value ? t('cloudRevokedCurrent') : t('cloudRevokedDevice'), 'success');
     });
 }
 
@@ -261,8 +574,9 @@ async function syncFromStore() {
 
 watch(() => uiStore.cloudAccountModalVisible, async (visible) => {
     if (!visible) return;
-    setMessage('', false);
+    setMessage('', 'info');
     serverSettingsOpen.value = false;
+    passwordVisible.value = false;
     await cloudAuthStore.refreshState();
     await syncFromStore();
 });
@@ -282,98 +596,11 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.cloud-overlay {
-    background:
-        radial-gradient(120% 90% at 50% -10%, rgba(34, 211, 238, 0.16), rgba(6, 10, 15, 0) 62%),
-        radial-gradient(80% 70% at 85% 105%, rgba(59, 118, 255, 0.12), rgba(6, 10, 15, 0) 60%),
-        rgba(4, 7, 10, 0.86);
-    -webkit-backdrop-filter: blur(18px) saturate(130%);
-    backdrop-filter: blur(18px) saturate(130%);
+#cloudAccountModal.cloud-overlay {
+    background: rgba(15, 23, 42, 0.32);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
     padding: 24px;
-}
-
-.cloud-card {
-    position: relative;
-    width: 480px;
-    box-sizing: border-box;
-    max-height: 88vh;
-    display: flex;
-    flex-direction: column;
-    padding: 22px 24px 20px;
-    border-radius: 20px;
-    background: linear-gradient(168deg, #131a22 0%, #0d1218 46%, #0a0e13 100%);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    box-shadow:
-        0 44px 90px rgba(0, 0, 0, 0.62),
-        0 0 0 1px rgba(34, 211, 238, 0.05),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    overflow: hidden;
-}
-
-.cloud-card::after {
-    content: '';
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 0;
-    height: 1px;
-    background: linear-gradient(90deg, rgba(34, 211, 238, 0), rgba(34, 211, 238, 0.75), rgba(59, 118, 255, 0));
-}
-
-.cloud-card-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 18px;
-}
-
-.cloud-brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-}
-
-.cloud-brand-mark {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 13px;
-    display: grid;
-    place-items: center;
-    background: linear-gradient(140deg, #34e8ff 0%, #22c3f5 42%, #1f7bff 100%);
-    box-shadow:
-        0 12px 26px rgba(24, 158, 232, 0.34),
-        inset 0 1px 0 rgba(255, 255, 255, 0.42);
-}
-
-.cloud-brand-mark svg {
-    width: 25px;
-    height: 25px;
-    fill: none;
-    stroke: #04131c;
-    stroke-width: 1.55;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.cloud-brand-text {
-    min-width: 0;
-}
-
-.cloud-brand-title {
-    font-size: 16.5px;
-    font-weight: 600;
-    letter-spacing: 0.3px;
-    color: #f1f6fb;
-}
-
-.cloud-brand-subtitle {
-    margin-top: 4px;
-    font-size: 11.5px;
-    letter-spacing: 0.3px;
-    color: #74828f;
 }
 
 #cloudAccountModal button::before {
@@ -390,84 +617,504 @@ onUnmounted(() => {
     backdrop-filter: none;
     text-transform: none;
     font-family: inherit;
+    letter-spacing: normal;
+}
+
+.cloud-card {
+    position: relative;
+    display: flex;
+    width: 920px;
+    max-width: 100%;
+    min-height: 566px;
+    max-height: 90vh;
+    box-sizing: border-box;
+    border-radius: 14px;
+    background: #FFFFFF;
+    border: 1px solid #E5E8EF;
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.12);
+    overflow: hidden;
+}
+
+.cloud-card-manage {
+    display: block;
+    width: 580px;
+    min-height: 0;
+}
+
+.cloud-brand-pane {
+    position: relative;
+    width: 44%;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 18px;
+    padding: 28px 26px 20px;
+    background: #F5F7FA;
+    border-right: 1px solid #E5E8EF;
+    overflow: hidden;
+}
+
+.cloud-brand-pane::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(to right, #E2E8F0 1px, transparent 1px),
+        linear-gradient(to bottom, #E2E8F0 1px, transparent 1px);
+    background-size: 24px 24px;
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.cloud-brand-top,
+.cloud-value-list,
+.cloud-brand-footer {
+    position: relative;
+    z-index: 1;
+}
+
+.cloud-brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cloud-brand-mark {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: #2468F2;
+    box-shadow: 0 6px 14px rgba(36, 104, 242, 0.22);
+}
+
+.cloud-brand-mark svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: #FFFFFF;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.cloud-brand-text {
+    min-width: 0;
+}
+
+.cloud-brand-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cloud-brand-name {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    color: #0F172A;
+}
+
+.cloud-brand-badge {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(36, 104, 242, 0.1);
+    color: #2468F2;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+
+.cloud-brand-pane-title {
+    margin: 4px 0 0;
+    font-size: 10.5px;
+    color: #64748B;
+}
+
+.cloud-engine-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 14px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+    font-size: 10.5px;
+    color: #475569;
+    align-self: flex-start;
+}
+
+.cloud-engine-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.cloud-profile-stage {
+    position: relative;
+    height: 178px;
+    margin-top: 16px;
+}
+
+.cloud-profile-node {
+    position: absolute;
+    width: 88%;
+    box-sizing: border-box;
+    padding: 10px 11px;
+    border-radius: 9px;
+    background: #FFFFFF;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.cloud-profile-node-primary {
+    top: 0;
+    left: 0;
+    transform: rotate(-1deg);
+}
+
+.cloud-profile-node-secondary {
+    top: 72px;
+    right: 0;
+    transform: rotate(1deg);
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.1);
+}
+
+.cloud-node-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+}
+
+.cloud-node-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: #1E293B;
+}
+
+.cloud-node-title span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cloud-node-logo {
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.cloud-node-logo-amazon {
+    background: rgba(245, 158, 11, 0.12);
+    color: #B45309;
+}
+
+.cloud-node-logo-tiktok {
+    background: #0F172A;
+    color: #FFFFFF;
+    font-size: 8px;
+}
+
+.cloud-node-latency {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #ECFDF5;
+    color: #059669;
+    font-size: 9.5px;
+    font-weight: 600;
+}
+
+.cloud-node-latency i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #10B981;
+}
+
+.cloud-node-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.cloud-node-tags span {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #F1F5F9;
+    color: #475569;
+    font-size: 9px;
+}
+
+.cloud-node-tags .cloud-node-tag-accent {
+    background: #EFF6FF;
+    color: #2468F2;
+    font-weight: 500;
+}
+
+.cloud-sandbox-badge {
+    position: absolute;
+    left: 6px;
+    bottom: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #0F172A;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 500;
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.24);
+    transform: rotate(-2deg);
+}
+
+.cloud-sandbox-badge svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: #34D399;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.cloud-value-list {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+
+.cloud-value-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.cloud-value-icon {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+}
+
+.cloud-value-icon svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: #2468F2;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.cloud-value-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #1E293B;
+}
+
+.cloud-value-desc {
+    margin-top: 2px;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: #64748B;
+}
+
+.cloud-brand-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 12px;
+    font-size: 9.5px;
+    color: #94A3B8;
+}
+
+.cloud-brand-footer-mono {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+}
+
+.cloud-auth-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 26px 30px 20px;
+    background: #FFFFFF;
+    overflow-y: auto;
+}
+
+.cloud-auth-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.cloud-tab-group {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 8px;
+    background: #F1F5F9;
+}
+
+#cloudAccountModal .cloud-tab {
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #64748B;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#cloudAccountModal .cloud-tab:hover {
+    color: #334155;
+    box-shadow: none;
+}
+
+#cloudAccountModal .cloud-tab.active {
+    background: #FFFFFF;
+    color: #2468F2;
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 #cloudAccountModal .cloud-close {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     flex-shrink: 0;
-    border: none;
-    border-radius: 9px;
+    border-radius: 6px;
     background: transparent;
-    color: #64707e;
-    font-size: 13px;
-    line-height: 1;
+    color: #94A3B8;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease;
+    display: grid;
+    place-items: center;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+#cloudAccountModal .cloud-close svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
 }
 
 #cloudAccountModal .cloud-close:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: #F1F5F9;
+    color: #475569;
     box-shadow: none;
-    color: #e6eef7;
 }
 
-.cloud-card-body {
+.cloud-heading {
+    margin-bottom: 16px;
+}
+
+.cloud-heading-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    color: #0F172A;
+}
+
+.cloud-heading-subtitle {
+    margin: 6px 0 0;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #64748B;
+}
+
+.cloud-status {
     display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-    padding-right: 2px;
-}
-
-.cloud-card-body::-webkit-scrollbar {
-    width: 6px;
-}
-
-.cloud-card-body::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 3px;
-}
-
-.cloud-switch {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding: 4px;
-    margin-bottom: 18px;
-    border-radius: 13px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-#cloudAccountModal .cloud-switch-item {
-    height: 34px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 15px;
+    padding: 8px 12px;
+    border-radius: 8px;
     border: 1px solid transparent;
-    border-radius: 10px;
-    background: transparent;
-    color: #8693a0;
-    font-size: 13px;
-    letter-spacing: 0.3px;
-    cursor: pointer;
-    transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    font-size: 11px;
+    line-height: 1.45;
 }
 
-#cloudAccountModal .cloud-switch-item:hover {
-    color: #c3d2df;
-    box-shadow: none;
+.cloud-status svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
-#cloudAccountModal .cloud-switch-item.active {
-    color: #eafaff;
-    background: linear-gradient(180deg, rgba(34, 211, 238, 0.24), rgba(34, 211, 238, 0.09));
-    border-color: rgba(34, 211, 238, 0.42);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+.cloud-status-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.cloud-status-meta {
+    flex-shrink: 0;
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 9.5px;
+    opacity: 0.72;
+}
+
+.cloud-status-info {
+    background: #EFF6FF;
+    border-color: #DBEAFE;
+    color: #1D4ED8;
+}
+
+.cloud-status-success {
+    background: #ECFDF5;
+    border-color: #D1FAE5;
+    color: #047857;
+}
+
+.cloud-status-error {
+    background: #FEF2F2;
+    border-color: #FEE2E2;
+    color: #B91C1C;
 }
 
 .cloud-form {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
 }
 
 .cloud-field {
@@ -477,84 +1124,266 @@ onUnmounted(() => {
 
 .cloud-label {
     display: block;
-    margin-bottom: 7px;
+    margin-bottom: 6px;
     font-size: 11.5px;
-    font-weight: 500;
-    letter-spacing: 0.5px;
-    color: #7d8a99;
+    font-weight: 600;
+    color: #334155;
 }
 
-.cloud-card input {
+.cloud-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.cloud-input-icon {
+    position: absolute;
+    left: 11px;
+    width: 15px;
+    height: 15px;
+    pointer-events: none;
+    fill: none;
+    stroke: #94A3B8;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+#cloudAccountModal .cloud-input-wrap input {
     width: 100%;
     height: 44px;
     margin: 0;
-    padding: 0 14px;
+    padding: 0 12px 0 34px;
     box-sizing: border-box;
-    border-radius: 11px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(7, 11, 15, 0.92);
-    color: #e9f0f8;
-    font-size: 13.5px;
-    letter-spacing: 0.2px;
+    border: 1px solid #E5E8EF;
+    border-radius: 8px;
+    background: #F7F8FA;
+    color: #0F172A;
+    font-size: 12.5px;
     outline: none;
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.cloud-card input::placeholder {
-    color: #4c5764;
+#cloudAccountModal .cloud-input-wrap input::placeholder {
+    color: #94A3B8;
 }
 
-.cloud-card input:focus {
-    border-color: rgba(34, 211, 238, 0.62);
-    background: rgba(9, 15, 21, 0.96);
-    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.13);
+#cloudAccountModal .cloud-input-wrap input:hover:not(:disabled) {
+    background: #F1F5F9;
 }
 
-.cloud-card input:disabled {
-    opacity: 0.55;
+#cloudAccountModal .cloud-input-wrap input:focus {
+    background: #FFFFFF;
+    border-color: #2468F2;
+    box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.12);
+}
+
+#cloudAccountModal .cloud-input-wrap input:disabled {
+    opacity: 0.6;
+}
+
+.cloud-input-wrap-password input {
+    padding-right: 40px;
+}
+
+#cloudAccountModal .cloud-input-action {
+    position: absolute;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: transparent;
+    color: #94A3B8;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+#cloudAccountModal .cloud-input-action svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+#cloudAccountModal .cloud-input-action:hover {
+    background: #F1F5F9;
+    color: #475569;
+    box-shadow: none;
+}
+
+.cloud-form-utility {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 1px;
+}
+
+#cloudAccountModal .cloud-server-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: transparent;
+    color: #64748B;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+#cloudAccountModal .cloud-server-toggle svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+#cloudAccountModal .cloud-server-toggle:hover {
+    background: #F1F5F9;
+    color: #2468F2;
+    box-shadow: none;
+}
+
+.cloud-server-toggle-arrow {
+    transition: transform 0.2s ease;
+}
+
+.cloud-server-toggle-arrow.open {
+    transform: rotate(180deg);
+}
+
+.cloud-server-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #F7F8FA;
+    border: 1px solid #E5E8EF;
+}
+
+.cloud-server-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.cloud-server-drawer-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #334155;
+}
+
+#cloudAccountModal .cloud-server-reset {
+    background: transparent;
+    color: #2468F2;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+#cloudAccountModal .cloud-server-reset:hover {
+    color: #1D56D8;
+    box-shadow: none;
+}
+
+.cloud-server-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#cloudAccountModal .cloud-server-row input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    margin: 0;
+    padding: 0 9px;
+    box-sizing: border-box;
+    border: 1px solid #E5E8EF;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #334155;
+    font-size: 10.5px;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#cloudAccountModal .cloud-server-row input:focus {
+    border-color: #2468F2;
+    box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.1);
+}
+
+.cloud-server-hint {
+    font-size: 9.5px;
+    line-height: 1.45;
+    color: #94A3B8;
 }
 
 #cloudAccountModal .cloud-primary-button {
     width: 100%;
-    height: 46px;
-    margin-top: 4px;
-    border: none;
-    border-radius: 12px;
-    background: linear-gradient(118deg, #35e6ff 0%, #2196ff 52%, #3d6cff 100%);
-    color: #041018;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
+    height: 42px;
+    margin-top: 2px;
+    border-radius: 8px;
+    background: #2468F2;
+    color: #FFFFFF;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
     cursor: pointer;
-    box-shadow: 0 14px 30px rgba(33, 150, 255, 0.28);
-    transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    box-shadow: 0 4px 14px rgba(36, 104, 242, 0.25);
+    transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+#cloudAccountModal .cloud-primary-button svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 #cloudAccountModal .cloud-primary-button:hover:not(:disabled) {
-    filter: brightness(1.06);
-    transform: translateY(-1px);
-    box-shadow: 0 18px 34px rgba(33, 150, 255, 0.34);
+    background: #1D56D8;
+    box-shadow: 0 6px 18px rgba(36, 104, 242, 0.3);
+    transform: none;
 }
 
 #cloudAccountModal .cloud-primary-button:active:not(:disabled) {
-    transform: translateY(0);
+    transform: scale(0.995);
 }
 
 #cloudAccountModal .cloud-primary-button:disabled {
-    opacity: 0.42;
-    filter: none;
+    opacity: 0.45;
     cursor: not-allowed;
     box-shadow: none;
+    filter: none;
+    background: #2468F2;
 }
 
 #cloudAccountModal .cloud-compact-button {
     width: auto;
-    height: 42px;
+    height: 36px;
     margin-top: 0;
-    padding: 0 20px;
+    padding: 0 16px;
     flex-shrink: 0;
-    font-size: 13px;
-    letter-spacing: 0.4px;
+    font-size: 11.5px;
 }
 
 .cloud-inline-row {
@@ -563,69 +1392,147 @@ onUnmounted(() => {
     gap: 8px;
 }
 
-.cloud-inline-row input {
+#cloudAccountModal .cloud-inline-row input {
     flex: 1;
     min-width: 0;
+    height: 36px;
+    margin: 0;
+    padding: 0 11px;
+    box-sizing: border-box;
+    border: 1px solid #E5E8EF;
+    border-radius: 7px;
+    background: #F7F8FA;
+    color: #0F172A;
+    font-size: 11.5px;
+    outline: none;
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#cloudAccountModal .cloud-inline-row input:focus {
+    background: #FFFFFF;
+    border-color: #2468F2;
+    box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.12);
 }
 
 #cloudAccountModal .cloud-ghost-button {
-    height: 36px;
-    padding: 0 13px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    background: rgba(255, 255, 255, 0.05);
-    color: #c3d1df;
-    font-size: 12px;
-    letter-spacing: 0.2px;
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid #E5E8EF;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 500;
     cursor: pointer;
-    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+    white-space: nowrap;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 #cloudAccountModal .cloud-ghost-button:hover:not(:disabled) {
+    background: #F7F8FA;
+    border-color: #CBD5E1;
+    color: #0F172A;
     box-shadow: none;
-    background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(255, 255, 255, 0.16);
-    color: #eaf2fa;
 }
 
 #cloudAccountModal .cloud-ghost-button:disabled {
-    opacity: 0.4;
+    opacity: 0.45;
     cursor: not-allowed;
 }
 
+#cloudAccountModal .cloud-server-row .cloud-ghost-button {
+    height: 32px;
+    font-size: 10.5px;
+}
+
 #cloudAccountModal .cloud-danger-button {
-    color: #ff929f;
-    border-color: rgba(246, 78, 96, 0.32);
-    background: rgba(246, 78, 96, 0.1);
+    color: #DC2626;
+    border-color: #FECACA;
+    background: #FEF2F2;
 }
 
 #cloudAccountModal .cloud-danger-button:hover:not(:disabled) {
+    color: #B91C1C;
+    border-color: #FCA5A5;
+    background: #FEE2E2;
     box-shadow: none;
-    color: #ffb3bc;
-    background: rgba(246, 78, 96, 0.18);
-    border-color: rgba(246, 78, 96, 0.48);
+}
+
+.cloud-trust {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 16px;
+    font-size: 10.5px;
+    color: #94A3B8;
+    text-align: center;
+}
+
+.cloud-trust svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: #94A3B8;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.cloud-legal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 9px;
+    padding-top: 9px;
+    font-size: 9.5px;
+    color: #94A3B8;
+}
+
+.cloud-legal-mono {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+}
+
+.cloud-manage-pane {
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
+    padding: 22px 24px 20px;
+    overflow-y: auto;
+    background: #FFFFFF;
+}
+
+.cloud-manage-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
 }
 
 .cloud-identity {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 13px 14px;
-    border-radius: 14px;
-    border: 1px solid rgba(34, 211, 238, 0.16);
-    background: linear-gradient(120deg, rgba(34, 211, 238, 0.11), rgba(255, 255, 255, 0.02));
+    gap: 11px;
+    padding: 12px 13px;
+    border-radius: 10px;
+    background: #F5F7FA;
+    border: 1px solid #E5E8EF;
 }
 
 .cloud-avatar {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     flex-shrink: 0;
-    border-radius: 12px;
+    border-radius: 9px;
     display: grid;
     place-items: center;
-    background: linear-gradient(140deg, #34e8ff, #1f7bff);
-    color: #04131c;
-    font-size: 15px;
+    background: #2468F2;
+    color: #FFFFFF;
+    font-size: 14px;
     font-weight: 700;
 }
 
@@ -635,18 +1542,18 @@ onUnmounted(() => {
 }
 
 .cloud-identity-email {
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
-    color: #eef5fc;
+    color: #0F172A;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .cloud-identity-plan {
-    margin-top: 4px;
-    font-size: 11.5px;
-    color: #8194a6;
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: #64748B;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -654,76 +1561,72 @@ onUnmounted(() => {
 
 .cloud-plan-badge {
     flex-shrink: 0;
-    padding: 4px 10px;
+    padding: 3px 9px;
     border-radius: 999px;
-    border: 1px solid rgba(34, 211, 238, 0.3);
-    background: rgba(34, 211, 238, 0.1);
-    color: #7fe4ff;
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.6px;
+    background: #EFF6FF;
+    border: 1px solid #DBEAFE;
+    color: #2468F2;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
 }
 
 .cloud-metrics {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 12px;
+    gap: 9px;
+    margin-top: 10px;
 }
 
 .cloud-metric {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 12px 14px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.035);
+    padding: 11px 13px;
+    border-radius: 9px;
+    background: #F5F7FA;
+    border: 1px solid #E5E8EF;
 }
 
 .cloud-metric-value {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 700;
-    color: #eaf4ff;
-    letter-spacing: 0.4px;
+    color: #0F172A;
+    letter-spacing: 0.2px;
 }
 
 .cloud-metric-value i {
     font-style: normal;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 500;
-    color: #6d7b89;
-    margin-left: 1px;
+    color: #94A3B8;
 }
 
 .cloud-metric-label {
-    font-size: 11px;
-    letter-spacing: 0.4px;
-    color: #7d8a99;
+    display: block;
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: #64748B;
 }
 
 .cloud-section {
     margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding-top: 13px;
+    border-top: 1px solid #F1F5F9;
 }
 
 .cloud-section-title {
     display: block;
-    margin-bottom: 9px;
-    font-size: 11.5px;
+    margin-bottom: 8px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.5px;
-    color: #7d8a99;
+    color: #334155;
 }
 
 .cloud-section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 9px;
+    gap: 9px;
+    margin-bottom: 8px;
 }
 
 .cloud-section-head .cloud-section-title {
@@ -733,34 +1636,38 @@ onUnmounted(() => {
 .cloud-section-tools {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     justify-content: flex-end;
+}
+
+.cloud-section .cloud-form-utility {
+    justify-content: flex-start;
+    padding-top: 0;
 }
 
 .cloud-device-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    max-height: 176px;
+    gap: 7px;
+    max-height: 168px;
     overflow-y: auto;
-    padding-right: 2px;
 }
 
 .cloud-device-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: 11px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    background: rgba(255, 255, 255, 0.03);
-    transition: border-color 0.18s ease, background 0.18s ease;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #E5E8EF;
+    background: #FFFFFF;
+    transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .cloud-device-row:hover {
-    border-color: rgba(34, 211, 238, 0.24);
-    background: rgba(34, 211, 238, 0.05);
+    border-color: #CBD5E1;
+    background: #FCFDFE;
 }
 
 .cloud-device-meta {
@@ -768,95 +1675,97 @@ onUnmounted(() => {
 }
 
 .cloud-device-name {
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 600;
-    color: #e7eff8;
+    color: #0F172A;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .cloud-device-sub {
-    margin-top: 3px;
-    font-size: 11px;
-    color: #76838f;
+    margin-top: 2px;
+    font-size: 10px;
+    color: #94A3B8;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .cloud-current-tag {
-    margin-left: 6px;
+    margin-left: 5px;
     padding: 1px 6px;
     border-radius: 999px;
-    background: rgba(34, 211, 238, 0.14);
-    color: #7fe4ff;
-    font-size: 10px;
-    font-weight: 500;
+    background: #EFF6FF;
+    color: #2468F2;
+    font-size: 9px;
+    font-weight: 600;
 }
 
 .cloud-empty {
-    padding: 14px;
-    border-radius: 11px;
-    border: 1px dashed rgba(255, 255, 255, 0.08);
-    font-size: 12px;
-    color: #6f7c8a;
+    padding: 13px;
+    border-radius: 8px;
+    border: 1px dashed #E5E8EF;
+    font-size: 11px;
+    color: #94A3B8;
     text-align: center;
 }
 
-.cloud-server-row {
-    display: flex;
-    justify-content: flex-start;
+.cloud-manage-pane .cloud-status {
     margin-top: 14px;
+    margin-bottom: 0;
 }
 
-.cloud-server-row-centered {
-    justify-content: center;
+.cloud-auth-pane::-webkit-scrollbar,
+.cloud-manage-pane::-webkit-scrollbar,
+.cloud-device-list::-webkit-scrollbar {
+    width: 6px;
 }
 
-#cloudAccountModal .cloud-server-toggle {
-    padding: 4px 6px;
-    border: none;
-    background: transparent;
-    color: #64717f;
-    font-size: 11.5px;
-    letter-spacing: 0.3px;
-    cursor: pointer;
-    transition: color 0.18s ease;
+.cloud-auth-pane::-webkit-scrollbar-thumb,
+.cloud-manage-pane::-webkit-scrollbar-thumb,
+.cloud-device-list::-webkit-scrollbar-thumb {
+    background: #E2E8F0;
+    border-radius: 3px;
 }
 
-#cloudAccountModal .cloud-server-toggle:hover {
-    color: #9dafc0;
-    box-shadow: none;
-}
+@media (max-width: 900px) {
+    .cloud-card {
+        width: 100%;
+        min-height: 0;
+        flex-direction: column;
+        max-height: 92vh;
+    }
 
-.cloud-server-panel {
-    margin-top: 8px;
-    padding: 13px 14px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.03);
-}
+    .cloud-brand-pane {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #E5E8EF;
+        padding: 20px 20px 16px;
+        gap: 12px;
+    }
 
-.cloud-message {
-    margin: 14px 0 0;
-    padding: 9px 12px;
-    border-radius: 10px;
-    border: 1px solid rgba(34, 211, 238, 0.22);
-    background: rgba(34, 211, 238, 0.09);
-    font-size: 12px;
-    color: #7fe4ff;
-}
+    .cloud-profile-stage,
+    .cloud-brand-footer {
+        display: none;
+    }
 
-.cloud-message-error {
-    border-color: rgba(246, 78, 96, 0.3);
-    background: rgba(246, 78, 96, 0.11);
-    color: #ff9da8;
-}
+    .cloud-value-list {
+        flex-direction: row;
+        gap: 10px;
+    }
 
-.cloud-warn {
-    margin: 12px 0 0;
-    font-size: 11.5px;
-    color: #e8b96a;
+    .cloud-value-item {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .cloud-value-desc {
+        display: none;
+    }
+
+    .cloud-auth-pane {
+        padding: 20px;
+    }
 }
 </style>

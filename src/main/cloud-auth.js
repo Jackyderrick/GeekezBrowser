@@ -3,7 +3,8 @@ const fs = require('fs-extra');
 const os = require('os');
 const crypto = require('crypto');
 
-const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8787';
+const DEFAULT_API_BASE_URL = 'https://geekez-cloud-api.power.workers.dev';
+const LEGACY_LOCAL_API_BASE_URLS = new Set(['http://127.0.0.1:8787', 'http://localhost:8787']);
 const STATE_FILE_NAME = 'cloud-auth.json';
 const OFFLINE_GRACE_SECONDS = 86400;
 const ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60;
@@ -307,11 +308,17 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
     };
 
     const loadPersistedState = async () => {
+        let rewriteRequired = false;
         try {
             if (await fs.pathExists(stateFilePath)) {
                 const storedState = await fs.readJson(stateFilePath);
                 const storedApiBaseUrl = normalizeApiBaseUrl(storedState?.apiBaseUrl);
-                if (isValidApiBaseUrl(storedApiBaseUrl)) persistedState.apiBaseUrl = storedApiBaseUrl;
+                if (LEGACY_LOCAL_API_BASE_URLS.has(storedApiBaseUrl)) {
+                    persistedState.apiBaseUrl = DEFAULT_API_BASE_URL;
+                    rewriteRequired = true;
+                } else if (isValidApiBaseUrl(storedApiBaseUrl)) {
+                    persistedState.apiBaseUrl = storedApiBaseUrl;
+                }
                 if (typeof storedState?.deviceId === 'string' && storedState.deviceId.trim()) {
                     persistedState.deviceId = storedState.deviceId.trim();
                 }
@@ -324,6 +331,9 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
         }
         if (!persistedState.deviceId) {
             persistedState.deviceId = crypto.randomUUID();
+            rewriteRequired = true;
+        }
+        if (rewriteRequired) {
             try {
                 await savePersistedState();
             } catch (error) {
@@ -347,6 +357,49 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
 
     const respondOk = (data) => ({ ok: true, data });
     const respondFailure = (code, message) => ({ ok: false, error: { code, message } });
+
+    const probeServiceHealth = async (targetBaseUrl) => {
+        if (!requestFetch) {
+            return respondFailure('NETWORK_ERROR', '当前运行环境不支持网络请求');
+        }
+        const requestController = new AbortController();
+        const timeoutHandle = setTimeout(() => requestController.abort(), REQUEST_TIMEOUT_MS);
+        const startedAt = Date.now();
+        try {
+            const response = await requestFetch(`${targetBaseUrl}/api/health`, {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+                signal: requestController.signal
+            });
+            const latencyMs = Date.now() - startedAt;
+            const responseText = await response.text();
+            let responseBody = null;
+            try {
+                responseBody = JSON.parse(responseText);
+            } catch (parseError) {
+                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向 GeekEZ 云中台');
+            }
+            if (!response.ok) {
+                return respondFailure('REQUEST_FAILED', `服务响应异常（HTTP ${response.status}），请确认地址指向 GeekEZ 云中台`);
+            }
+            if (responseBody?.ok !== true) {
+                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向 GeekEZ 云中台');
+            }
+            const healthData = responseBody.data || {};
+            return respondOk({
+                status: String(healthData.status || 'healthy'),
+                latencyMs,
+                plansCount: Number(healthData.plansCount ?? 0)
+            });
+        } catch (error) {
+            if (error?.name === 'AbortError') {
+                return respondFailure('TIMEOUT', '连接超时，请检查网络或服务地址');
+            }
+            return respondFailure('NETWORK_ERROR', '无法连接服务器，请检查网络或服务地址');
+        } finally {
+            clearTimeout(timeoutHandle);
+        }
+    };
 
     const registerAuthHandlers = () => {
         if (!ipcMain || typeof ipcMain.handle !== 'function') return;
@@ -382,6 +435,15 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
             }
             emitState();
             return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-test-connection', async (payload) => {
+            const requestedUrl = typeof payload?.apiBaseUrl === 'string' ? payload.apiBaseUrl.trim() : '';
+            const normalizedUrl = normalizeApiBaseUrl(requestedUrl || persistedState.apiBaseUrl);
+            if (!isValidApiBaseUrl(normalizedUrl)) {
+                return respondFailure('INVALID_INPUT', '服务地址必须以 http:// 或 https:// 开头');
+            }
+            return probeServiceHealth(normalizedUrl);
         });
 
         handleChannel('cloud-auth-register', async (payload) =>
