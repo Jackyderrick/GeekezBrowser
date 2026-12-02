@@ -4,45 +4,35 @@ import { ipcService } from '../services/ipc.service';
 import { resolveConfiguredLanguage } from '../utils/language';
 
 export const useUIStore = defineStore('ui', () => {
-    // Modal visibility states
     const addModalVisible = ref(false);
     const editModalVisible = ref(false);
     const proxyModalVisible = ref(false);
     const exportModalVisible = ref(false);
     const settingsModalVisible = ref(false);
-    const helpModalVisible = ref(false);
     const alertModalVisible = ref(false);
     const confirmModalVisible = ref(false);
-    const inputModalVisible = ref(false);
     const subEditModalVisible = ref(false);
-    const editProxyNodeModalVisible = ref(false);
     const passwordModalVisible = ref(false);
     const batchAddProxyModalVisible = ref(false);
     const exportSelectModalVisible = ref(false);
     const cloudAccountModalVisible = ref(false);
     const exportType = ref('all');
-    
-    // UI Theme & Lang
-    const theme = ref(localStorage.getItem('geekez_theme') || 'geek');
+
+    const theme = ref('light');
     const storedLanguage = localStorage.getItem('geekez_lang');
     const lang = ref(resolveConfiguredLanguage(storedLanguage, navigator.language));
 
-    // Dialog messages
     const alertMsg = ref('');
     const alertShowBtn = ref(true);
     const confirmMsg = ref('');
     const confirmNotes = ref('');
     const confirmOkText = ref('');
     const confirmCancelText = ref('');
-    const inputModalTitle = ref('');
-    const inputModalValue = ref('');
-    
-    // Password Modal
+
     const passwordTitle = ref('');
     const passwordValue = ref('');
     const passwordConfirmValue = ref('');
     const passwordShowConfirm = ref(false);
-    const passwordResolve = ref(null);
 
     const progressModalVisible = ref(false);
     const progressPercent = ref(0);
@@ -52,26 +42,20 @@ export const useUIStore = defineStore('ui', () => {
     const progressStep = ref(0);
     const progressTotalSteps = ref(0);
     const progressProfileName = ref('');
-    
-    // Callbacks for legacy/store logic
+
     let confirmCallback = null;
     let confirmCancelCallback = null;
-    let inputCallback = null;
     let passwordCallback = null;
 
-    // Active ID for editing
     const currentEditId = ref(null);
     const currentSubEdit = ref(null);
 
-    // Actions
-    const openAddModal = () => { 
-        console.log('[UIStore] openAddModal called');
-        addModalVisible.value = true; 
+    const openAddModal = () => {
+        addModalVisible.value = true;
     };
     const closeAddModal = () => { addModalVisible.value = false; };
 
     const openEditModal = (id) => {
-        console.log('[UIStore] openEditModal called for ID:', id);
         currentEditId.value = id;
         editModalVisible.value = true;
     };
@@ -82,7 +66,7 @@ export const useUIStore = defineStore('ui', () => {
 
     const openExportModal = () => { exportModalVisible.value = true; };
     const closeExportModal = () => { exportModalVisible.value = false; };
-    
+
     const openExportSelectModal = (type) => {
         exportType.value = type;
         exportSelectModalVisible.value = true;
@@ -99,22 +83,13 @@ export const useUIStore = defineStore('ui', () => {
     const openCloudAccount = () => { cloudAccountModalVisible.value = true; };
     const closeCloudAccount = () => { cloudAccountModalVisible.value = false; };
 
-    const setTheme = (newTheme, persist = true) => {
-        if (!['geek', 'light', 'dark', 'tech-gray'].includes(newTheme)) return;
-        theme.value = newTheme;
-        document.body.setAttribute('data-theme', newTheme);
-        localStorage.setItem('geekez_theme', newTheme);
-        
-        const themeColors = {
-            'geek': { bg: '#1e1e2d', symbol: '#ffffff' },
-            'light': { bg: '#f0f2f5', symbol: '#000000' },
-            'dark': { bg: '#121212', symbol: '#ffffff' },
-            'tech-gray': { bg: '#eef8ff', symbol: '#1b2a40' }
-        };
-        const colors = themeColors[newTheme] || themeColors['geek'];
-        ipcService.setTitleBarColor(colors);
-        if (persist) ipcService.saveSettings({ theme: newTheme })
-            .catch(e => console.warn('[UIStore] Failed to persist theme:', e));
+    const setTheme = (persist = true) => {
+        theme.value = 'light';
+        document.body.setAttribute('data-theme', 'light');
+        localStorage.setItem('geekez_theme', 'light');
+        ipcService.setTitleBarColor({ bg: '#FFFFFF', symbol: '#1D2129' });
+        if (persist) ipcService.saveSettings({ theme: 'light' })
+            .catch((error) => console.warn('[UIStore] Failed to persist theme:', error));
     };
 
     const setLanguage = (newLang, persist = true, systemLocale = navigator.language) => {
@@ -125,11 +100,10 @@ export const useUIStore = defineStore('ui', () => {
         if (newLang === 'auto') localStorage.removeItem('geekez_lang');
         else localStorage.setItem('geekez_lang', newLang);
         if (persist) ipcService.saveSettings({ lang: newLang })
-            .catch((e) => console.warn('[UIStore] Failed to persist language setting:', e));
+            .catch((error) => console.warn('[UIStore] Failed to persist language setting:', error));
     };
     const toggleLang = () => setLanguage(lang.value === 'cn' ? 'en' : 'cn');
 
-    // Dialog Actions
     const showAlert = (msg, showBtn = true) => {
         alertMsg.value = msg;
         alertShowBtn.value = showBtn;
@@ -154,20 +128,6 @@ export const useUIStore = defineStore('ui', () => {
         confirmCancelCallback = null;
         confirmOkText.value = '';
         confirmCancelText.value = '';
-    };
-
-    const showInput = (title, callback) => {
-        inputModalTitle.value = title;
-        inputModalValue.value = '';
-        inputCallback = callback;
-        inputModalVisible.value = true;
-    };
-
-    const submitInput = () => {
-        const val = inputModalValue.value.trim();
-        if (val && inputCallback) inputCallback(val);
-        inputModalVisible.value = false;
-        inputCallback = null;
     };
 
     const openPasswordModal = (title, showConfirm = true, callback = null) => {
@@ -195,12 +155,9 @@ export const useUIStore = defineStore('ui', () => {
         proxyModalVisible,
         exportModalVisible,
         settingsModalVisible,
-        helpModalVisible,
         alertModalVisible,
         confirmModalVisible,
-        inputModalVisible,
         subEditModalVisible,
-        editProxyNodeModalVisible,
         passwordModalVisible,
         batchAddProxyModalVisible,
         exportSelectModalVisible,
@@ -214,8 +171,6 @@ export const useUIStore = defineStore('ui', () => {
         confirmNotes,
         confirmOkText,
         confirmCancelText,
-        inputModalTitle,
-        inputModalValue,
         currentEditId,
         currentSubEdit,
         openAddModal,
@@ -238,8 +193,6 @@ export const useUIStore = defineStore('ui', () => {
         showAlert,
         showConfirm,
         handleConfirm,
-        showInput,
-        submitInput,
         passwordTitle,
         passwordValue,
         passwordConfirmValue,
@@ -252,7 +205,6 @@ export const useUIStore = defineStore('ui', () => {
         progressStep,
         progressTotalSteps,
         progressProfileName,
-        batchAddProxyModalVisible,
         openPasswordModal,
         submitPassword
     };

@@ -6,16 +6,26 @@
                 <span style="cursor:pointer" @click="uiStore.closeProxyManager()">✕</span>
             </div>
             
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; flex-shrink:0; background: rgba(0,0,0,0.05); padding:10px; border-radius:8px;">
-                <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:15px; flex-shrink:0; background: var(--canvas); border:1px solid var(--border); padding:10px; border-radius:8px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <label class="pre-proxy-toggle">
+                        <span class="switch-track" :class="{ on: proxyStore.settings.enablePreProxy }">
+                            <input type="checkbox" v-model="proxyStore.settings.enablePreProxy" @change="handlePreProxyToggle">
+                            <span class="switch-thumb"></span>
+                        </span>
+                        <span>{{ $t('enablePreProxy') }}</span>
+                    </label>
+                    <span class="pre-proxy-status" :style="proxyStore.proxyStatusStyle">{{ proxyStore.proxyStatusText }}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:16px;">
                     <select v-model="proxyStore.settings.mode" @change="proxyStore.saveSettings" style="width:160px; margin-bottom:0;">
                         <option v-for="m in proxyStore.modes" :key="m.value" :value="m.value">{{ $t(m.labelKey || m.label) }}</option>
                     </select>
+                    <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer; white-space:nowrap;">
+                        <input type="checkbox" v-model="proxyStore.settings.notify" @change="proxyStore.saveSettings" style="width:auto; margin:0;">
+                        <span data-i18n="notify">{{ $t('notify') }}</span>
+                    </label>
                 </div>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                    <input type="checkbox" v-model="proxyStore.settings.notify" @change="proxyStore.saveSettings" style="width:auto; margin:0;"> 
-                    <span data-i18n="notify">{{ $t('notify') }}</span>
-                </label>
             </div>
 
             <div class="tab-header" style="flex-shrink:0;">
@@ -196,6 +206,19 @@ const handleTestGroup = async () => {
     await proxyStore.testCurrentGroup();
 };
 
+const handlePreProxyToggle = async () => {
+    const enabled = !!proxyStore.settings.enablePreProxy;
+    try {
+        await proxyStore.saveSettings();
+        uiStore.showAlert(enabled
+            ? (window.t?.('preProxyEnabledMsg') || '前置代理已开启')
+            : (window.t?.('preProxyDisabledMsg') || '前置代理已关闭'));
+    } catch (error) {
+        proxyStore.settings.enablePreProxy = !enabled;
+        uiStore.showAlert((window.t?.('preProxySaveFailed') || '保存前置代理设置失败：') + (error?.message || error));
+    }
+};
+
 const handleEditSub = () => {
     const sub = proxyStore.subscriptions.find(s => s.id === proxyStore.currentGroup);
     if (!sub) return;
@@ -268,3 +291,61 @@ onMounted(() => {
     proxyStore.loadSettings();
 });
 </script>
+
+<style scoped>
+.pre-proxy-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.switch-track {
+    position: relative;
+    width: 32px;
+    height: 18px;
+    background: #D3D9E4;
+    border-radius: 9px;
+    transition: background-color 0.18s ease;
+}
+
+.switch-track.on {
+    background: var(--accent);
+}
+
+.switch-track input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    background: #FFFFFF;
+    border-radius: 50%;
+    box-shadow: 0 1px 2px rgba(29, 33, 41, 0.2);
+    transition: transform 0.18s ease;
+    pointer-events: none;
+}
+
+.switch-track.on .switch-thumb {
+    transform: translateX(14px);
+}
+
+.pre-proxy-status {
+    padding: 2px 8px;
+    font-size: 11px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+</style>

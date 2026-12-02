@@ -20,7 +20,7 @@ function getMainWindowMaterialOptions(platform, systemVersion) {
     }
 
     return {
-        backgroundColor: '#1e1e2d',
+        backgroundColor: '#F5F7FA',
         titleBarStyle: 'hidden'
     };
 }

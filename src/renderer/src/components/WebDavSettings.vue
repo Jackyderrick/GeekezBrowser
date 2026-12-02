@@ -49,7 +49,7 @@
             <div class="sync-summary">
                 <div><span>{{ $t('syncLastTime') }}</span><time>{{ status.lastSync ? date(status.lastSync) : $t('syncNever') }}</time></div>
                 <div><span>{{ $t('syncHistoryLimit') }}</span><span>{{ $t('syncHistoryRetention') }}</span></div>
-                <div><span>{{ $t('syncCookies') }}</span><span>{{ $t('syncExcluded') }}</span></div>
+                <div><span>{{ $t('syncCookies') }}</span><span class="sync-included">{{ $t('syncIncluded') }}</span></div>
             </div>
             <div class="sync-command-row">
                 <button class="primary" :disabled="busy || !status.unlocked || dirty" @click="preview"><RefreshCw :size="15" :class="{ spinning: busy }" />{{ $t('syncNow') }}</button>
@@ -107,7 +107,7 @@ const cloudAuth = useCloudAuthStore();
 const platformReady = computed(() => cloudAuth.state.authenticated === true && cloudAuth.state.entitlement?.allowPlatformR2 === true);
 const status = ref({ config: {}, canRemember: false, unlocked: false, configured: false, phase: 'idle' });
 const form = reactive({
-    provider: 'webdav', url: '', folder: 'GeekEZ-Sync', username: '', password: '',
+    provider: 'platform-r2', url: '', folder: 'GeekEZ-Sync', username: '', password: '',
     r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', r2SecretAccessKey: '',
     passphrase: '', automatic: false, remember: false
 });

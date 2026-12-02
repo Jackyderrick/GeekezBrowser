@@ -45,7 +45,6 @@
                     <label for="advanced-port">{{ $t('apiPort') }}</label>
                     <input id="advanced-port" v-model.number="port" type="number" min="1024" max="65535">
                     <button class="outline settings-icon-button" :title="$t('save')" :aria-label="$t('save')" :disabled="changing || settings.apiStarting" @click="savePort"><Check :size="16" /></button>
-                    <button class="outline settings-icon-button" :title="$t('advancedApiDocs')" :aria-label="$t('advancedApiDocs')" @click="ipcService.openUrl('https://browser.geekez.net/doc.html#doc-api')"><BookOpen :size="16" /></button>
                     <button class="outline" :disabled="changing || settings.apiStarting" @click="copyApiToken"><Copy :size="15" />{{ $t('apiCopyToken') }}</button>
                     <button class="outline" :disabled="changing || settings.apiStarting" @click="copyApiExportToken"><Copy :size="15" />{{ $t('apiCopyExportToken') }}</button>
                     <code>http://localhost:{{ settings.apiPort }}</code>
@@ -71,19 +70,33 @@
             </div>
         </details>
 
-        <WebDavSettings />
+        <details class="advanced-group">
+            <summary class="advanced-summary">
+                <h3><SlidersHorizontal :size="17" aria-hidden="true" />{{ $t('advancedAbout') }}</h3>
+                <ChevronDown :size="16" class="advanced-chevron" aria-hidden="true" />
+            </summary>
+            <div class="advanced-content">
+                <div class="setting-row">
+                    <span>{{ $t('advancedAppVersion') }}</span>
+                    <span class="about-value">{{ appVersion || '—' }}</span>
+                </div>
+                <div class="setting-row">
+                    <span>{{ $t('advancedKernelVersion') }}</span>
+                    <span class="about-value">{{ kernelVersion || '—' }}</span>
+                </div>
+            </div>
+        </details>
         <p v-if="error" class="setting-error" role="alert">{{ error }}</p>
     </div>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
-import { SlidersHorizontal, Cable, Check, BookOpen, Copy, FolderOpen, RotateCcw, ChevronDown } from '@lucide/vue';
+import { onMounted, ref, watch } from 'vue';
+import { SlidersHorizontal, Cable, Check, Copy, FolderOpen, RotateCcw, ChevronDown } from '@lucide/vue';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
 import { settingService } from '../services/setting.service';
 import { ipcService } from '../services/ipc.service';
-import WebDavSettings from './WebDavSettings.vue';
 
 const settings = useSettingsStore();
 const ui = useUIStore();
@@ -92,6 +105,13 @@ const changing = ref(false);
 const error = ref('');
 const notice = ref('');
 const restartRequired = ref(false);
+const appVersion = ref('');
+const kernelVersion = ref('');
+onMounted(async () => {
+    const info = await ipcService.getAppInfo().catch(() => null);
+    if (info?.version) appVersion.value = `v${info.version}`;
+    if (info?.kernelVersion?.major) kernelVersion.value = `Chromium ${info.kernelVersion.major}`;
+});
 const switches = [
     { field: 'enableUaWebglModify', method: 'toggleUaWebglModify', label: 'advancedUa' },
     { field: 'enableRemoteDebugging', method: 'toggleRemoteDebugging', label: 'advancedDebug' },

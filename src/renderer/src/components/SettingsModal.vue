@@ -16,6 +16,10 @@
                     @click="settingsStore.setTab('advanced')" data-i18n="settingsTabAdvanced">
                     {{ $t('settingsTabAdvanced') }}
                 </div>
+                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'cloud-sync' }"
+                    @click="settingsStore.setTab('cloud-sync')" data-i18n="settingsTabCloudSync">
+                    {{ $t('settingsTabCloudSync') }}
+                </div>
                 <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'default-bookmarks' }"
                     @click="settingsStore.setTab('default-bookmarks')" data-i18n="settingsTabDefaultBookmarks">
                     {{ $t('settingsTabDefaultBookmarks') }}
@@ -141,6 +145,9 @@
                 </div>
 
                 <!-- Default Bookmarks Tab -->
+                <div v-if="settingsStore.activeTab === 'cloud-sync'" class="settings-section">
+                    <WebDavSettings />
+                </div>
                 <div v-if="settingsStore.activeTab === 'default-bookmarks'" class="settings-section">
                     <h3 style="margin-bottom:10px; color:var(--accent);">{{ $t('defaultBookmarkTitle') }}</h3>
                     <p class="default-bookmark-desc">{{ $t('defaultBookmarkDesc') }}</p>
@@ -288,6 +295,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { settingService } from '../services/setting.service';
 import { ipcService } from '../services/ipc.service';
 import AdvancedSettings from './AdvancedSettings.vue';
+import WebDavSettings from './WebDavSettings.vue';
 
 const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
@@ -348,7 +356,6 @@ onMounted(async () => {
 
     await settingsStore.loadSettings();
     await loadProfileOptions();
-    await handleSearchStore();
 });
 
 watch(() => uiStore.settingsModalVisible, (visible) => {

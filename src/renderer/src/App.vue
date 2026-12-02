@@ -1,44 +1,35 @@
 <template>
+    <div class="app-shell">
+        <Header />
 
-    <div id="splash" v-if="showSplash" :class="{ 'fade-out': isFadingOut }">
-        <div class="glitch-wrapper">
-            <div class="glitch-text" data-text="GeekEZ">GeekEZ</div>
+        <div class="app-body">
+            <Sidebar />
+
+            <main class="workspace">
+                <Toolbar />
+                <ProfileList />
+            </main>
         </div>
+
+        <CreateProfileModal :class="{ active: uiStore.addModalVisible }" />
+        <EditProfileModal :class="{ active: uiStore.editModalVisible }" />
+        <ProxyModal />
+        <SettingsModal :class="{ active: uiStore.settingsModalVisible }" />
+        <ExportModal :class="{ active: uiStore.exportModalVisible }" />
+        <ExportSelectModal :class="{ active: uiStore.exportSelectModalVisible }" />
+        <PasswordModal :class="{ active: uiStore.passwordModalVisible }" />
+        <SubEditModal :class="{ active: uiStore.subEditModalVisible }" />
+        <ConfirmModal :class="{ active: uiStore.confirmModalVisible }" />
+        <AlertModal :class="{ active: uiStore.alertModalVisible }" />
+        <ProgressModal :class="{ active: uiStore.progressModalVisible }" />
+        <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
     </div>
-
-    <Header />
-
-    <Toolbar />
-
-    <ProfileList />
-
-    <!-- Modals (Controlled by uiStore) -->
-    <CreateProfileModal :class="{ active: uiStore.addModalVisible }" />
-    <EditProfileModal :class="{ active: uiStore.editModalVisible }" />
-
-    <!-- Other Modals (Legacy wrapper components) -->
-    <ProxyModal />
-    <SettingsModal :class="{ active: uiStore.settingsModalVisible }" />
-    <HelpModal :class="{ active: uiStore.helpModalVisible }" />
-    <ExportModal :class="{ active: uiStore.exportModalVisible }" />
-
-    <!-- Modals controlled by uiStore -->
-    <ExportSelectModal :class="{ active: uiStore.exportSelectModalVisible }" />
-    <PasswordModal :class="{ active: uiStore.passwordModalVisible }" />
-    <SubEditModal :class="{ active: uiStore.subEditModalVisible }" />
-    <ConfirmModal :class="{ active: uiStore.confirmModalVisible }" />
-    <AlertModal :class="{ active: uiStore.alertModalVisible }" />
-    <InputModal :class="{ active: uiStore.inputModalVisible }" />
-    <ProgressModal :class="{ active: uiStore.progressModalVisible }" />
-    <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
-    
-
-
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted } from 'vue';
 import Header from './components/Header.vue';
+import Sidebar from './components/Sidebar.vue';
 import Toolbar from './components/Toolbar.vue';
 import ProfileList from './components/ProfileList.vue';
 import CreateProfileModal from './components/CreateProfileModal.vue';
@@ -51,8 +42,6 @@ import SubEditModal from './components/SubEditModal.vue';
 import ConfirmModal from './components/ConfirmModal.vue';
 import AlertModal from './components/AlertModal.vue';
 import SettingsModal from './components/SettingsModal.vue';
-import HelpModal from './components/HelpModal.vue';
-import InputModal from './components/InputModal.vue';
 import ProgressModal from './components/ProgressModal.vue';
 import CloudAccountModal from './components/CloudAccountModal.vue';
 import { profileService } from './services/profile.service';
@@ -69,80 +58,63 @@ const settingsStore = useSettingsStore();
 const profileStore = useProfileStore();
 const cloudAuthStore = useCloudAuthStore();
 
-window.uiStore = uiStore; 
-window.proxyStore = proxyStore;
-window.settingsStore = settingsStore; 
-window.profileStore = profileStore;
-const showSplash = ref(true);
-const isFadingOut = ref(false);
 let unsubscribeSync;
 let unsubscribeCloudAuth;
+
 onUnmounted(() => {
     unsubscribeSync?.();
     unsubscribeCloudAuth?.();
 });
 
-onMounted(async () => {
-    console.log('[App] Mounted, starting initialization...');
-    
-    // 1. 并行启动开屏移除计时器，确保不被 init() 阻塞
-    setTimeout(() => {
-        console.log('[App] Starting splash fade out...');
-        isFadingOut.value = true;
-        setTimeout(() => {
-            showSplash.value = false;
-            console.log('[App] Splash screen removed.');
-        }, 500);
-    }, 1500);
+function applyProfileStatus({ id, status }) {
+    const runningIndex = profileStore.runningIds.indexOf(id);
+    const launchingIndex = profileStore.launchingIds.indexOf(id);
 
-    // 2. 异步执行初始化
+    if (status === 'launching') {
+        if (launchingIndex === -1) profileStore.launchingIds.push(id);
+        if (runningIndex !== -1) profileStore.runningIds.splice(runningIndex, 1);
+        return;
+    }
+
+    if (status === 'running') {
+        if (runningIndex === -1) profileStore.runningIds.push(id);
+        if (launchingIndex !== -1) profileStore.launchingIds.splice(launchingIndex, 1);
+        return;
+    }
+
+    if (status === 'stopped') {
+        if (runningIndex !== -1) profileStore.runningIds.splice(runningIndex, 1);
+        if (launchingIndex !== -1) profileStore.launchingIds.splice(launchingIndex, 1);
+    }
+}
+
+onMounted(async () => {
     try {
         unsubscribeCloudAuth = cloudAuthStore.subscribeStateChanges();
         cloudAuthStore.refreshState().catch(() => { });
         unsubscribeSync = window.electronAPI?.onSyncSettingsApplied?.(async settings => {
-            uiStore.setTheme(settings.theme, false);
+            uiStore.setTheme(false);
             uiStore.setLanguage(settings.lang, false, settings.systemLanguage);
             await settingsStore.loadSettings();
             await proxyStore.loadSettings();
         });
+
         const saved = await ipcService.getSettings();
-        uiStore.setTheme(saved?.theme || uiStore.theme, !saved?.theme);
+        uiStore.setTheme(true);
         uiStore.setLanguage(saved?.lang || 'auto', !saved?.lang, saved?.systemLanguage);
-        console.log('[App] Initializing service listeners...');
-        profileService.onStatusChange(({ id, status }) => {
-            if (window.profileStore) {
-                const runningIdx = window.profileStore.runningIds.indexOf(id);
-                const launchingIdx = window.profileStore.launchingIds.indexOf(id);
 
-                if (status === 'launching') {
-                    if (launchingIdx === -1) window.profileStore.launchingIds.push(id);
-                    if (runningIdx !== -1) window.profileStore.runningIds.splice(runningIdx, 1);
-                    return;
-                }
-
-                if (status === 'running') {
-                    if (runningIdx === -1) window.profileStore.runningIds.push(id);
-                    if (launchingIdx !== -1) window.profileStore.launchingIds.splice(launchingIdx, 1);
-                    return;
-                }
-
-                if (status === 'stopped') {
-                    if (runningIdx !== -1) window.profileStore.runningIds.splice(runningIdx, 1);
-                    if (launchingIdx !== -1) window.profileStore.launchingIds.splice(launchingIdx, 1);
-                }
-            }
-        });
+        profileService.onStatusChange(applyProfileStatus);
 
         profileService.onRefreshProfiles(() => {
-            if (window.profileStore) window.profileStore.loadProfiles();
-            if (window.proxyStore) window.proxyStore.loadSettings();
+            profileStore.loadProfiles();
+            proxyStore.loadSettings();
         });
 
         profileService.onApiLaunchProfile(async (id) => {
             try {
                 await profileService.launch(id);
-            } catch (e) {
-                console.error('[App] API launch profile failed:', e);
+            } catch (error) {
+                console.error('[App] API launch profile failed:', error);
             }
         });
 
@@ -171,14 +143,36 @@ onMounted(async () => {
             uiStore.progressTotalSteps = Number.isFinite(payload.totalSteps) ? payload.totalSteps : 0;
             uiStore.progressProfileName = payload.profileName || '';
         });
-        console.log('[App] Initialization completed.');
-    } catch (e) {
-        console.error('[App] Initialization failed:', e);
+    } catch (error) {
+        console.error('[App] Initialization failed:', error);
     }
-
-    // 3. 诊断：增加全局点击监听器，帮助定位拦截层
-    window.addEventListener('click', (e) => {
-        console.log('[Diagnostic] Global Click at:', e.clientX, e.clientY, 'Target:', e.target);
-    }, true);
 });
 </script>
+
+<style scoped>
+.app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--canvas);
+}
+
+.app-body {
+    flex: 1 1 auto;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.workspace {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 16px 18px 0;
+    background: var(--canvas);
+    overflow: hidden;
+}
+</style>

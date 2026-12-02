@@ -47,10 +47,10 @@ export const useProfileStore = defineStore('profile', () => {
         }
         if (!searchText.value) return next;
         const text = searchText.value.toLowerCase();
-        return next.filter(p => {
-            return (p.name || '').toLowerCase().includes(text) ||
-                (p.proxyStr && p.proxyStr.toLowerCase().includes(text)) ||
-                (p.tags && p.tags.some(t => t.toLowerCase().includes(text)));
+        return next.filter(profile => {
+            return (profile.name || '').toLowerCase().includes(text) ||
+                (profile.id || '').toLowerCase().includes(text) ||
+                (profile.notes || '').toLowerCase().includes(text);
         });
     });
 

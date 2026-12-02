@@ -4,18 +4,18 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-02（by Antigravity，工单 T9 返工验收通过并推送，已签发 T10 至 WORKORDER.md）
+- **最后更新**：2026-12-02（by Antigravity，工单 T10 验收通过并推送，已签发 T11 至 WORKORDER.md）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固与远端 D1 迁移 `0002`（Worker 版本 `a6c69553-a2a9-4d11-b36d-ac7287270b1e`，`sync_upload_reservations` 已生效）。
-- **客户端状态**：已完成 T4、T5、T7、T8、T9：`CloudAccountModal.vue` 为 AdsPower 浅色双栏白卡；`src/main/profile-cookies.js` 多格式解析与 Chrome 150 批量降级注入、`sync-format v3` Cookie + `startupUrls` 云同步、`stop-profile` 回采快照、全备份 4 处 Cookie 修复、6 条 `maxProfiles` 配额守卫及 `validId` 路径防穿越均已就绪。
+- **客户端状态**：已完成 T4、T5、T7、T8、T9、T10：AdsPower 浅色双栏首页工作台（`220px` `Sidebar.vue` + 固定列宽环境表 + 底部配额卡）已上线，10 项冗余/泄流/冷启动偷跑按钮与死组件（`HelpModal.vue`、`InputModal.vue`、`#splash`、`#themeSelect`、`#btnUpdate`、GitHub 外链等）全部清除，中英文 `547/547` 键对齐。
 - **构建状态**：`npm run build` 通过；`npm run dev` 可正常起窗口
-- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T10）
+- **当前锁定方**：WorkBuddy（`WORKORDER.md`：`STATE: ASSIGNED` / `OWNER: WORKBUDDY`，工单 T11）
 
 ## 下一步待办（Next Up）
 
-- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T10（AdsPower 浅色首页 220px 左栏与固定列宽数据表重构 + 10 项冗余/泄流按钮清理 + 行内 Cookie 快捷操作）
-- [ ] T11：新建/编辑环境 Cookie 导入面板与 `startupUrls` + `CookieImportModal.vue` + Windows x64 打包发版
+- [ ] WorkBuddy 执行 `WORKORDER.md` 工单 T11（新建/编辑环境 Cookie 导入面板与 `startupUrls` + `CookieImportModal.vue` + 清理主进程死更新通道 + 实机冒烟验证）
+- [ ] T11 验收后：执行 Windows x64 安装包打包发版
 - [ ] 建第一个环境跑 BrowserScan / Pixelscan，记录指纹基线
 
 ## 活跃约束与已知坑
@@ -33,6 +33,11 @@
 - 内置内核只有 Chrome 一个，`edge` 类型 UA 实际仍是 Chrome 内核伪装，存在被识别的风险，暂未处理。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-02 | Antigravity → WorkBuddy（T10 验收通过，签发 T11）
+- **完成内容**：验收 T10（`Sidebar.vue` 220px 左栏、AdsPower 浅色工作台、固定列宽环境表、10 项冗余/泄流/冷启动偷跑按钮清理、删除 `HelpModal.vue` 与 `InputModal.vue`、前置代理开关迁入 `ProxyModal`、`WebDavSettings` 默认切 `platform-r2`、`native-glass.js` 改浅灰 `#F5F7FA` 底层、中英文 547 键对齐），提交并推送 `origin/main`，签发 T11。
+- **验证情况**：`missing_in_en = 0`、`missing_in_zh = 0`，禁用残留扫描 0 命中，无头渲染 14 项通过（`docOverflowX = 0`、0 外部请求），根目录 `npm run build` 0 报错，全部改动文件无注释、无 BOM。
+- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T11（升级新建/编辑弹窗与 `CookieImportModal.vue`，并清理主进程死更新通道）。
 
 ### 2026-12-02 | Antigravity → WorkBuddy（T9 验收通过，签发 T10）
 - **完成内容**：验收 T9（`src/main/profile-cookies.js`、JSON/Netscape/Header 解析、Chrome 150 批量失败逐条降级、`sync-format v3` Cookie 云同步、`stop-profile` 回采、全备份 4 处 Cookie 修复、6 条创建/导入配额守卫，以及返工修复的 `appliedCount > 0` 防重复覆盖与 `validId` 路径防穿越），提交并推送 `origin/main`，签发 T10。
@@ -56,12 +61,3 @@
 - **总工裁决落实**：弹窗保持固定深色青蓝卡片，不跟随浅色主题；登录失败保留底部内联红色提示条。两项均未改动 `CloudAccountModal.vue`。
 - **越界检查**：改动仅 `src/renderer/i18n.js`、`HANDOFF.md`、`WORKORDER.md` 三个文件。未触碰 `CloudAccountModal.vue`、`locales/zh-CN.js`、`cloud/**`。新增内容无注释、文件无 BOM。
 - **交接说明**：未 commit、未 push。
-
-### 2026-12-02 | WorkBuddy → 总工（云账号弹窗视觉重做，待验收）
-- **触发原因**：用户反馈 T4 交付的账号弹窗「太复古」，要求按旧版登录页的观感重做，并明确保持弹窗形态、不做整屏替换。
-- **完成内容**：①`CloudAccountModal.vue` 模板与 scoped 样式整体重写，改为深色卡片：渐变指纹徽标 + 标题/副标题、登录与注册胶囊分段切换、44px 输入框（聚焦青边外发光）、青蓝渐变主按钮（深色文字 + 蓝色投影）、账号条（头像首字母 + 套餐徽章）、双栏配额卡、单行卡密兑换、设备列表（本机标记 + 红色踢出）；②服务地址输入收进可折叠「服务器设置」面板，新增 `serverSettingsOpen` 与 `userInitial` 两个派生状态；③`locales/zh-CN.js` 新增 5 个文案键（`cloudAccountSubtitle`、`cloudEmailPlaceholder`、`cloudPasswordPlaceholder`、`cloudSubmitting`、`cloudServerSettings`）。业务逻辑与 IPC 契约一行未改。
-- **验证情况**：`npm run build` 通过，产物 `index-GP0vh6Xy.css` / `index-xdlLzEK7.js`；用内置 Chrome 150 无头渲染离线序列化 DOM 截图，逐项核对登录态与已登录态（无重叠、无裁切、对比度正常）；`electron-builder` 打包 434 MB 并静默覆盖安装至原目录，退出码 0，`app.asar` 577,647,810 字节，已从安装包内确认含新样式资源；两个改动文件均无注释、无 BOM。
-- **样式陷阱（重要）**：全局主题存在 `[data-theme="light"] button:not(.outline):not(.danger)`（优先级 0,3,1）与 `[data-theme="geek"] button:not(...)`，会把弹窗内所有按钮强制为主题渐变。组件类选择器（0,2,0）压不住。解法：弹窗内按钮规则统一加 `#cloudAccountModal` 前缀（1,1,0 起），并在基础重置中清掉继承的 `box-shadow`、`filter`、`background`、`border`；另需 `button::before` 置 `display:none`、`input` 的 `margin-bottom` 归零、`.cloud-card` 显式 `box-sizing:border-box`。
-- **截图陷阱**：应用窗口被遮挡时 `Page.captureScreenshot` 不出帧会超时。改用「序列化弹窗 DOM + 全局 CSS 到离线 HTML，再用内置 Chrome 无头渲染」验证；离线预览必须带上正确的 scoped 属性 `data-v-<hash>`，否则 scoped 样式全部失效。
-- **待总工裁决的两点**：①弹窗固定深色加青色，不跟随浅色主题（当前机器为浅色主题、accent 为红色），是否改为跟随主题；②登录失败由原生对话框改为弹窗内底部红色提示条，是否保留该变更。
-- **交接说明**：未 commit、未 push。`git status -sb` 仅 2 个改动文件（`src/renderer/src/components/CloudAccountModal.vue`、`src/renderer/locales/zh-CN.js`）。

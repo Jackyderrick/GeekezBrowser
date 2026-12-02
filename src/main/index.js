@@ -3828,15 +3828,14 @@ async function createTray() {
 }
 
 function createWindow() {
-    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
     const systemVersion = typeof app.getSystemVersion === 'function' ? app.getSystemVersion() : '';
     const materialOptions = getMainWindowMaterialOptions(process.platform, systemVersion);
     const win = new BrowserWindow({
-        width: Math.round(width * 0.5), height: Math.round(height * 0.601), minWidth: 900, minHeight: 600,
+        width: 1280, height: 800, minWidth: 1040, minHeight: 640,
         title: "GeekEZ Browser",
         icon: resolveWindowIconPath(),
         ...(process.platform !== 'darwin'
-            ? { titleBarOverlay: { color: '#1e1e2d', symbolColor: '#ffffff', height: 35 } }
+            ? { titleBarOverlay: { color: '#FFFFFF', symbolColor: '#1D2129', height: 36 } }
             : {}),
         ...materialOptions,
         webPreferences: { 
