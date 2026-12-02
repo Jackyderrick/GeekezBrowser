@@ -1,4 +1,3 @@
-// English Translations (Default)
 const enTranslations = {
     ok: "OK",
     advancedBrowser: "Browser & Window",
@@ -327,7 +326,6 @@ const enTranslations = {
     dataPathError: "Operation failed: ",
     dataPathConfirmReset: "Reset to default data directory?\n\nNote: This will not migrate data from custom directory.",
     dataPathResetSuccess: "Restored to default, please restart the app",
-    // Custom Launch Args
     customArgsTitle: "⚡ Custom Launch Arguments",
     customArgsDesc: "Enable custom Chrome launch arguments for each profile (e.g., --start-maximized)",
     customArgsEnable: "Enable Custom Launch Arguments",
@@ -336,7 +334,6 @@ const enTranslations = {
     customArgsDisabled: "Custom launch arguments disabled",
     customArgsLabel: "Custom Launch Arguments",
     customArgsHint: "One argument per line or space-separated. Example: --start-maximized",
-    // API Server
     apiTitle: "🔌 API Server",
     apiDesc: "Enable REST API for external profile management (create, launch, edit, delete profiles)",
     apiEnable: "Enable API Server",
@@ -358,7 +355,6 @@ const enTranslations = {
     apiError: "API start failed: ",
     apiPortInvalid: "Port must be between 1024-65535",
     apiPortSaved: "API port saved",
-    // Developer Features
     devFeaturesTitle: "DEVELOPER FEATURES",
     uaWebglToggle: "🧬 UA & WebGL Modify",
     uaWebglToggleHint: "Show UA and WebGL custom options in Create/Edit profile dialogs",
@@ -629,16 +625,18 @@ const enTranslations = {
     passwordMismatch: "Passwords do not match",
 };
 
-// Global i18n Manager
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';
 const storedLanguage = localStorage.getItem('geekez_lang');
 window.curLang = storedLanguage === 'cn' || storedLanguage === 'en' ? storedLanguage : systemLanguage;
 
 window.t = function (key) {
-    if (window.curLang === 'cn' && window.zhCN && window.zhCN[key]) {
+    if (window.curLang === 'cn' && window.zhCN && Object.prototype.hasOwnProperty.call(window.zhCN, key)) {
         return window.zhCN[key];
     }
-    return enTranslations[key] || key;
+    if (Object.prototype.hasOwnProperty.call(enTranslations, key)) {
+        return enTranslations[key];
+    }
+    return key;
 };
 
 window.toggleLanguage = function () {

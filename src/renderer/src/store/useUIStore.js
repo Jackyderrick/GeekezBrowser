@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { ipcService } from '../services/ipc.service';
-import { resolveConfiguredLanguage } from '../utils/language';
+import { resolveConfiguredLanguage, syncActiveLanguage } from '../utils/language';
 
 export const useUIStore = defineStore('ui', () => {
     const addModalVisible = ref(false);
@@ -23,6 +23,7 @@ export const useUIStore = defineStore('ui', () => {
     const theme = ref('light');
     const storedLanguage = localStorage.getItem('geekez_lang');
     const lang = ref(resolveConfiguredLanguage(storedLanguage, navigator.language));
+    syncActiveLanguage(lang.value);
 
     const alertMsg = ref('');
     const alertShowBtn = ref(true);
@@ -107,7 +108,7 @@ export const useUIStore = defineStore('ui', () => {
         if (!['cn', 'en', 'auto'].includes(newLang)) return;
         const effectiveLanguage = resolveConfiguredLanguage(newLang, systemLocale);
         lang.value = effectiveLanguage;
-        window.curLang = effectiveLanguage;
+        syncActiveLanguage(effectiveLanguage);
         if (newLang === 'auto') localStorage.removeItem('geekez_lang');
         else localStorage.setItem('geekez_lang', newLang);
         if (persist) ipcService.saveSettings({ lang: newLang })

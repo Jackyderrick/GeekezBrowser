@@ -10,14 +10,14 @@
                     <span class="stat-dot running"></span>
                     <span>{{ $t('runningCount') }}</span>
                     <span class="stat-value">{{ profileStore.runningIds.length }}</span>
-                    <span>{{ $t('deviceUnit') }}</span>
+                    <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
                 </span>
                 <span class="stat-divider">|</span>
                 <span class="stat-item">
                     <span class="stat-dot idle"></span>
                     <span>{{ $t('idleCount') }}</span>
                     <span class="stat-value">{{ idleCount }}</span>
-                    <span>{{ $t('deviceUnit') }}</span>
+                    <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
                 </span>
             </div>
         </div>

@@ -16,7 +16,11 @@
                 <span class="sync-dot"></span>
                 <span>{{ syncLabel }}</span>
             </button>
-            <button class="lang-button" @click="uiStore.toggleLang()">中文 / EN</button>
+            <button class="lang-button" @click="uiStore.toggleLang()">
+                <span :class="{ active: uiStore.lang === 'cn' }">中文</span>
+                <span class="lang-sep">/</span>
+                <span :class="{ active: uiStore.lang === 'en' }">EN</span>
+            </button>
         </div>
     </header>
 </template>
@@ -66,7 +70,7 @@ onMounted(() => {
     justify-content: space-between;
     height: var(--titlebar-height);
     flex: 0 0 var(--titlebar-height);
-    padding: 0 140px 0 12px;
+    padding: 0 154px 0 12px;
     background: var(--card-bg);
     border-bottom: 1px solid var(--border);
     -webkit-app-region: drag;
@@ -126,6 +130,8 @@ onMounted(() => {
     background: var(--canvas);
     border: 1px solid var(--border);
     border-radius: 999px;
+    -webkit-app-region: no-drag;
+    cursor: pointer;
 }
 
 .sync-pill.ready {
@@ -158,6 +164,9 @@ onMounted(() => {
 }
 
 .lang-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     height: 22px;
     padding: 0 8px;
     font-size: 11px;
@@ -166,6 +175,17 @@ onMounted(() => {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 5px;
+    -webkit-app-region: no-drag;
+    cursor: pointer;
+}
+
+.lang-button .active {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.lang-sep {
+    color: #C9CDD4;
 }
 
 .lang-button:hover:not(:disabled) {
