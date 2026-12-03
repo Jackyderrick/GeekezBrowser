@@ -4,17 +4,19 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-03（Antigravity：验收并补修 Codex 设置与环境列表性能优化，已提交推送至 origin/main）
+- **最后更新**：2026-12-03（Antigravity：完成 T21 批量启动失败详情展示与仅重试失败环境，已提交推送至 origin/main）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）与 UI 精修/重设计（T19–T20）全部完成：`ProfileCard.vue` 按方案 A 重构为 8 位短 ID + `FP Core 148`、状态胶囊圆点、结构化浅灰代理/Cookie/标签面板、块级单行省略主机名、可选备注预览与「打开（运行中置顶+关闭）/编辑/`⋯`更多菜单」底栏；`ProfileList.vue` 同步 `kernelSnapshot` 真实内核标签并 `watch` 热切换、扩展 `resolveAnchorRect` 复用上下文菜单、网格列宽升至 `296px`；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-Q1yaZxUs.js` 790.76 kB）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化与批量启动失败分级重试（T21）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
 - [ ] 在 Windows Electron 窗口复核设置首次打开、大列表键盘操作及真实环境停止后的 Cookie 数量。
+- [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
+- [x] 批量启动失败详情与仅重试失败环境（T21）已完成验收并推送
 
 - [x] Phase 3 阶段 3（T16：Cloudflare `/api/ip-geo`、Fail-Closed 漂移阻断、新标签页 CDP 队列、高 DPI 屏幕与堆栈清理）已验收发版并部署线上 Worker
 - [x] Phase 4（T17：安装包瘦身、Cloudflare R2 内核按需热下载与 fingerprint-chromium 148 双引擎原生集成）已验收上线并推送
@@ -48,6 +50,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-03 | Antigravity → 结单（T21 批量启动失败详情与仅重试失败环境）
+- **完成内容**：新增 `src/renderer/src/utils/batchLaunch.js` 清理 IPC 报错前缀、按授权/IP 漂移/IP 探测/内核/缺失/代理/常规失败分类并合并多轮重试结果；修改 `Toolbar.vue` 复用 `handleBatchLaunch` 与 `profileService.launchBatch` 逐项结果，在部分或全部失败时弹出 `z-index: 980` 失败结果弹窗，逐条展示环境名称、短 ID、失败原因、可执行下一步与快捷动作按钮（打开账号/编辑环境/内核设置），支持仅向仍失败环境发送重试、初始/重试双阶段保留授权检查与 `batchBusy` 防连击；对称新增 24 个中英文 i18n 键（`717 = 717`）。
+- **验证情况**：无头 Chromium 150 E2E 10/10 通过（`pageerror=0`、`overflow=0`）：未登录拦截、20 项全成含快速连击去重（20 次调用）、20 项 2 失败（代理异常 + IP 漂移格式化）、中英文实时切换、编辑环境叠加层、仅重试 2 项且复败留 1 项、重试二次鉴权拦截、最终全部恢复、全失败内核动作跳设置页与缺失环境隐藏编辑；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）；`BOM=False`、`src/` 0 新增注释、水印零改动。
+- **交接说明**：T21 已结单并推送 `origin/main`；候选待办保留首页同步异常入口与脱敏诊断摘要；Windows Electron 实机性能复核仍待完成。
+
 ### 2026-12-03 | Codex + Antigravity → 验收提交（设置与环境列表性能）
 - 设置复用首页环境列表和启动设置快照。表格从 100 条起按视口渲染。卡片延后绘制屏外内容。停止事件更新单个环境的运行状态和 Cookie 数量。
 - 三端构建通过。隔离 Chromium 模拟 100/500 条数据，验证两种视图停止后无全表读取。表格滚动到底、筛选和全选通过。500 条表格清空搜索到第二帧由 354 ms 降至 36 ms。首次打开设置的冷启动数据波动较大。尚未验证真实 Electron 窗口。
@@ -67,8 +74,3 @@
 - **完成内容**：验收 T18（`.gitignore` 新增 `resources/kernels/`、`package.json` 在 `files` 排除 `!resources/kernels` 并在 `extraResources` 挂载 `resources/kernels -> kernels`，`src/main/kernel-manager.js` 新增 `resolveBundledKernelsDir`、`listBundledKernels` 与语义版本降序排序，按「环境变量 → 托管 `_kernels/` → 内置 `resources/kernels/` → 标准内核」解析，`AdvancedSettings.vue` / `zh-CN.js` / `i18n.js` 补充 `kernelBundledTag` 与内置摘要展示，`693/693` 键对称）。提交推送 `origin/main`，置入已验证 `FP Core 148` 到未入库 `resources/kernels/` 并签发 UI 精修工单 `T19`。
 - **验证情况**：独立复测内置内核发现（`source: bundled` / `major: 148`）、托管内核（`major: 152`）优先与删除后自动回退内置内核全通过；`npm run build` 三端 0 报错（`kernel-manager.js` 35.80 kB），6 个文件 0 注释、无 BOM；结合 WorkBuddy 33 项单测与 12 项配置断言全通过。
 - **交接说明**：T18 已推送；转交 WorkBuddy 执行 `T19`（修复 Windows 右上角 `titleBarOverlay` 弹窗白块、`ProgressModal` 透底与左下角 `FP Core 148` 显示），完成后一并打出完整离线版 Windows x64 安装包。
-
-### 2026-12-03 | Antigravity → 结单（T17 二次验收通过、上线 R2 内核分发并推送发版）
-- **完成内容**：验收 T17 及 7 项返工修复（`cloud/src/kernel-routes.js` 新增零 D1 `GET /api/kernels/manifest` 与直连 `SYNC_BUCKET` 的 `HEAD/GET /api/kernels/download/:kernelId` 支持单段 Range 206/416，上传 189,767,686 字节 `fingerprint-chromium-148.0.7778.215-win32-x64.zip` 至 R2 并部署 Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`；新增 `src/main/kernel-manager.js` 实现单飞锁多监听广播、`.part` 跨源断点续传、64 位 SHA-256 强制验签、`tar.exe` 相对路径原子落位与 `_kernels/` 目录逃逸守卫；`src/main/index.js` + `fingerprint.js` 落地 `fingerprint-chromium 148` 原生双引擎集成、原生 CDP `Emulation.setGeolocationOverride` 过滤空值、非阻塞下载 IPC 与单调启动进度；`AdvancedSettings.vue` / `FingerprintCheckModal.vue` / `i18n`（692=692）更新内核管理与 `FP Core 148` 展示；`package.json` + `scripts/after-pack.js` 移除随包内核并裁剪语言包）。
-- **验证情况**：独立复测 `resolveGeolocationPayload` 空值拦截及 `removeManagedKernel` 目录逃逸守卫全过、`cloud/test/kernel-routes.mjs`（62/62）、`cloud/test/ip-geo.mjs`（37/37）、线上 Worker `HEAD 200`（`189767686` 字节）与 `Range 206` 返回 ZIP 魔数 `504b0304`、`npm run build` 三端 0 报错（`kernel-manager.js` 32.87 kB），16 文件 0 注释、无 BOM、水印零改动；结合 WorkBuddy 实机双引擎对比（31/31，9 项跨 iframe `Function.prototype.toString` 全原生、Dedicated/Shared Worker 画布一致）与返工定向测试（40/40、接线 44/44）全通过。
-- **交接说明**：T17 已结单并推送 `origin/main`；下一步重打瘦身版 Windows x64 安装包并在实机安装验证 R2 按需下载与三站检测表现。

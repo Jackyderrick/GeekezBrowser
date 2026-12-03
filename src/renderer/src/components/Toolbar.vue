@@ -96,13 +96,89 @@
                     <button class="batch-clear" @click="profileStore.clearSelection()">{{ $t('clearSelection') }}</button>
                 </div>
                 <div class="batch-actions">
-                    <button class="primary" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
+                    <button class="primary" data-action="batch-launch" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
                     <button class="outline" :disabled="batchBusy" @click="handleBatchStop">{{ $t('batchStop') }}</button>
                     <button class="outline" :disabled="batchBusy" @click="handleBatchExportCookies">{{ $t('batchExportCookies') }}</button>
                     <button class="soft-danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
                 </div>
             </div>
         </div>
+
+        <teleport to="body">
+            <div v-if="batchLaunchReport" id="batchLaunchResultModal" class="modal-overlay active batch-launch-overlay" @mousedown.self="closeBatchLaunchReport">
+                <div class="modal-content batch-launch-modal">
+                    <div class="modal-header batch-launch-header">
+                        <span>{{ batchLaunchTitle }}</span>
+                        <button type="button" class="batch-modal-close" :disabled="batchBusy" @click="closeBatchLaunchReport">✕</button>
+                    </div>
+
+                    <div class="batch-launch-summary">
+                        <span class="batch-summary-pill">
+                            <span>{{ $t('batchLaunchTotalLabel') }}</span>
+                            <span class="batch-summary-num">{{ batchLaunchReport.totalCount }}</span>
+                        </span>
+                        <span class="batch-summary-pill success">
+                            <span>{{ $t('batchLaunchSucceededLabel') }}</span>
+                            <span class="batch-summary-num">{{ batchLaunchReport.succeededIds.length }}</span>
+                        </span>
+                        <span class="batch-summary-pill danger">
+                            <span>{{ $t('batchLaunchFailedLabel') }}</span>
+                            <span class="batch-summary-num">{{ batchLaunchReport.failedItems.length }}</span>
+                        </span>
+                        <span v-if="batchLaunchReport.attemptCount > 1" class="batch-summary-pill">
+                            <span>{{ $t('batchLaunchRetryCountLabel') }}</span>
+                            <span class="batch-summary-num">{{ batchLaunchReport.attemptCount }}</span>
+                        </span>
+                    </div>
+
+                    <p class="batch-launch-hint">{{ $t('batchLaunchRetryHint') }}</p>
+
+                    <div class="batch-launch-list">
+                        <div v-for="item in batchLaunchDisplayItems" :key="item.id" class="batch-failure-item">
+                            <div class="batch-failure-head">
+                                <div class="batch-failure-identity">
+                                    <span class="batch-item-name" :title="item.name">{{ item.name }}</span>
+                                    <span class="batch-item-id">#{{ item.shortId }}</span>
+                                </div>
+                                <button
+                                    v-if="item.actionType"
+                                    type="button"
+                                    class="outline batch-item-action"
+                                    :data-item-action="item.actionType"
+                                    :disabled="batchBusy"
+                                    @click="handleBatchFailureAction(item)"
+                                >
+                                    {{ item.actionLabel }}
+                                </button>
+                            </div>
+                            <div class="batch-failure-row">
+                                <span class="batch-failure-label">{{ $t('batchLaunchReasonLabel') }}</span>
+                                <span class="batch-failure-text reason">{{ item.reason }}</span>
+                            </div>
+                            <div class="batch-failure-row">
+                                <span class="batch-failure-label">{{ $t('batchLaunchNextStepLabel') }}</span>
+                                <span class="batch-failure-text next-step">{{ item.nextStep }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer batch-launch-footer">
+                        <button type="button" class="outline" data-action="close-batch-report" :disabled="batchBusy" @click="closeBatchLaunchReport">
+                            {{ $t('btnClose') }}
+                        </button>
+                        <button
+                            type="button"
+                            class="primary"
+                            data-action="retry-failed"
+                            :disabled="batchBusy || batchLaunchReport.failedItems.length === 0"
+                            @click="handleRetryFailedLaunches"
+                        >
+                            {{ batchBusy ? $t('batchLaunchRetrying') : `${$t('batchLaunchRetryFailed')} (${batchLaunchReport.failedItems.length})` }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </teleport>
     </div>
 </template>
 
@@ -112,13 +188,16 @@ import { useUIStore } from '../store/useUIStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { settingService } from '../services/setting.service';
 import { profileService } from '../services/profile.service';
+import { buildBatchLaunchDisplayItems, mergeBatchLaunchReport } from '../utils/batchLaunch';
 
 const uiStore = useUIStore();
 const proxyStore = useProxyStore();
 const profileStore = useProfileStore();
 const cloudAuthStore = useCloudAuthStore();
+const settingsStore = useSettingsStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
@@ -126,6 +205,18 @@ const searchText = ref(profileStore.searchText);
 const searchInputRef = ref(null);
 const transferMenuVisible = ref(false);
 const batchBusy = ref(false);
+const batchLaunchReport = ref(null);
+
+const batchLaunchDisplayItems = computed(() =>
+    buildBatchLaunchDisplayItems(batchLaunchReport.value, profileStore.profiles, translate)
+);
+
+const batchLaunchTitle = computed(() => {
+    if (!batchLaunchReport.value) return '';
+    return batchLaunchReport.value.succeededIds.length > 0
+        ? translate('batchLaunchPartialTitle')
+        : translate('batchLaunchFailedTitle');
+});
 
 const selectedTag = computed({
     get: () => profileStore.selectedTag,
@@ -225,23 +316,64 @@ async function handleImportYaml() {
     }
 }
 
-async function handleBatchLaunch() {
+async function executeBatchLaunch(rawIds, previousReport = null) {
     if (batchBusy.value) return;
-    const ids = [...profileStore.selectedIds];
-    if (ids.length === 0) return;
+    if (!requireLogin()) return;
+    const targetIds = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).filter(Boolean)));
+    if (targetIds.length === 0) return;
 
+    const nameById = new Map(profileStore.profiles.map(profile => [profile.id, profile.name]));
     batchBusy.value = true;
     try {
-        const results = await profileService.launchBatch(ids);
-        const failedCount = results.filter(item => !item.success).length;
+        const results = await profileService.launchBatch(targetIds);
+        const nextReport = mergeBatchLaunchReport(previousReport, targetIds, results, nameById);
         await profileStore.loadProfiles();
-        if (failedCount > 0) {
-            uiStore.showAlert(`${translate('batchLaunch')} ${results.length - failedCount}/${results.length}, ${translate('msgUpdateFailed')} ${failedCount}`);
-        } else {
-            uiStore.showAlert(`${translate('batchLaunch')} OK: ${results.length}`);
+        if (nextReport.failedItems.length === 0) {
+            batchLaunchReport.value = null;
+            if (previousReport) {
+                uiStore.showAlert(`${translate('batchLaunchRecoveredSummary')}: ${nextReport.totalCount}/${nextReport.totalCount} (${translate('batchLaunchRetriedSucceededLabel')}: ${nextReport.lastAttemptSucceeded})`);
+            } else {
+                uiStore.showAlert(`${translate('batchLaunch')} OK: ${nextReport.totalCount}`);
+            }
+            return;
         }
+        batchLaunchReport.value = nextReport;
+    } catch (error) {
+        uiStore.showAlert(error?.message || String(error));
     } finally {
         batchBusy.value = false;
+    }
+}
+
+async function handleBatchLaunch() {
+    await executeBatchLaunch(profileStore.selectedIds, null);
+}
+
+async function handleRetryFailedLaunches() {
+    const currentReport = batchLaunchReport.value;
+    if (!currentReport || currentReport.failedItems.length === 0) return;
+    const retryIds = currentReport.failedItems.map(item => item.id);
+    await executeBatchLaunch(retryIds, currentReport);
+}
+
+function closeBatchLaunchReport() {
+    if (batchBusy.value) return;
+    batchLaunchReport.value = null;
+}
+
+function handleBatchFailureAction(item) {
+    if (batchBusy.value || !item?.actionType) return;
+    if (item.actionType === 'open-account') {
+        uiStore.openCloudAccount();
+        return;
+    }
+    if (item.actionType === 'edit-profile') {
+        uiStore.openEditModal(item.id);
+        return;
+    }
+    if (item.actionType === 'open-kernel-settings') {
+        settingsStore.setTab('advanced');
+        uiStore.openSettings();
     }
 }
 
@@ -313,7 +445,7 @@ function handleDocumentPointerDown(event) {
     closeTransferMenu();
 }
 
-function hasActiveModal() {
+function hasOtherActiveModal() {
     const modalFlags = [
         uiStore.addModalVisible,
         uiStore.editModalVisible,
@@ -328,12 +460,21 @@ function hasActiveModal() {
         uiStore.exportSelectModalVisible,
         uiStore.cloudAccountModalVisible,
         uiStore.cookieImportModalVisible,
+        uiStore.fingerprintCheckModalVisible,
         uiStore.progressModalVisible
     ];
     return modalFlags.some(Boolean);
 }
 
+function hasActiveModal() {
+    return hasOtherActiveModal() || Boolean(batchLaunchReport.value);
+}
+
 function handleSearchShortcut(event) {
+    if (event.key === 'Escape' && batchLaunchReport.value && !batchBusy.value && !hasOtherActiveModal()) {
+        closeBatchLaunchReport();
+        return;
+    }
     if (!event.ctrlKey && !event.metaKey) return;
     if (String(event.key || '').toLowerCase() !== 'k') return;
     if (hasActiveModal()) return;
@@ -675,5 +816,189 @@ onUnmounted(() => {
     padding: 0 10px;
     font-size: 11.5px;
     white-space: nowrap;
+}
+
+.batch-launch-overlay {
+    z-index: 980;
+}
+
+.batch-launch-modal {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100vh - var(--titlebar-height) - 32px);
+    padding: 18px;
+    gap: 12px;
+}
+
+.batch-launch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border);
+}
+
+.batch-modal-close {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.batch-modal-close:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+    border-color: var(--border);
+}
+
+.batch-launch-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.batch-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.batch-summary-pill.success {
+    color: var(--success);
+    background: var(--success-soft);
+    border-color: #ABEFC6;
+}
+
+.batch-summary-pill.danger {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: #FECDCA;
+}
+
+.batch-summary-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.batch-launch-hint {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.batch-launch-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 2px;
+}
+
+.batch-failure-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 11px 12px;
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.batch-failure-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.batch-failure-identity {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.batch-item-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.batch-item-id {
+    flex: 0 0 auto;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.batch-item-action {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 9px;
+    font-size: 11px;
+}
+
+.batch-failure-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+
+.batch-failure-label {
+    flex: 0 0 56px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.batch-failure-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.batch-failure-text.reason {
+    color: var(--danger);
+    font-weight: 500;
+}
+
+.batch-failure-text.next-step {
+    color: var(--text-secondary);
+}
+
+.batch-launch-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
 }
 </style>
