@@ -24,7 +24,7 @@ app.mount('#app')
 
 Promise.resolve(window.electronAPI?.invoke('get-app-info'))
     .then((info) => {
-        setKernelMajorVersion(info?.kernelVersion?.major)
+        setKernelMajorVersion(info?.kernelSnapshot?.major || info?.kernelVersion?.major)
         setHostPlatform(info?.platform)
     })
     .catch(() => { })

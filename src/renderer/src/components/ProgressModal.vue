@@ -46,11 +46,10 @@ const t = (key) => window.t ? window.t(key) : key;
     width: min(420px, calc(100vw - 32px));
     text-align: center;
     padding: 26px 24px 22px;
-    border: 1px solid rgba(0, 224, 255, 0.18);
-    background:
-        radial-gradient(circle at top, rgba(0, 224, 255, 0.12), transparent 52%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    box-shadow: 0 20px 48px rgba(29, 33, 41, 0.16);
 }
 
 .launch-progress-topline {
@@ -64,8 +63,8 @@ const t = (key) => window.t ? window.t(key) : key;
     font-size: 11px;
     letter-spacing: 0.6px;
     text-transform: uppercase;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--canvas);
+    border: 1px solid var(--border);
 }
 
 .launch-progress-pulse {
@@ -93,8 +92,8 @@ const t = (key) => window.t ? window.t(key) : key;
 
 .launch-progress-bar {
     width: 100%;
-    background: rgba(0, 0, 0, 0.22);
-    height: 10px;
+    background: var(--canvas);
+    height: 8px;
     border-radius: 999px;
     overflow: hidden;
     margin: 0 0 14px;
@@ -105,7 +104,7 @@ const t = (key) => window.t ? window.t(key) : key;
     height: 100%;
     border-radius: inherit;
     transition: width 0.25s ease;
-    background: linear-gradient(90deg, #00bcd4, var(--accent), #6ee7f9);
+    background: var(--accent);
 }
 
 .launch-progress-meta {
@@ -125,6 +124,8 @@ const t = (key) => window.t ? window.t(key) : key;
 .launch-progress-percent {
     font-weight: 700;
     color: var(--accent);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
@@ -134,9 +135,9 @@ const t = (key) => window.t ? window.t(key) : key;
     border-radius: 10px;
     font-size: 12px;
     line-height: 1.5;
-    color: #f7b267;
-    background: rgba(243, 156, 18, 0.12);
-    border: 1px solid rgba(243, 156, 18, 0.22);
+    color: #9A5B13;
+    background: var(--warning-soft);
+    border: 1px solid #FFE0B2;
 }
 
 @keyframes launchPulse {

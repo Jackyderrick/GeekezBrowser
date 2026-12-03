@@ -3802,7 +3802,7 @@ function createWindow() {
         title: "GeekEZ Browser",
         icon: resolveWindowIconPath(),
         ...(process.platform !== 'darwin'
-            ? { titleBarOverlay: { color: '#FFFFFF', symbolColor: '#1D2129', height: 36 } }
+            ? { titleBarOverlay: { color: '#00000000', symbolColor: '#1D2129', height: 35 } }
             : {}),
         ...materialOptions,
         webPreferences: { 
@@ -4607,7 +4607,7 @@ ipcMain.handle('set-title-bar-color', (e, colors) => {
     }
 
     if (process.platform === 'win32') {
-        try { win.setTitleBarOverlay({ color: colors.bg, symbolColor: colors.symbol }); } catch (error) { }
+        try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: colors.symbol, height: 35 }); } catch (error) { }
     }
     win.setBackgroundColor(colors.bg);
 });

@@ -141,7 +141,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
@@ -153,6 +153,23 @@ const cloudAuthStore = useCloudAuthStore();
 const settingsStore = useSettingsStore();
 
 const engineVersion = ref('');
+const appVersion = ref('');
+
+const formatKernelTag = (snapshot) => {
+    if (!snapshot) return '';
+    if (snapshot.engine === 'fingerprint-chromium') {
+        return snapshot.major ? `FP Core ${snapshot.major}` : 'FP Core';
+    }
+    return snapshot.major ? `Chromium ${snapshot.major}` : '';
+};
+
+const applyKernelTag = (snapshot) => {
+    const parts = [];
+    if (appVersion.value) parts.push(`v${appVersion.value}`);
+    const kernelTag = formatKernelTag(snapshot);
+    if (kernelTag) parts.push(kernelTag);
+    engineVersion.value = parts.join(' · ');
+};
 
 const accountEmail = computed(() => cloudAuthStore.state.user?.email || cloudAuthStore.state.user?.phone || '');
 const accountInitial = computed(() => (accountEmail.value.trim().charAt(0) || 'G').toUpperCase());
@@ -202,12 +219,14 @@ function openGlobalSettings() {
 
 onMounted(async () => {
     const info = await window.electronAPI?.invoke?.('get-app-info').catch(() => null);
-    const appVersion = String(info?.version || '').trim();
-    const kernelMajor = info?.kernelVersion?.major;
-    const parts = [];
-    if (appVersion) parts.push(`v${appVersion}`);
-    if (kernelMajor) parts.push(`Chromium ${kernelMajor}`);
-    engineVersion.value = parts.join(' · ');
+    const version = String(info?.version || '').trim();
+    if (version) appVersion.value = version;
+    applyKernelTag(info?.kernelSnapshot || info?.kernelVersion);
+});
+
+watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
+    if (!activeKernel) return;
+    applyKernelTag(activeKernel);
 });
 </script>
 
