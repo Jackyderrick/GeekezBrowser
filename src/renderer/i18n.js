@@ -674,6 +674,13 @@ const enTranslations = {
     fingerprintColActions: "Actions",
     fingerprintLiesSuffix: " lies",
     fingerprintFooterMeta: "Results stay in the local ledger",
+    ipDriftTitle: "Exit IP changed",
+    ipDriftBody: "This environment used a different exit last time. Confirm to launch with the new exit.",
+    ipDriftPreviousLabel: "Previous exit",
+    ipDriftCurrentLabel: "Current exit",
+    ipDriftAcceptLaunch: "Launch with new exit",
+    ipDriftCancelLaunch: "Cancel",
+    ipGeoUnavailable: "Exit IP check failed. Launch is blocked. Check the proxy and retry.",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

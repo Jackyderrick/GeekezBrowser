@@ -32,6 +32,7 @@ export default defineConfig({
           'voice-profile': resolve(__dirname, 'src/main/voice-profile.js'),
           'worker-fingerprint': resolve(__dirname, 'src/main/worker-fingerprint.js'),
           'fingerprint-baselines': resolve(__dirname, 'src/main/fingerprint-baselines.js'),
+          'ip-consistency': resolve(__dirname, 'src/main/ip-consistency.js'),
           'cloud-auth': resolve(__dirname, 'src/main/cloud-auth.js')
         }
       }

@@ -155,6 +155,7 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
 import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
+import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 import ProfileCard from './ProfileCard.vue';
 
 const uiStore = useUIStore();
@@ -242,10 +243,12 @@ function requireLogin() {
     return false;
 }
 
-async function handleOpen(profile) {
+async function handleOpen(profile, allowIpDrift = false) {
     if (!requireLogin()) return;
-    const result = await profileService.launch(profile.id);
+    const result = await profileService.launch(profile.id, { allowIpDrift });
     if (result.success) return;
+    const ipGuardResult = resolveIpGuardError(result.message);
+    if (promptIpGuard(uiStore, ipGuardResult, () => handleOpen(profile, true))) return;
     const guardResult = resolveCloudGuardError(result.message);
     if (promptCloudGuard(uiStore, guardResult)) return;
     uiStore.showAlert(result.message);

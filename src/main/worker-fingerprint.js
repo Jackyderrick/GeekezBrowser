@@ -107,9 +107,18 @@ function getWorkerInjectScript(fp = {}) {
             const originalToStringDescriptor = Object.getOwnPropertyDescriptor(Function.prototype, 'toString');
             const patchedFunctionToString = ({
                 toString() {
-                    if (typeof this !== 'function') return Reflect.apply(originalFunctionToString, this, []);
-                    if (nativeFunctionStrings.has(this)) return nativeFunctionStrings.get(this);
-                    return Reflect.apply(originalFunctionToString, this, []);
+                    try {
+                        if (typeof this !== 'function') return Reflect.apply(originalFunctionToString, this, []);
+                        if (nativeFunctionStrings.has(this)) return nativeFunctionStrings.get(this);
+                        return Reflect.apply(originalFunctionToString, this, []);
+                    } catch (toStringError) {
+                        if (toStringError && typeof Error.captureStackTrace === 'function') {
+                            try {
+                                Error.captureStackTrace(toStringError, patchedFunctionToString);
+                            } catch (captureError) { }
+                        }
+                        throw toStringError;
+                    }
                 }
             }).toString;
             Object.defineProperty(patchedFunctionToString, 'length', { value: 0, configurable: true });
@@ -173,9 +182,24 @@ function getWorkerInjectScript(fp = {}) {
                     const getter = ({
                         [getterKey]() {
                             if (descriptor && typeof descriptor.get === 'function') {
-                                Reflect.apply(descriptor.get, this, []);
+                                try {
+                                    Reflect.apply(descriptor.get, this, []);
+                                } catch (invocationError) {
+                                    if (invocationError && typeof Error.captureStackTrace === 'function') {
+                                        try {
+                                            Error.captureStackTrace(invocationError, getter);
+                                        } catch (captureError) { }
+                                    }
+                                    throw invocationError;
+                                }
                             } else if (expectedProto && !(this instanceof expectedProto)) {
-                                throw new TypeError('Illegal invocation');
+                                const receiverError = new TypeError('Illegal invocation');
+                                if (typeof Error.captureStackTrace === 'function') {
+                                    try {
+                                        Error.captureStackTrace(receiverError, getter);
+                                    } catch (captureError) { }
+                                }
+                                throw receiverError;
                             }
                             if (arrayPolicy === 'frozen' && Array.isArray(value)) return Object.freeze(value.slice());
                             if (arrayPolicy === 'clone' && Array.isArray(value)) {

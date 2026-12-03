@@ -870,9 +870,18 @@ function getInjectScript(fp, profileName, watermarkStyle) {
             const originalToStringDescriptor = Object.getOwnPropertyDescriptor(Function.prototype, 'toString');
             const patchedFunctionToString = ({
                 toString() {
-                    if (typeof this !== 'function') return Reflect.apply(originalFunctionToString, this, []);
-                    if (nativeFunctionStrings.has(this)) return nativeFunctionStrings.get(this);
-                    return Reflect.apply(originalFunctionToString, this, []);
+                    try {
+                        if (typeof this !== 'function') return Reflect.apply(originalFunctionToString, this, []);
+                        if (nativeFunctionStrings.has(this)) return nativeFunctionStrings.get(this);
+                        return Reflect.apply(originalFunctionToString, this, []);
+                    } catch (error) {
+                        if (error && typeof Error.captureStackTrace === 'function') {
+                            try {
+                                Error.captureStackTrace(error, patchedFunctionToString);
+                            } catch (captureError) { }
+                        }
+                        throw error;
+                    }
                 }
             }).toString;
             Object.defineProperty(patchedFunctionToString, 'length', { value: 0, configurable: true });
@@ -936,9 +945,24 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     const getter = ({
                         [getterKey]() {
                             if (descriptor && typeof descriptor.get === 'function') {
-                                Reflect.apply(descriptor.get, this, []);
+                                try {
+                                    Reflect.apply(descriptor.get, this, []);
+                                } catch (invocationError) {
+                                    if (invocationError && typeof Error.captureStackTrace === 'function') {
+                                        try {
+                                            Error.captureStackTrace(invocationError, getter);
+                                        } catch (captureError) { }
+                                    }
+                                    throw invocationError;
+                                }
                             } else if (expectedProto && !(this instanceof expectedProto)) {
-                                throw new TypeError('Illegal invocation');
+                                const receiverError = new TypeError('Illegal invocation');
+                                if (typeof Error.captureStackTrace === 'function') {
+                                    try {
+                                        Error.captureStackTrace(receiverError, getter);
+                                    } catch (captureError) { }
+                                }
+                                throw receiverError;
                             }
                             if (arrayPolicy === 'frozen' && Array.isArray(value)) return Object.freeze(value.slice());
                             if (arrayPolicy === 'clone' && Array.isArray(value)) {
@@ -995,15 +1019,30 @@ function getInjectScript(fp, profileName, watermarkStyle) {
 
             // --- 2. Screen and hardware fingerprint ---
             if (fp.screen && fp.screen.width && fp.screen.height) {
-                const screenWidth = fp.screen.width;
-                const screenHeight = fp.screen.height;
-                const availWidthInset = Math.max(0, Number(screen.width || 0) - Number(screen.availWidth || 0));
-                const availHeightInset = Math.max(0, Number(screen.height || 0) - Number(screen.availHeight || 0));
-                const screenPrototype = window.Screen?.prototype || Object.getPrototypeOf(screen);
-                defineValueGetter(screenPrototype, 'width', screenWidth, 'get width');
-                defineValueGetter(screenPrototype, 'height', screenHeight, 'get height');
-                defineValueGetter(screenPrototype, 'availWidth', Math.max(0, screenWidth - availWidthInset), 'get availWidth');
-                defineValueGetter(screenPrototype, 'availHeight', Math.max(0, screenHeight - availHeightInset), 'get availHeight');
+                const devicePixelRatioValue = Number(window.devicePixelRatio) > 0 ? Number(window.devicePixelRatio) : 1;
+                const nativeScreenWidth = Number(screen.width || 0);
+                const nativeScreenHeight = Number(screen.height || 0);
+                const rawScreenWidth = Number(fp.screen.width);
+                const rawScreenHeight = Number(fp.screen.height);
+                const scaledScreenWidth = devicePixelRatioValue > 1 ? Math.round(rawScreenWidth / devicePixelRatioValue) : rawScreenWidth;
+                const scaledScreenHeight = devicePixelRatioValue > 1 ? Math.round(rawScreenHeight / devicePixelRatioValue) : rawScreenHeight;
+                const shouldUseScaledScreenSize = devicePixelRatioValue > 1 &&
+                    scaledScreenWidth >= 1024 &&
+                    scaledScreenHeight >= 640;
+                const screenWidth = shouldUseScaledScreenSize ? scaledScreenWidth : rawScreenWidth;
+                const screenHeight = shouldUseScaledScreenSize ? scaledScreenHeight : rawScreenHeight;
+
+                if (screenWidth !== nativeScreenWidth || screenHeight !== nativeScreenHeight) {
+                    const availWidthInset = Math.max(0, Number(screen.width || 0) - Number(screen.availWidth || 0));
+                    const availHeightInset = Math.max(0, Number(screen.height || 0) - Number(screen.availHeight || 0));
+                    const targetScreenWidth = Math.max(screenWidth, 800, Number(window.outerWidth || 0));
+                    const targetScreenHeight = Math.max(screenHeight, 600, Number(window.outerHeight || 0));
+                    const screenPrototype = window.Screen?.prototype || Object.getPrototypeOf(screen);
+                    defineValueGetter(screenPrototype, 'width', targetScreenWidth, 'get width');
+                    defineValueGetter(screenPrototype, 'height', targetScreenHeight, 'get height');
+                    defineValueGetter(screenPrototype, 'availWidth', Math.max(0, targetScreenWidth - availWidthInset), 'get availWidth');
+                    defineValueGetter(screenPrototype, 'availHeight', Math.max(0, targetScreenHeight - availHeightInset), 'get availHeight');
+                }
             }
 
             if (fp.hardwareConcurrency) {
@@ -1108,8 +1147,8 @@ function getInjectScript(fp, profileName, watermarkStyle) {
 
                 const buildPosition = () => ({
                     coords: {
-                        latitude: latitude + (Math.random() - 0.5) * 0.005,
-                        longitude: longitude + (Math.random() - 0.5) * 0.005,
+                        latitude: latitude + (Math.random() - 0.5) * 0.0003,
+                        longitude: longitude + (Math.random() - 0.5) * 0.0003,
                         accuracy,
                         altitude: null,
                         altitudeAccuracy: null,

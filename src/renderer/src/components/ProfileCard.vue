@@ -26,7 +26,7 @@
 
         <div class="card-actions">
             <button v-if="isRunning" class="soft-danger card-button" @click="handleClose">{{ $t('closeAction') }}</button>
-            <button v-else class="primary card-button" :disabled="isLaunching" @click="handleOpen">{{ $t('openAction') }}</button>
+            <button v-else class="primary card-button" :disabled="isLaunching" @click="handleOpen()">{{ $t('openAction') }}</button>
             <button class="outline card-button" @click="handleEdit">{{ $t('editAction') }}</button>
             <button class="soft-danger card-button narrow" @click="handleDelete">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -44,6 +44,7 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
 import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
+import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 
 const props = defineProps({
     profile: { type: Object, required: true },
@@ -84,10 +85,12 @@ function requireLogin() {
     return false;
 }
 
-async function handleOpen() {
+async function handleOpen(allowIpDrift = false) {
     if (!requireLogin()) return;
-    const result = await profileService.launch(props.profile.id);
+    const result = await profileService.launch(props.profile.id, { allowIpDrift });
     if (result.success) return;
+    const ipGuardResult = resolveIpGuardError(result.message);
+    if (promptIpGuard(uiStore, ipGuardResult, () => handleOpen(true))) return;
     const guardResult = resolveCloudGuardError(result.message);
     if (promptCloudGuard(uiStore, guardResult)) return;
     uiStore.showAlert(result.message);

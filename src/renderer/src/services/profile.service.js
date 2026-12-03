@@ -17,19 +17,25 @@ export const profileService = {
         return await ipcService.invoke('get-profiles');
     },
 
-    async launch(id) {
+    async launch(id, launchOptions = {}) {
         try {
             const settings = await ipcService.getSettings().catch(() => null);
             const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'enhanced';
             const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'off' ? rawWatermarkStyle : 'enhanced';
-            const message = await ipcService.invoke('launch-profile', id, watermarkStyle, resolveActiveLanguage());
+            const message = await ipcService.invoke(
+                'launch-profile',
+                id,
+                watermarkStyle,
+                resolveActiveLanguage(),
+                launchOptions || {}
+            );
             return { success: true, message: message || '' };
         } catch (error) {
             return { success: false, message: error.message || 'Launch failed' };
         }
     },
 
-    async openUrls(profileId, urls = []) {
+    async openUrls(profileId, urls = [], options = {}) {
         const settings = await ipcService.getSettings().catch(() => null);
         const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'enhanced';
         const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'off' ? rawWatermarkStyle : 'enhanced';
@@ -37,7 +43,8 @@ export const profileService = {
             profileId,
             urls,
             watermarkStyle,
-            preferredLang: resolveActiveLanguage()
+            preferredLang: resolveActiveLanguage(),
+            allowIpDrift: options.allowIpDrift === true
         });
     },
 

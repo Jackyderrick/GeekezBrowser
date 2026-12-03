@@ -39,7 +39,7 @@
 
                     <div class="launch-footer">
                         <span class="launch-hint">{{ $t('fingerprintSiteCountHint') }}{{ selectedSiteIds.length }}</span>
-                        <button class="primary launch-action" :disabled="isOpening" @click="handleOpenCheckSites">
+                        <button class="primary launch-action" :disabled="isOpening" @click="handleOpenCheckSites()">
                             {{ isOpening ? $t('fingerprintOpening') : $t('fingerprintOpenAction') }}
                         </button>
                     </div>
@@ -156,6 +156,7 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
 import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
+import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -264,7 +265,7 @@ async function loadBaselines() {
     }
 }
 
-async function handleOpenCheckSites() {
+async function handleOpenCheckSites(allowIpDrift = false) {
     if (!cloudAuthStore.isLoggedIn) {
         showNotice('error', translate('fingerprintLoginRequired'));
         uiStore.openCloudAccount();
@@ -284,15 +285,23 @@ async function handleOpenCheckSites() {
     isOpening.value = true;
     showNotice('', '');
     try {
-        const result = await profileService.openUrls(selectedProfileId.value, targetUrls);
+        const result = await profileService.openUrls(selectedProfileId.value, targetUrls, { allowIpDrift });
         showNotice('success', `${translate('fingerprintOpenSuccess')} ${result?.openedCount || targetUrls.length}`);
     } catch (error) {
-        const guardResult = resolveCloudGuardError(error.message);
-        if (guardResult) {
-            showNotice('error', guardResult.message);
-            promptCloudGuard(uiStore, guardResult);
+        const ipGuardResult = resolveIpGuardError(error.message);
+        if (ipGuardResult) {
+            showNotice('error', ipGuardResult.code === 'IP_DRIFT_BLOCKED'
+                ? translate('ipDriftTitle')
+                : translate('ipGeoUnavailable'));
+            promptIpGuard(uiStore, ipGuardResult, () => handleOpenCheckSites(true));
         } else {
-            showNotice('error', `${translate('fingerprintOpenFailed')} ${error.message || error}`);
+            const guardResult = resolveCloudGuardError(error.message);
+            if (guardResult) {
+                showNotice('error', guardResult.message);
+                promptCloudGuard(uiStore, guardResult);
+            } else {
+                showNotice('error', `${translate('fingerprintOpenFailed')} ${error.message || error}`);
+            }
         }
     } finally {
         isOpening.value = false;

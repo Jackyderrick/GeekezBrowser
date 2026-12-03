@@ -19,7 +19,14 @@ const { supportsNativeGlass, getMainWindowMaterialOptions } = require('./native-
 const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-proxy-port');
 const { createProfileSync } = require('./profile-sync');
 const { validId } = require('./sync-format');
-const { createCloudAuth } = require('./cloud-auth');
+const { createCloudAuth, DEFAULT_API_BASE_URL } = require('./cloud-auth');
+const {
+    fetchExitIpSnapshot,
+    evaluateIpDrift,
+    applyDeterministicGeoJitter,
+    createIpDriftBlockedError,
+    createIpGeoUnavailableError
+} = require('./ip-consistency');
 const { normalizePasskeyStore, createPasskeyManager } = require('./passkeys');
 const { resolveConfiguredLanguage, resolveSystemLanguage } = require('./language');
 const {
@@ -220,6 +227,10 @@ function runProfileApiTask(task) {
 }
 
 const runtimeProfileLanguageStates = new Map();
+const MINIMUM_LAUNCH_WINDOW_WIDTH = 800;
+const MINIMUM_LAUNCH_WINDOW_HEIGHT = 600;
+const DEFAULT_LAUNCH_WINDOW_WIDTH = 1280;
+const DEFAULT_LAUNCH_WINDOW_HEIGHT = 800;
 let apiServer = null;
 let apiServerRunning = false;
 const publicApiToken = createApiToken();
@@ -1976,89 +1987,20 @@ function isValidTimezoneId(timezone) {
     }
 }
 
-function parseIpInfoSnapshot(payload = {}) {
-    const ip = String(payload.ip || '').trim();
-    if (!ip) return null;
-
-    const [latRaw, lngRaw] = String(payload.loc || '').split(',');
-    const latitude = Number(latRaw);
-    const longitude = Number(lngRaw);
-    const hasGeo = Number.isFinite(latitude) && Number.isFinite(longitude);
-    const timezone = isValidTimezoneId(payload.timezone) ? String(payload.timezone).trim() : null;
-    const country = String(payload.country || '').trim().toUpperCase();
-    const language = resolveIpLanguage(country);
-    const languages = normalizeLanguageList(language);
-
-    return {
-        ip,
-        loc: hasGeo ? `${latitude},${longitude}` : '',
-        latitude: hasGeo ? latitude : null,
-        longitude: hasGeo ? longitude : null,
-        accuracy: 100,
-        timezone,
-        city: String(payload.city || '').trim(),
-        region: String(payload.region || '').trim(),
-        country,
-        language,
-        languages,
-        org: String(payload.org || '').trim(),
-        source: 'ipinfo.io',
-        updatedAt: Date.now()
-    };
-}
-
-async function fetchIpInfoSnapshot(localPort, timeoutMs = 8000) {
-    const requestOptions = {
-        headers: {
-            'User-Agent': 'curl/8.7.1',
-            'Accept': 'application/json'
-        }
-    };
-    if (localPort) {
-        requestOptions.agent = await createSocksProxyAgent(`socks5h://127.0.0.1:${localPort}`);
-    }
-
-    return await new Promise((resolve, reject) => {
-        let raw = '';
-        const req = https.get('https://ipinfo.io/json', requestOptions, (res) => {
-            const statusCode = Number(res.statusCode || 0);
-            res.setEncoding('utf8');
-            res.on('data', (chunk) => {
-                raw += chunk;
-                if (raw.length > 128 * 1024) {
-                    req.destroy(new Error('ipinfo response too large'));
-                }
-            });
-            res.on('end', () => {
-                if (statusCode < 200 || statusCode >= 300) {
-                    reject(new Error(`ipinfo HTTP ${statusCode}`));
-                    return;
-                }
-                try {
-                    const snapshot = parseIpInfoSnapshot(JSON.parse(raw));
-                    if (!snapshot) {
-                        reject(new Error('ipinfo response missing ip'));
-                        return;
-                    }
-                    resolve(snapshot);
-                } catch (err) {
-                    reject(err);
-                }
-            });
-        });
-        req.setTimeout(timeoutMs, () => {
-            req.destroy(new Error('ipinfo request timeout'));
-        });
-        req.on('error', reject);
-    });
+function parseGeoCoordinateValue(value) {
+    if (value === undefined || value === null) return null;
+    const numericText = String(value).trim();
+    if (!numericText) return null;
+    const numericValue = Number(numericText);
+    return Number.isFinite(numericValue) ? numericValue : null;
 }
 
 function isAutoIpBaseSourceUsable(source, policy) {
     if (!source || !source.ip) return false;
     if (policy.location) {
-        const latitude = Number(source.latitude);
-        const longitude = Number(source.longitude);
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+        const latitude = parseGeoCoordinateValue(source.latitude);
+        const longitude = parseGeoCoordinateValue(source.longitude);
+        if (latitude === null || longitude === null) return false;
     }
     if (policy.timezone && !isValidTimezoneId(source.timezone)) return false;
     if (policy.language && !canonicalizeLocale(source.language)) return false;
@@ -2088,29 +2030,40 @@ function buildAutoIpBaseFingerprint(baseFingerprint = {}, source, policy) {
     return nextFingerprint;
 }
 
-async function resolveAutoIpBaseFingerprint(profileId, baseFingerprint, localPort) {
-    const policy = getAutoIpBasePolicy(baseFingerprint);
-    if (!policy.enabled) return null;
-
-    const cache = await readAutoIpBaseCache(profileId);
-    const snapshot = await fetchIpInfoSnapshot(localPort);
-    const cacheMatchesCurrentIp = cache && cache.ip && snapshot.ip && cache.ip === snapshot.ip;
-    const source = cacheMatchesCurrentIp && isAutoIpBaseSourceUsable(cache, policy)
-        ? { ...cache, checkedAt: Date.now() }
-        : snapshot;
-
-    if (!cacheMatchesCurrentIp || !isAutoIpBaseSourceUsable(cache, policy)) {
-        await writeAutoIpBaseCache(profileId, snapshot);
+function clearAutoIpBaseCache(profileId) {
+    try {
+        const cachePath = getAutoIpBaseCachePath(profileId);
+        if (!fs.existsSync(cachePath)) return false;
+        fs.removeSync(cachePath);
+        console.log(`[IP Guard] ${profileId}: cleared exit ip cache after proxy change`);
+        return true;
+    } catch (error) {
+        console.warn(`[IP Guard] ${profileId}: failed to clear exit ip cache (${error?.message || error})`);
+        return false;
     }
+}
 
-    const resolvedFingerprint = buildAutoIpBaseFingerprint(baseFingerprint, source, policy);
-    if (!resolvedFingerprint) return null;
+function readPrimaryWorkAreaSize() {
+    try {
+        const workAreaSize = screen.getPrimaryDisplay()?.workAreaSize;
+        if (!workAreaSize) return null;
+        const width = Math.floor(Number(workAreaSize.width));
+        const height = Math.floor(Number(workAreaSize.height));
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+        return { width, height };
+    } catch (error) {
+        return null;
+    }
+}
 
+function resolveLaunchWindowSize(requestedWindow) {
+    const requestedWidth = Math.round(Number(requestedWindow?.width)) || DEFAULT_LAUNCH_WINDOW_WIDTH;
+    const requestedHeight = Math.round(Number(requestedWindow?.height)) || DEFAULT_LAUNCH_WINDOW_HEIGHT;
+    const workAreaSize = readPrimaryWorkAreaSize();
+    if (!workAreaSize) return { width: requestedWidth, height: requestedHeight };
     return {
-        fingerprint: resolvedFingerprint,
-        source,
-        policy,
-        cacheHit: !!cacheMatchesCurrentIp
+        width: Math.min(Math.max(requestedWidth, MINIMUM_LAUNCH_WINDOW_WIDTH), Math.max(workAreaSize.width, MINIMUM_LAUNCH_WINDOW_WIDTH)),
+        height: Math.min(Math.max(requestedHeight, MINIMUM_LAUNCH_WINDOW_HEIGHT), Math.max(workAreaSize.height, MINIMUM_LAUNCH_WINDOW_HEIGHT))
     };
 }
 
@@ -4803,7 +4756,11 @@ ipcMain.handle('update-profile', (event, updatedProfile) => runProfileApiTask(as
 
     const settings = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : {};
     const others = profiles.filter((_, i) => i !== index);
-    const rebuilt = await buildProfileFromInput(updatedProfile, others, settings, profiles[index]);
+    const previousProfile = profiles[index];
+    const rebuilt = await buildProfileFromInput(updatedProfile, others, settings, previousProfile);
+    if (String(previousProfile?.proxyStr || '').trim() !== String(rebuilt?.proxyStr || '').trim()) {
+        clearAutoIpBaseCache(rebuilt.id);
+    }
     profiles[index] = rebuilt;
     await fs.writeJson(PROFILES_FILE, profiles);
     notifyUIRefresh();
@@ -6107,21 +6064,98 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         const autoIpBasePolicy = getAutoIpBasePolicy(profile.fingerprint);
-        if (autoIpBasePolicy.enabled) {
+        const geoApiBaseUrl = cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
+        const shouldCheckExitIp = autoIpBasePolicy.enabled || Boolean(localPort);
+        const isExitSnapshotUsable = (candidate) =>
+            !autoIpBasePolicy.enabled || isAutoIpBaseSourceUsable(candidate, autoIpBasePolicy);
+        let exitIpSnapshot = null;
+        let usedCachedExitSnapshot = false;
+        if (shouldCheckExitIp) {
             updateLaunchProgress(
                 58,
-                launchLanguage === 'en' ? 'Resolving IP-based fingerprint...' : '正在解析基于 IP 的指纹...',
+                launchLanguage === 'en' ? 'Checking exit IP geography...' : '正在校验出口 IP 地理信息...',
                 true,
                 { step: 6, profileName: progressProfileName }
             );
             try {
-                const resolved = await resolveAutoIpBaseFingerprint(profileId, profile.fingerprint, localPort);
-                if (resolved && resolved.fingerprint) {
-                    profile.fingerprint = resolved.fingerprint;
-                    logAutoIpBaseResolution(profile.name, profileId, resolved);
+                exitIpSnapshot = await fetchExitIpSnapshot({
+                    apiBaseUrl: geoApiBaseUrl,
+                    localPort,
+                    createProxyAgent: createSocksProxyAgent,
+                    timeoutMs: 8000,
+                    isSnapshotUsable: isExitSnapshotUsable,
+                    resolveIpLanguage,
+                    normalizeLanguageList,
+                    isValidTimezoneId
+                });
+            } catch (geoError) {
+                const geoFailureText = geoError?.message || String(geoError);
+                if (autoIpBasePolicy.enabled && localPort) {
+                    throw createIpGeoUnavailableError(geoFailureText);
                 }
-            } catch (err) {
-                console.warn(`[Auto IP Base] ${profile.name || profileId}: ${err?.message || err}`);
+                if (!localPort && autoIpBasePolicy.enabled) {
+                    const cachedExitSnapshot = await readAutoIpBaseCache(profileId);
+                    if (isAutoIpBaseSourceUsable(cachedExitSnapshot, autoIpBasePolicy)) {
+                        exitIpSnapshot = cachedExitSnapshot;
+                        usedCachedExitSnapshot = true;
+                        console.warn(`[IP Guard] ${profile.name || profileId}: geo check failed, reused cached exit snapshot (${geoFailureText})`);
+                    } else {
+                        console.warn(`[IP Guard] ${profile.name || profileId}: geo check failed with no usable cache, direct launch continues (${geoFailureText})`);
+                    }
+                } else {
+                    console.warn(`[IP Guard] ${profile.name || profileId}: geo check failed, locked timezone and language unchanged (${geoFailureText})`);
+                }
+            }
+        }
+
+        if (exitIpSnapshot) {
+            const driftResult = usedCachedExitSnapshot
+                ? { drifted: false, reason: 'cached-snapshot' }
+                : evaluateIpDrift(await readAutoIpBaseCache(profileId), exitIpSnapshot);
+            if (driftResult.drifted === true && launchOptions?.allowIpDrift !== true) {
+                throw createIpDriftBlockedError(driftResult);
+            }
+            if (driftResult.drifted === true) {
+                console.warn(`[IP Guard] ${profile.name || profileId}: exit drift accepted by user (${driftResult.reason})`);
+            }
+
+            let cacheSnapshot = exitIpSnapshot;
+            if (!usedCachedExitSnapshot) {
+                const jitteredGeo = applyDeterministicGeoJitter(
+                    exitIpSnapshot.rawLatitude ?? exitIpSnapshot.latitude,
+                    exitIpSnapshot.rawLongitude ?? exitIpSnapshot.longitude,
+                    profileId,
+                    profile.fingerprint?.noiseSeed,
+                    exitIpSnapshot.ip
+                );
+                if (jitteredGeo) {
+                    cacheSnapshot = {
+                        ...exitIpSnapshot,
+                        loc: `${jitteredGeo.latitude},${jitteredGeo.longitude}`,
+                        latitude: jitteredGeo.latitude,
+                        longitude: jitteredGeo.longitude,
+                        accuracy: jitteredGeo.accuracy,
+                        rawLatitude: jitteredGeo.rawLatitude,
+                        rawLongitude: jitteredGeo.rawLongitude
+                    };
+                }
+                await writeAutoIpBaseCache(profileId, cacheSnapshot);
+            }
+
+            if (autoIpBasePolicy.enabled) {
+                const resolvedFingerprint = buildAutoIpBaseFingerprint(profile.fingerprint, cacheSnapshot, autoIpBasePolicy);
+                if (!resolvedFingerprint && localPort) {
+                    throw createIpGeoUnavailableError('exit geo snapshot missing required geo fields');
+                }
+                if (resolvedFingerprint) {
+                    profile.fingerprint = resolvedFingerprint;
+                    logAutoIpBaseResolution(profile.name, profileId, {
+                        fingerprint: resolvedFingerprint,
+                        source: cacheSnapshot,
+                        policy: autoIpBasePolicy,
+                        cacheHit: usedCachedExitSnapshot || driftResult.reason === 'same-ip'
+                    });
+                }
             }
         }
 
@@ -6199,7 +6233,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         const uaSpoofEnabled = String(profile.fingerprint?.uaMode || 'none').toLowerCase() !== 'none';
-        const launchWindow = profile.fingerprint?.window || { width: 1280, height: 800 };
+        const launchWindow = resolveLaunchWindowSize(profile.fingerprint?.window);
 
         const launchArgs = [
             `--user-data-dir=${userDataDir}`,
@@ -6426,22 +6460,24 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
         };
 
-        const pageOverrideSessions = new WeakMap();
-        const getPageOverrideSession = async (page) => {
-            let session = pageOverrideSessions.get(page);
-            if (!session) {
-                session = await page.createCDPSession();
-                pageOverrideSessions.set(page, session);
-            }
-            return session;
+        const pageOverrideSessionPromises = new WeakMap();
+        const getPageOverrideSession = (page) => {
+            const cachedSessionPromise = pageOverrideSessionPromises.get(page);
+            if (cachedSessionPromise) return cachedSessionPromise;
+            const sessionPromise = page.createCDPSession().catch((sessionError) => {
+                pageOverrideSessionPromises.delete(page);
+                throw sessionError;
+            });
+            pageOverrideSessionPromises.set(page, sessionPromise);
+            return sessionPromise;
         };
 
-        const applyPageRuntimeOverrides = async (page) => {
+        const applyPageRuntimeOverrides = async (page, targetUrl = '') => {
             if (!page) return;
             const session = await getPageOverrideSession(page);
-            await applySessionOverrides(session, {
-                url: typeof page.url === 'function' ? page.url() : ''
-            });
+            const navigationUrl = String(targetUrl || '').trim() ||
+                (typeof page.url === 'function' ? page.url() : '');
+            await applySessionOverrides(session, { url: navigationUrl });
         };
 
         const runtimeOverrideWatchedPages = new WeakSet();
@@ -6451,16 +6487,16 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             page.on('framenavigated', async (frame) => {
                 try {
                     if (typeof page.mainFrame === 'function' && frame !== page.mainFrame()) return;
-                    await applyPageRuntimeOverrides(page, false);
+                    await applyPageOverrides(page);
                 } catch (e) { }
             });
         };
 
-        const applyPageOverrides = async (page) => {
+        const runPageOverrides = async (page, targetUrl = '') => {
             if (!page) return;
             try {
                 watchPageRuntimeOverrideNavigation(page);
-                await applyPageRuntimeOverrides(page);
+                await applyPageRuntimeOverrides(page, targetUrl);
             } catch (err) {
                 const msg = String(err && err.message ? err.message : '');
                 if (msg.includes('No target with given id found') || msg.includes('Target closed')) {
@@ -6468,6 +6504,17 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 }
                 console.warn('Page override failed:', msg);
             }
+        };
+
+        const pageOverrideQueues = new WeakMap();
+        const applyPageOverrides = (page, targetUrl = '') => {
+            if (!page) return Promise.resolve();
+            const previousTask = pageOverrideQueues.get(page) || Promise.resolve();
+            const nextTask = previousTask
+                .catch(() => { })
+                .then(() => runPageOverrides(page, targetUrl));
+            pageOverrideQueues.set(page, nextTask);
+            return nextTask;
         };
 
         try {
@@ -6580,6 +6627,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 const primaryPage = startupPages[0] || await browser.newPage();
                 for (const [startupIndex, startupUrl] of startupUrls.entries()) {
                     const navigationPage = startupIndex === 0 ? primaryPage : await browser.newPage();
+                    await applyPageOverrides(navigationPage, startupUrl);
                     await navigationPage.goto(startupUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
                 }
                 await primaryPage.bringToFront().catch(() => { });
@@ -6605,7 +6653,8 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             browser,
             logFd,
             recoveringProxy: false,
-            stopping: false
+            stopping: false,
+            applyPageOverrides
         };
         if (xrayProcess) attachXrayExitRecovery(profileId, xrayProcess);
         launchingProfiles.delete(profileId);
@@ -6618,34 +6667,6 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         setTimeout(() => emitProfileLaunchProgress(sender, { visible: false }), 500);
         sender.send('profile-status', { id: profileId, status: 'running' });
         refreshTrayMenu().catch(() => { });
-
-        // CDP Timezone Override (Windows only)
-        // On macOS/Linux, TZ env var changes V8's timezone natively.
-        // On Windows, V8 ignores TZ and uses Win32 API, so we use CDP instead.
-        // This changes V8's internal timezone at the engine level - all Date methods
-        // (toString, getTimezoneOffset, getHours, etc.) and Intl APIs work correctly.
-        const targetTimezone = runtimeFingerprint?.timezone;
-        if (process.platform === 'win32' &&
-            targetTimezone &&
-            !isAutoTimezoneValue(targetTimezone) &&
-            !isNoOverrideValue(targetTimezone)) {
-            try {
-                const pages = await browser.pages();
-                for (const page of pages) {
-                    try { await page.emulateTimezone(targetTimezone); } catch (e) { }
-                }
-                browser.on('targetcreated', async (target) => {
-                    if (target.type() === 'page') {
-                        try {
-                            const page = await target.page();
-                            if (page) await page.emulateTimezone(targetTimezone);
-                        } catch (e) { }
-                    }
-                });
-            } catch (e) {
-                console.error('CDP timezone override failed:', e.message);
-            }
-        }
 
         browser.on('disconnected', async () => {
             try {
@@ -6791,7 +6812,9 @@ ipcMain.handle('open-profile-urls', async (event, payload) => {
 
         let running = activeProcesses[profileId];
         if (!running || !isBrowserConnected(running.browser)) {
-            await launchProfileHandler(event, profileId, payload?.watermarkStyle, payload?.preferredLang);
+            await launchProfileHandler(event, profileId, payload?.watermarkStyle, payload?.preferredLang, {
+                allowIpDrift: payload?.allowIpDrift === true
+            });
             running = activeProcesses[profileId];
         }
         if (!running || !isBrowserConnected(running.browser)) {
@@ -6801,6 +6824,9 @@ ipcMain.handle('open-profile-urls', async (event, payload) => {
         const tabs = [];
         for (const url of targetUrls) {
             const page = await running.browser.newPage();
+            if (typeof running.applyPageOverrides === 'function') {
+                await running.applyPageOverrides(page, url);
+            }
             tabs.push({ page, url });
         }
         await ensureBrowserWindowVisible(tabs[0].page, { nudge: process.platform === 'win32' });

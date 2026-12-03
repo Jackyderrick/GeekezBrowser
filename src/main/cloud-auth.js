@@ -538,4 +538,4 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
     };
 }
 
-module.exports = { createCloudAuth };
+module.exports = { createCloudAuth, DEFAULT_API_BASE_URL };
