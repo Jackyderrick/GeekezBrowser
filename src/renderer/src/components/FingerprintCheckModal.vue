@@ -209,8 +209,12 @@ const selectedProfileName = computed(() => {
 });
 
 const kernelLabel = computed(() => {
-    const major = kernelSnapshot.value?.major;
-    return major ? `Core ${major}` : 'Core';
+    const snapshot = kernelSnapshot.value;
+    if (!snapshot) return 'Core';
+    if (snapshot.engine === 'fingerprint-chromium') {
+        return snapshot.major ? `FP Core ${snapshot.major}` : 'FP Core';
+    }
+    return snapshot.major ? `Core ${snapshot.major}` : 'Core';
 });
 
 const controlPlatformLabel = computed(() => PLATFORM_LABELS[controlPlatform.value] || translate('fingerprintPlatformUnknown'));

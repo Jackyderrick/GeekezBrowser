@@ -20,6 +20,10 @@ export const useSettingsStore = defineStore('settings', {
         defaultPasswordScope: { mode: 'all', tags: [] },
         currentDataPath: '',
         isDefaultDataPath: true,
+        kernelEngine: 'auto',
+        kernelStatus: null,
+        kernelProgress: null,
+        kernelBusy: false,
         activeTab: 'extensions'
     }),
 
@@ -36,6 +40,9 @@ export const useSettingsStore = defineStore('settings', {
                 this.enableUaWebglModify = settings.enableUaWebglModify || false;
                 this.enableApiServer = settings.enableApiServer || false;
                 this.closeBehavior = settings.closeBehavior === 'quit' ? 'quit' : 'tray';
+                this.kernelEngine = ['auto', 'fingerprint-chromium', 'standard-chromium'].includes(settings.kernelEngine)
+                    ? settings.kernelEngine
+                    : 'auto';
                 this.apiPort = settings.apiPort || 12138;
                 this.watermarkStyle = settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'off'
                     ? settings.watermarkStyle
@@ -92,6 +99,8 @@ export const useSettingsStore = defineStore('settings', {
 
                 // Load Extensions
                 await this.loadExtensions();
+
+                await this.loadKernelStatus();
 
                 // Load Data Path Info
                 try {
@@ -250,6 +259,44 @@ export const useSettingsStore = defineStore('settings', {
             const safeProfileIds = Array.from(profileIds || []).map(v => String(v || '')).filter(Boolean);
             await settingService.updateExtensionScope(String(id || ''), applyMode, safeProfileIds);
             await this.loadExtensions();
+        },
+
+        async loadKernelStatus() {
+            try {
+                const result = await settingService.getKernelStatus();
+                const status = result && result.success === false ? null : (result?.data || null);
+                this.kernelStatus = status;
+                if (status?.engineMode) this.kernelEngine = status.engineMode;
+            } catch (e) {
+                console.warn('[SettingsStore] loadKernelStatus failed:', e);
+                this.kernelStatus = null;
+            }
+        },
+
+        async setKernelEngine(engine) {
+            const result = await settingService.setKernelEngine(engine);
+            if (result && result.success === false) throw new Error(result.error || 'kernel engine update failed');
+            this.kernelEngine = ['auto', 'fingerprint-chromium', 'standard-chromium'].includes(engine) ? engine : 'auto';
+            await this.loadKernelStatus();
+        },
+
+        async downloadKernel(kernelId) {
+            this.kernelBusy = true;
+            this.kernelProgress = null;
+            try {
+                const result = await settingService.downloadKernel(kernelId);
+                if (result && result.success === false) throw new Error(result.error || 'kernel download failed');
+                await this.loadKernelStatus();
+                return result?.data || null;
+            } finally {
+                this.kernelBusy = false;
+            }
+        },
+
+        async removeKernel(kernelId) {
+            const result = await settingService.removeManagedKernel(kernelId);
+            if (result && result.success === false) throw new Error(result.error || 'kernel removal failed');
+            await this.loadKernelStatus();
         },
 
         setTab(tab) {

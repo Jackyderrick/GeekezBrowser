@@ -32,6 +32,47 @@
 
         <details class="advanced-group">
             <summary class="advanced-summary">
+                <h3><Cpu :size="17" aria-hidden="true" />{{ $t('kernelSection') }}</h3>
+                <span v-if="settings.kernelBusy" class="connection-status">{{ $t('kernelDownloading') }}</span>
+                <ChevronDown :size="16" class="advanced-chevron" aria-hidden="true" />
+            </summary>
+            <div class="advanced-content">
+                <div class="setting-row">
+                    <span>{{ $t('kernelActiveEngine') }}</span>
+                    <span class="about-value">{{ activeKernelLabel }}</span>
+                </div>
+                <div class="setting-row kernel-path-row">
+                    <span>{{ $t('kernelStorageDir') }}</span>
+                    <code class="kernel-path">{{ kernelStatus?.kernelsDir || '—' }}</code>
+                </div>
+                <div class="setting-row watermark-row">
+                    <span>{{ $t('kernelEngineMode') }}</span>
+                    <div class="segmented-options" role="radiogroup" :aria-label="$t('kernelEngineMode')">
+                        <label v-for="mode in kernelModes" :key="mode" :class="{ selected: settings.kernelEngine === mode }">
+                            <input type="radio" name="kernel-engine" :value="mode" :checked="settings.kernelEngine === mode" :disabled="changing || settings.kernelBusy" @change="changeKernelEngine(mode)">
+                            {{ $t('kernelEngine_' + mode) }}
+                        </label>
+                    </div>
+                </div>
+                <div class="setting-actions">
+                    <span class="setting-muted">{{ kernelInstallSummary }}</span>
+                    <button class="outline" :disabled="changing || settings.kernelBusy || !kernelStatus?.manageable" @click="downloadKernel">
+                        <Download :size="15" />{{ settings.kernelBusy ? $t('kernelDownloading') : $t('kernelDownload') }}
+                    </button>
+                    <button class="outline settings-icon-button" :disabled="changing || settings.kernelBusy || !installedKernel" :title="$t('kernelRemove')" :aria-label="$t('kernelRemove')" @click="removeKernel">
+                        <Trash2 :size="15" />
+                    </button>
+                </div>
+                <div v-if="kernelProgressVisible" class="kernel-progress" role="status">
+                    <div class="kernel-progress-bar"><span :style="{ width: kernelPercent + '%' }"></span></div>
+                    <span class="setting-muted">{{ kernelProgressLabel }}</span>
+                </div>
+                <p class="setting-muted kernel-hint">{{ $t('kernelManageHint') }}</p>
+            </div>
+        </details>
+
+        <details class="advanced-group">
+            <summary class="advanced-summary">
                 <h3><Cable :size="17" aria-hidden="true" />{{ $t('advancedApi') }}</h3>
                 <span v-if="settings.apiRunning" class="connection-status">{{ $t('apiRunning') }}</span>
                 <ChevronDown :size="16" class="advanced-chevron" aria-hidden="true" />
@@ -91,8 +132,8 @@
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue';
-import { SlidersHorizontal, Cable, Check, Copy, FolderOpen, RotateCcw, ChevronDown } from '@lucide/vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { SlidersHorizontal, Cable, Check, Copy, FolderOpen, RotateCcw, ChevronDown, Cpu, Download, Trash2 } from '@lucide/vue';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
 import { settingService } from '../services/setting.service';
@@ -107,10 +148,57 @@ const notice = ref('');
 const restartRequired = ref(false);
 const appVersion = ref('');
 const kernelVersion = ref('');
+const appKernelSnapshot = ref(null);
+const kernelProgressUnsubscribe = ref(null);
+const kernelModes = ['auto', 'fingerprint-chromium', 'standard-chromium'];
+const KERNEL_PHASE_KEYS = {
+    downloading: 'kernelPhaseDownloading',
+    verifying: 'kernelPhaseVerifying',
+    extracting: 'kernelPhaseExtracting',
+    ready: 'kernelPhaseReady',
+    error: 'kernelPhaseError'
+};
+const kernelStatus = computed(() => settings.kernelStatus);
+const managedKernelId = computed(() => kernelStatus.value?.catalog?.[0]?.id || 'fingerprint-chromium-148.0.7778.215-win32-x64');
+const installedKernel = computed(() => (kernelStatus.value?.managedKernels || []).find(kernel => kernel.id === managedKernelId.value) || null);
+const activeKernelLabel = computed(() => {
+    const active = kernelStatus.value?.activeKernel;
+    if (!active) return window.t('kernelNotInstalled');
+    if (active.engine === 'fingerprint-chromium') {
+        return active.major ? `Fingerprint Core ${active.major}` : 'Fingerprint Core';
+    }
+    const major = active.major || appKernelSnapshot.value?.major;
+    return major ? `Chromium ${major}` : 'Chromium';
+});
+const kernelInstallSummary = computed(() => {
+    if (installedKernel.value) return `v${installedKernel.value.version} · ${formatMegabytes(kernelStatus.value?.catalog?.[0]?.sizeBytes)} MB`;
+    return window.t('kernelNotInstalled');
+});
+const kernelProgressVisible = computed(() => Boolean(settings.kernelProgress) || settings.kernelBusy);
+const kernelPercent = computed(() => {
+    const percent = Number(settings.kernelProgress?.percent);
+    return Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
+});
+const kernelProgressLabel = computed(() => {
+    const progress = settings.kernelProgress;
+    if (!progress) return window.t('kernelDownloading');
+    const phaseKey = KERNEL_PHASE_KEYS[progress.phase] || 'kernelPhaseDownloading';
+    const downloaded = formatMegabytes(progress.downloadedBytes);
+    const total = formatMegabytes(progress.totalBytes);
+    return `${window.t(phaseKey)} · ${kernelPercent.value}% · ${downloaded} / ${total} MB`;
+});
 onMounted(async () => {
     const info = await ipcService.getAppInfo().catch(() => null);
     if (info?.version) appVersion.value = `v${info.version}`;
-    if (info?.kernelVersion?.major) kernelVersion.value = `Chromium ${info.kernelVersion.major}`;
+    appKernelSnapshot.value = info?.kernelSnapshot || null;
+    kernelVersion.value = describeKernelSnapshot(appKernelSnapshot.value);
+    await settings.loadKernelStatus();
+    kernelProgressUnsubscribe.value = settingService.onKernelDownloadProgress((progress) => {
+        settings.kernelProgress = progress;
+    });
+});
+onUnmounted(() => {
+    if (typeof kernelProgressUnsubscribe.value === 'function') kernelProgressUnsubscribe.value();
 });
 const switches = [
     { field: 'enableUaWebglModify', method: 'toggleUaWebglModify', label: 'advancedUa' },
@@ -119,6 +207,20 @@ const switches = [
 ];
 watch(() => settings.apiPort, value => { port.value = value; });
 
+function describeKernelSnapshot(snapshot) {
+    if (!snapshot) return '';
+    if (snapshot.engine === 'fingerprint-chromium') {
+        return snapshot.major ? `Fingerprint Core ${snapshot.major}` : 'Fingerprint Core';
+    }
+    return snapshot.major ? `Chromium ${snapshot.major}` : '';
+}
+
+function formatMegabytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return '0.0';
+    return (value / 1048576).toFixed(1);
+}
+
 async function update(method, value) {
     changing.value = true;
     error.value = '';
@@ -126,6 +228,38 @@ async function update(method, value) {
     try { await settings[method](value); }
     catch (caught) { error.value = caught.message; await settings.loadSettings(); }
     finally { changing.value = false; }
+}
+async function changeKernelEngine(mode) {
+    changing.value = true;
+    error.value = '';
+    notice.value = '';
+    try {
+        await settings.setKernelEngine(mode);
+        await refreshKernelVersionLabel();
+    } catch (caught) { error.value = caught.message; }
+    finally { changing.value = false; }
+}
+async function refreshKernelVersionLabel() {
+    const info = await ipcService.getAppInfo().catch(() => null);
+    appKernelSnapshot.value = info?.kernelSnapshot || null;
+    kernelVersion.value = describeKernelSnapshot(appKernelSnapshot.value);
+}
+async function downloadKernel() {
+    error.value = '';
+    notice.value = '';
+    try {
+        await settings.downloadKernel(managedKernelId.value);
+        notice.value = window.t('kernelPhaseReady');
+        await refreshKernelVersionLabel();
+    } catch (caught) { error.value = caught.message; }
+}
+async function removeKernel() {
+    error.value = '';
+    notice.value = '';
+    try {
+        await settings.removeKernel(managedKernelId.value);
+        await refreshKernelVersionLabel();
+    } catch (caught) { error.value = caught.message; }
 }
 async function savePort() {
     if (!Number.isInteger(port.value) || port.value < 1024 || port.value > 65535) { error.value = window.t('apiPortInvalid'); return; }
@@ -220,5 +354,11 @@ function resetDirectory() {
 .api-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .advanced-settings .api-controls input { width: 90px; margin: 0; font-size: 12px; padding: 8px; }
 .api-controls code { width: 100%; margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
+.kernel-path-row { align-items: flex-start; flex-direction: column; gap: 6px; }
+.kernel-path { width: 100%; box-sizing: border-box; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 monospace; overflow-wrap: anywhere; }
+.kernel-progress { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.kernel-progress-bar { height: 6px; border-radius: 3px; background: var(--input-bg); border: 1px solid var(--border); overflow: hidden; }
+.kernel-progress-bar span { display: block; height: 100%; background: var(--accent); transition: width .2s ease; }
+.kernel-hint { margin: 10px 0 0; line-height: 1.6; }
 @media (max-width: 520px) { .advanced-settings { padding: 0 2px 8px; } .watermark-row { flex-wrap: wrap; } .advanced-settings .setting-row select { max-width: 60%; } }
 </style>

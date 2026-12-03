@@ -817,7 +817,10 @@ function generateFingerprint(options = {}) {
     return fingerprint;
 }
 
-function getInjectScript(fp, profileName, watermarkStyle) {
+function getInjectScript(fp, profileName, watermarkStyle, options = {}) {
+    if (options && options.nativeFingerprintEngine === true) {
+        return getWatermarkScript(profileName, watermarkStyle);
+    }
     const normalizedFp = generateFingerprint(fp || {});
     const fpJson = JSON.stringify(normalizedFp);
     const stableAudioNoiseSource = applyStableAudioNoise.toString();

@@ -114,6 +114,7 @@ async function createSocksProxyAgent(proxyUrl) {
 import { generateXrayConfig, parseProxyLink, getProxyRemark } from './utils';
 import { generateFingerprint, getInjectScript } from './fingerprint';
 const { installWorkerFingerprint } = require('./worker-fingerprint');
+const kernelManager = require('./kernel-manager');
 const { getKernelVersion } = require('./kernel-version');
 const {
     FINGERPRINT_CHECK_SITES,
@@ -1419,6 +1420,7 @@ function normalizeSettingsSnapshot(settings) {
     nextSettings.notify = !!nextSettings.notify;
     nextSettings.userExtensions = normalizeUserExtensions(nextSettings.userExtensions || []);
     nextSettings.closeBehavior = normalizeCloseBehavior(nextSettings.closeBehavior);
+    nextSettings.kernelEngine = kernelManager.normalizeKernelEngine(nextSettings.kernelEngine);
     nextSettings.defaultBookmarks = normalizeDefaultBookmarks(nextSettings.defaultBookmarks);
     nextSettings.defaultBookmarkScope = normalizeTagScope(nextSettings.defaultBookmarkScope);
     nextSettings.defaultPasswordScope = normalizeTagScope(nextSettings.defaultPasswordScope);
@@ -2699,7 +2701,7 @@ async function captureProfileCookiesIntoSeed(profileId) {
 }
 
 async function readCookiesThroughHeadlessLaunch(profileId) {
-    const chromePath = getChromiumPath();
+    const chromePath = await getChromiumPath();
     if (!chromePath) return [];
     const browser = await puppeteer.launch({
         headless: 'new',
@@ -2970,7 +2972,7 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
             'Favicons', 'Favicons-journal', 'Preferences', 'Secure Preferences',
             'Top Sites', 'Top Sites-journal', 'Web Data', 'Web Data-journal'
         ];
-        const chromePath = getChromiumPath();
+        const chromePath = await getChromiumPath();
         for (const profile of selectedProfiles) {
             const profileDataDir = path.join(DATA_PATH, profile.id, 'browser_data');
             const defaultDir = path.join(profileDataDir, 'Default');
@@ -3221,14 +3223,21 @@ function forceKill(pid) {
     });
 }
 
-function getChromiumPath() {
+function buildChromiumLookupContext() {
     const lookupContext = {};
     lookupContext.isDev = Boolean(isDev);
     lookupContext.appPath = app.getAppPath();
     lookupContext.resourcesPath = process.resourcesPath;
     lookupContext.platform = process.platform;
     lookupContext.env = process.env;
-    return chromiumLocator.getChromiumPath(lookupContext);
+    return lookupContext;
+}
+
+async function getChromiumPath(options = {}) {
+    const lookupContext = buildChromiumLookupContext();
+    const kernelEngine = options.kernelEngine || readSettingsSync().kernelEngine;
+    const resolvedKernel = await kernelManager.resolveInstalledKernel({ dataPath: DATA_PATH, kernelEngine, lookupContext });
+    return resolvedKernel ? resolvedKernel.executablePath : null;
 }
 
 function disableNativePasswordManager(userDataDir) {
@@ -3854,7 +3863,7 @@ function notifyUIRefresh() {
     refreshTrayMenu().catch(() => { });
 }
 
-async function generateExtension(profilePath, fingerprint, profileName, watermarkStyle, profileId) {
+async function generateExtension(profilePath, fingerprint, profileName, watermarkStyle, profileId, options = {}) {
     const extDir = path.join(profilePath, 'extension');
     await fs.ensureDir(extDir);
     const runtime = passkeyRuntimes.get(profileId);
@@ -3912,7 +3921,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
         action: { default_popup: "popup.html" }
     };
     const style = watermarkStyle === 'banner' || watermarkStyle === 'off' ? watermarkStyle : 'enhanced';
-    const scriptContent = getInjectScript(fingerprint, profileName, style);
+    const scriptContent = getInjectScript(fingerprint, profileName, style, { nativeFingerprintEngine: options.nativeFingerprintEngine === true });
     await fs.writeFile(path.join(extDir, 'content.js'), scriptContent);
 
     await fs.writeJson(path.join(extDir, 'guard-config.json'), backgroundConfig);
@@ -4014,9 +4023,10 @@ app.on('activate', () => {
 });
 
 // IPC Handles
-ipcMain.handle('get-app-info', () => {
+ipcMain.handle('get-app-info', async () => {
     const systemVersion = typeof app.getSystemVersion === 'function' ? app.getSystemVersion() : '';
     const kernelVersion = getKernelVersion();
+    const kernelSnapshot = await readKernelSnapshot();
     return {
         name: app.getName(),
         version: app.getVersion(),
@@ -4026,7 +4036,8 @@ ipcMain.handle('get-app-info', () => {
         kernelVersion: kernelVersion
             ? { buildId: kernelVersion.buildId, major: kernelVersion.major, source: kernelVersion.source }
             : null,
-        nativeGlass: supportsNativeGlass(process.platform, systemVersion)
+        nativeGlass: supportsNativeGlass(process.platform, systemVersion),
+        kernelSnapshot
     };
 });
 
@@ -5557,7 +5568,7 @@ ipcMain.handle('import-full-backup', (e, { filePath, password }) => runProfileAp
 
         // 还原浏览器数据
         currentImportProgress = { percent: 60, message: 'Restoring Browser Data...', processing: true };
-        const chromePath = getChromiumPath();
+        const chromePath = await getChromiumPath();
         const profileIds = Object.keys(backupData.browserData || {});
         let profileIndex = 0;
 
@@ -5727,11 +5738,14 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     const progressWarn = launchLanguage === 'en'
         ? 'Please wait while the environment starts. Do not close the application.'
         : '环境启动中，请稍候，不要关闭软件。';
-    const totalProgressSteps = 10;
+    const totalProgressSteps = 11;
+    let lastLaunchPercent = -1;
     const updateLaunchProgress = (percent, message, visible = true, extra = {}) => {
+        const monotonicPercent = Math.max(percent, lastLaunchPercent);
+        lastLaunchPercent = monotonicPercent;
         emitProfileLaunchProgress(sender, {
             visible,
-            percent,
+            percent: monotonicPercent,
             title: progressTitle,
             message,
             warn: progressWarn,
@@ -5869,6 +5883,97 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     let logFd;
     let browser = null;
     try {
+        const geoApiBaseUrl = cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
+        const formatKernelMegabytes = (bytes) => {
+            const value = Number(bytes);
+            return Number.isFinite(value) && value > 0 ? (value / (1024 * 1024)).toFixed(1) : '0.0';
+        };
+        const describeKernelProgress = (kernelProgress) => {
+            const percent = Number.isFinite(kernelProgress.percent) ? kernelProgress.percent : 0;
+            const sizes = `${percent}% (${formatKernelMegabytes(kernelProgress.downloadedBytes)} / ${formatKernelMegabytes(kernelProgress.totalBytes)} MB)`;
+            if (kernelProgress.phase === 'verifying') {
+                return launchLanguage === 'en' ? `Verifying fingerprint kernel ${sizes}` : `正在校验指纹内核 ${sizes}`;
+            }
+            if (kernelProgress.phase === 'extracting') {
+                return launchLanguage === 'en' ? `Extracting fingerprint kernel ${sizes}` : `正在解压指纹内核 ${sizes}`;
+            }
+            if (kernelProgress.phase === 'ready') {
+                return launchLanguage === 'en' ? 'Fingerprint kernel is ready' : '指纹内核已就绪';
+            }
+            return launchLanguage === 'en' ? `Downloading fingerprint kernel ${sizes}` : `正在下载指纹内核 ${sizes}`;
+        };
+        const requestedKernelEngine = kernelManager.normalizeKernelEngine(settings.kernelEngine);
+        const kernelLookupContext = buildChromiumLookupContext();
+        let resolvedKernel = await kernelManager.resolveInstalledKernel({
+            dataPath: DATA_PATH,
+            kernelEngine: requestedKernelEngine,
+            lookupContext: kernelLookupContext
+        });
+        const hasKernelEnvironmentOverride = ['GEEKEZ_CHROME_PATH', 'PUPPETEER_EXECUTABLE_PATH', 'CHROME_PATH', 'CHROMIUM_PATH']
+            .some((envKey) => String(process.env[envKey] || '').trim().length > 0);
+        const canInstallManagedKernel = requestedKernelEngine !== 'standard-chromium' &&
+            process.platform === 'win32' &&
+            process.arch === 'x64' &&
+            !hasKernelEnvironmentOverride;
+        const hasFingerprintKernel = Boolean(resolvedKernel && resolvedKernel.engine === 'fingerprint-chromium');
+        if (!hasFingerprintKernel && canInstallManagedKernel) {
+            updateLaunchProgress(
+                15,
+                launchLanguage === 'en' ? 'Preparing fingerprint kernel...' : '正在准备指纹内核...',
+                true,
+                { step: 3, profileName: progressProfileName }
+            );
+            try {
+                const installedKernel = await kernelManager.downloadAndInstallKernel({
+                    dataPath: DATA_PATH,
+                    apiBaseUrl: geoApiBaseUrl,
+                    kernelId: kernelManager.BUILT_IN_KERNEL_ENTRY.id,
+                    platform: process.platform,
+                    arch: process.arch,
+                    onProgress: (kernelProgress) => {
+                        const percent = Number.isFinite(kernelProgress.percent) ? kernelProgress.percent : 0;
+                        updateLaunchProgress(
+                            15 + Math.round(percent * 0.30),
+                            describeKernelProgress(kernelProgress),
+                            true,
+                            { step: 3, profileName: progressProfileName }
+                        );
+                    }
+                });
+                resolvedKernel = {
+                    engine: installedKernel.engine,
+                    kernelId: installedKernel.kernelId,
+                    version: installedKernel.version,
+                    major: installedKernel.major,
+                    executablePath: installedKernel.executablePath,
+                    source: 'managed'
+                };
+            } catch (kernelError) {
+                const fallbackKernel = resolvedKernel && resolvedKernel.engine === 'standard-chromium'
+                    ? resolvedKernel
+                    : (requestedKernelEngine === 'auto'
+                        ? await kernelManager.resolveInstalledKernel({
+                            dataPath: DATA_PATH,
+                            kernelEngine: 'standard-chromium',
+                            lookupContext: kernelLookupContext
+                        })
+                        : null);
+                if (!fallbackKernel) {
+                    const kernelLaunchError = new Error(launchLanguage === 'en'
+                        ? 'Fingerprint kernel is unavailable. Check the network and retry.'
+                        : '指纹内核不可用，请检查网络后重试。');
+                    kernelLaunchError.code = kernelError.code || 'KERNEL_DOWNLOAD_FAILED';
+                    throw kernelLaunchError;
+                }
+                resolvedKernel = fallbackKernel;
+                console.warn(`[Kernel] ${profileId}: download failed, standard chromium is used (${kernelError.message})`);
+            }
+        }
+        if (!resolvedKernel) {
+            throw new Error('Chrome binary not found.');
+        }
+        const isNativeFingerprintEngine = resolvedKernel.engine === 'fingerprint-chromium';
+
         const profileDir = path.join(DATA_PATH, profileId);
         const userDataDir = path.join(profileDir, 'browser_data');
         fs.ensureDirSync(userDataDir);
@@ -5876,10 +5981,10 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         let localPort = null;
 
         updateLaunchProgress(
-            20,
+            50,
             launchLanguage === 'en' ? 'Preparing browser workspace...' : '正在准备浏览器工作区...',
             true,
-            { step: 3, profileName: progressProfileName }
+            { step: 4, profileName: progressProfileName }
         );
 
         try {
@@ -5908,12 +6013,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         let xrayConfigPath = null;
         if (shouldLaunchXray) {
             updateLaunchProgress(
-                32,
+                52,
                 activePreProxy
                     ? (launchLanguage === 'en' ? 'Starting proxy chain service...' : '正在启动代理链服务...')
                     : (launchLanguage === 'en' ? 'Starting profile proxy service...' : '正在启动环境代理服务...'),
                 true,
-                { step: 4, profileName: progressProfileName }
+                { step: 5, profileName: progressProfileName }
             );
             xrayConfigPath = path.join(profileDir, 'config.json');
             xrayLogPath = path.join(profileDir, 'xray_run.log');
@@ -5926,12 +6031,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 : null;
             const throwPreProxyCheckError = (preProxyCheck) => {
                 updateLaunchProgress(
-                    56,
+                    62,
                     launchLanguage === 'en'
                         ? `Checking pre-proxy node${preProxyLabel ? ` [${preProxyLabel}]` : ''}...`
                         : `正在检测前置代理节点${preProxyLabel ? ` [${preProxyLabel}]` : ''}...`,
                     true,
-                    { step: 5, profileName: progressProfileName }
+                    { step: 6, profileName: progressProfileName }
                 );
                 throw createPreProxyStartupError(
                     profile.name,
@@ -5965,12 +6070,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 xrayProcess = spawnXrayProcess(xrayConfigPath, logFd);
 
                 updateLaunchProgress(
-                    40,
+                    56,
                     attempt === 1
                         ? (launchLanguage === 'en' ? 'Waiting for local proxy port...' : '正在等待本地代理端口就绪...')
                         : (launchLanguage === 'en' ? 'Retrying local proxy port...' : '正在重新分配本地代理端口...'),
                     true,
-                    { step: 4, profileName: progressProfileName }
+                    { step: 5, profileName: progressProfileName }
                 );
                 const ready = await awaitWithPreProxyPriority(waitForLocalPortReady(localPort, readyTimeoutMs));
                 if (ready) {
@@ -6002,12 +6107,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
 
             updateLaunchProgress(
-                48,
+                58,
                 activePreProxy
                     ? (launchLanguage === 'en' ? 'Checking proxy chain availability...' : '正在检测代理链可用性...')
                     : (launchLanguage === 'en' ? 'Checking profile proxy availability...' : '正在检测环境代理可用性...'),
                 true,
-                { step: 5, profileName: progressProfileName }
+                { step: 6, profileName: progressProfileName }
             );
             const proxyUsable = await awaitWithPreProxyPriority(
                 waitForProxyChainReady(
@@ -6032,12 +6137,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 const probeSummary = summarizeProbeDetails(proxyUsable.details, 3);
                 if (activePreProxy?.url) {
                     updateLaunchProgress(
-                        56,
+                        62,
                         launchLanguage === 'en'
                             ? `Checking pre-proxy node${preProxyLabel ? ` [${preProxyLabel}]` : ''}...`
                             : `正在检测前置代理节点${preProxyLabel ? ` [${preProxyLabel}]` : ''}...`,
                         true,
-                        { step: 5, profileName: progressProfileName }
+                        { step: 6, profileName: progressProfileName }
                     );
                     const preProxyCheck = preProxyCheckPromise
                         ? await preProxyCheckPromise
@@ -6056,15 +6161,14 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
         } else {
             updateLaunchProgress(
-                48,
+                58,
                 launchLanguage === 'en' ? 'Using direct network path...' : '正在使用直连网络...',
                 true,
-                { step: 5, profileName: progressProfileName }
+                { step: 6, profileName: progressProfileName }
             );
         }
 
         const autoIpBasePolicy = getAutoIpBasePolicy(profile.fingerprint);
-        const geoApiBaseUrl = cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
         const shouldCheckExitIp = autoIpBasePolicy.enabled || Boolean(localPort);
         const isExitSnapshotUsable = (candidate) =>
             !autoIpBasePolicy.enabled || isAutoIpBaseSourceUsable(candidate, autoIpBasePolicy);
@@ -6072,10 +6176,10 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         let usedCachedExitSnapshot = false;
         if (shouldCheckExitIp) {
             updateLaunchProgress(
-                58,
+                64,
                 launchLanguage === 'en' ? 'Checking exit IP geography...' : '正在校验出口 IP 地理信息...',
                 true,
-                { step: 6, profileName: progressProfileName }
+                { step: 7, profileName: progressProfileName }
             );
             try {
                 exitIpSnapshot = await fetchExitIpSnapshot({
@@ -6160,10 +6264,10 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         updateLaunchProgress(
-            66,
+            68,
             launchLanguage === 'en' ? 'Preparing fingerprint parameters...' : '正在准备指纹参数...',
             true,
-            { step: 6, profileName: progressProfileName }
+            { step: 7, profileName: progressProfileName }
         );
         // 0. Resolve language override
         const configuredLang = profile.fingerprint?.language;
@@ -6201,14 +6305,16 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         await passkeyRuntimes.get(profileId)?.manager?.close();
         await readPasskeyStore(profileId);
         passkeyRuntimes.set(profileId, { token: createApiToken(), manager: null });
-        const extPath = await generateExtension(profileDir, profile.fingerprint, profile.name, style, profileId);
+        const extPath = await generateExtension(profileDir, profile.fingerprint, profile.name, style, profileId, {
+            nativeFingerprintEngine: isNativeFingerprintEngine
+        });
 
         // 2. 获取当前环境需要加载的用户扩展
         updateLaunchProgress(
             76,
             launchLanguage === 'en' ? 'Loading browser extensions...' : '正在加载浏览器扩展...',
             true,
-            { step: 7, profileName: progressProfileName }
+            { step: 8, profileName: progressProfileName }
         );
         const userExtensions = getProfileUserExtensions(settings, profileId);
         for (const ext of userExtensions) {
@@ -6267,7 +6373,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             launchArgs.unshift('--no-proxy-server');
         }
 
-        if (uaSpoofEnabled && profile.fingerprint?.userAgent) {
+        if (!isNativeFingerprintEngine && uaSpoofEnabled && profile.fingerprint?.userAgent) {
             launchArgs.push(`--user-agent=${profile.fingerprint.userAgent}`);
         }
         if (hasLanguageOverride) {
@@ -6310,18 +6416,24 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                     ? `Applying temporary launch args: ${launchArgsOverride.join(' ')}`
                     : `正在应用本次临时启动参数：${launchArgsOverride.join(' ')}`,
                 true,
-                { step: 7, profileName: progressProfileName }
+                { step: 8, profileName: progressProfileName }
             );
+        }
+
+        if (isNativeFingerprintEngine) {
+            launchArgs.push(...kernelManager.buildFingerprintChromiumArgs(profile, {
+                hostPlatform: process.platform
+            }));
         }
 
         updateLaunchProgress(
             86,
             launchLanguage === 'en' ? 'Launching browser window...' : '正在启动浏览器窗口...',
             true,
-            { step: 8, profileName: progressProfileName }
+            { step: 9, profileName: progressProfileName }
         );
         // 5. 启动浏览器
-        const chromePath = getChromiumPath();
+        const chromePath = resolvedKernel.executablePath;
         if (!chromePath) {
             if (xrayProcess && xrayProcess.pid) {
                 await forceKill(xrayProcess.pid);
@@ -6357,7 +6469,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             94,
             launchLanguage === 'en' ? 'Applying runtime settings...' : '正在应用运行时设置...',
             true,
-            { step: 9, profileName: progressProfileName }
+            { step: 10, profileName: progressProfileName }
         );
 
         const workerTimezone = !isAutoTimezoneValue(profile.fingerprint?.timezone) &&
@@ -6365,10 +6477,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             ? String(profile.fingerprint.timezone)
             : '';
         const workerRuntimeLanguage = buildRuntimeLanguageState(profile.fingerprint);
-        await installWorkerFingerprint(browser, profile.fingerprint, isGoogleAuthLikeUrl, {
-            timezone: workerTimezone,
-            runtimeLanguage: workerRuntimeLanguage
-        });
+        if (!isNativeFingerprintEngine) {
+            await installWorkerFingerprint(browser, profile.fingerprint, isGoogleAuthLikeUrl, {
+                timezone: workerTimezone,
+                runtimeLanguage: workerRuntimeLanguage
+            });
+        }
 
         let runtimeFingerprint = profile.fingerprint;
         setProfileRuntimeLanguageState(profileId, runtimeFingerprint);
@@ -6428,7 +6542,20 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 } catch (e) { }
             }
 
-            if (uaSpoofEnabled && profile.fingerprint?.userAgent) {
+            if (googleAuthSafeMode) {
+                try {
+                    await session.send('Emulation.clearGeolocationOverride');
+                } catch (e) { }
+            } else {
+                const geolocationPayload = kernelManager.resolveGeolocationPayload(runtimeFingerprint);
+                if (geolocationPayload) {
+                    try {
+                        await session.send('Emulation.setGeolocationOverride', geolocationPayload);
+                    } catch (e) { }
+                }
+            }
+
+            if (!isNativeFingerprintEngine && uaSpoofEnabled && profile.fingerprint?.userAgent) {
                 const payload = {
                     userAgent: profile.fingerprint.userAgent
                 };
@@ -6654,6 +6781,8 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             logFd,
             recoveringProxy: false,
             stopping: false,
+            kernelEngine: resolvedKernel.engine,
+            kernelVersion: resolvedKernel.version || '',
             applyPageOverrides
         };
         if (xrayProcess) attachXrayExitRecovery(profileId, xrayProcess);
@@ -6662,7 +6791,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             100,
             launchLanguage === 'en' ? 'Launch complete' : '启动完成',
             true,
-            { step: 10, profileName: progressProfileName }
+            { step: 11, profileName: progressProfileName }
         );
         setTimeout(() => emitProfileLaunchProgress(sender, { visible: false }), 500);
         sender.send('profile-status', { id: profileId, status: 'running' });
@@ -6745,30 +6874,117 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
 };
 ipcMain.handle('launch-profile', launchProfileHandler);
 
-function readKernelSnapshot() {
-    const kernelVersion = getKernelVersion();
-    if (!kernelVersion) return null;
-    return { buildId: kernelVersion.buildId, major: kernelVersion.major, source: kernelVersion.source };
+function broadcastKernelDownloadProgress(progress) {
+    BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+            win.webContents.send('kernel-download-progress', progress);
+        }
+    });
 }
 
-function readBaselineDefaults(profile) {
+ipcMain.handle('get-kernel-status', async () => {
+    const status = await kernelManager.readKernelStatus({
+        dataPath: DATA_PATH,
+        kernelEngine: readSettingsSync().kernelEngine,
+        lookupContext: buildChromiumLookupContext()
+    });
+    return { success: true, data: status };
+});
+
+ipcMain.handle('download-kernel', async (event, payload = {}) => {
+    const requestedKernelId = String(payload?.kernelId || '').trim() || kernelManager.BUILT_IN_KERNEL_ENTRY.id;
+    const apiBaseUrl = String(payload?.apiBaseUrl || '').trim() || cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
+    try {
+        const installed = await kernelManager.downloadAndInstallKernel({
+            dataPath: DATA_PATH,
+            apiBaseUrl,
+            kernelId: requestedKernelId,
+            platform: process.platform,
+            arch: process.arch,
+            onProgress: (progress) => broadcastKernelDownloadProgress(progress)
+        });
+        return { success: true, data: installed };
+    } catch (error) {
+        return {
+            success: false,
+            error: error.message,
+            status: error.status || 500,
+            code: error.code || 'KERNEL_DOWNLOAD_FAILED'
+        };
+    }
+});
+
+ipcMain.handle('set-kernel-engine', (event, engine) => runProfileApiTask(async () => {
+    const existing = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : {};
+    const nextEngine = kernelManager.normalizeKernelEngine(engine);
+    await saveSettingsWithNormalizedExtensions({ ...existing, kernelEngine: nextEngine });
+    configSync?.schedule();
+    return { success: true, data: { kernelEngine: nextEngine } };
+}));
+
+ipcMain.handle('remove-managed-kernel', (event, kernelId) => runProfileApiTask(async () => {
+    if (Object.keys(activeProcesses).length > 0 || launchingProfiles.size > 0) {
+        return { success: false, error: 'Stop running profiles before removing a kernel', status: 409, code: 'KERNEL_PROFILE_RUNNING' };
+    }
+    if (kernelManager.isKernelDownloading(kernelId)) {
+        return { success: false, error: 'Kernel is downloading; retry after it finishes', status: 409, code: 'KERNEL_DOWNLOAD_IN_PROGRESS' };
+    }
+    try {
+        const removed = await kernelManager.removeManagedKernel({ dataPath: DATA_PATH, kernelId });
+        return { success: true, data: removed };
+    } catch (error) {
+        return { success: false, error: error.message, status: 400, code: error.code || 'KERNEL_REMOVE_FAILED' };
+    }
+}));
+
+async function readKernelSnapshot() {
+    const resolvedKernel = await kernelManager.resolveInstalledKernel({
+        dataPath: DATA_PATH,
+        kernelEngine: readSettingsSync().kernelEngine,
+        lookupContext: buildChromiumLookupContext()
+    });
+    if (resolvedKernel && resolvedKernel.engine === 'fingerprint-chromium') {
+        return {
+            engine: 'fingerprint-chromium',
+            kernelId: resolvedKernel.kernelId,
+            buildId: resolvedKernel.version,
+            major: resolvedKernel.major,
+            source: resolvedKernel.source
+        };
+    }
     const kernelVersion = getKernelVersion();
+    if (!kernelVersion) {
+        return resolvedKernel
+            ? { engine: 'standard-chromium', kernelId: null, buildId: '', major: null, source: resolvedKernel.source }
+            : null;
+    }
+    return {
+        engine: 'standard-chromium',
+        kernelId: null,
+        buildId: kernelVersion.buildId,
+        major: kernelVersion.major,
+        source: kernelVersion.source
+    };
+}
+
+async function readBaselineDefaults(profile) {
+    const kernelSnapshot = await readKernelSnapshot();
     const profileProxyStr = profile ? String(profile.proxyStr || '').trim() : '';
     return {
         profileId: profile ? profile.id : '',
         profileName: profile ? String(profile.name || '') : '',
         proxyMode: !profile || !profileProxyStr || isDirectProxy(profileProxyStr) ? 'direct' : 'proxy',
-        kernelBuildId: kernelVersion ? kernelVersion.buildId : '',
-        kernelMajor: kernelVersion ? kernelVersion.major : null,
+        kernelBuildId: kernelSnapshot ? kernelSnapshot.buildId : '',
+        kernelMajor: kernelSnapshot ? kernelSnapshot.major : null,
         platform: process.platform
     };
 }
 
-ipcMain.handle('get-fingerprint-baselines', () => ({
+ipcMain.handle('get-fingerprint-baselines', async () => ({
     success: true,
     data: {
         sites: FINGERPRINT_CHECK_SITES,
-        kernelVersion: readKernelSnapshot(),
+        kernelVersion: await readKernelSnapshot(),
         platform: process.platform,
         records: readFingerprintBaselines(DATA_PATH)
     }
@@ -6784,7 +7000,7 @@ ipcMain.handle('save-fingerprint-baseline', (event, payload) => runProfileApiTas
             targetProfile = profiles.find(entry => entry.id === profileId) || null;
             if (!targetProfile) throw profileResourceError('profile not found', 404);
         }
-        const saved = saveFingerprintBaseline(DATA_PATH, payload, readBaselineDefaults(targetProfile));
+        const saved = saveFingerprintBaseline(DATA_PATH, payload, await readBaselineDefaults(targetProfile));
         return { success: true, data: { record: saved.record, records: saved.records } };
     } catch (error) {
         return { success: false, error: error.message, status: error.status || 500 };

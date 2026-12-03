@@ -109,5 +109,28 @@ export const settingService = {
 
     async getProxyRemark(url) {
         return await ipcService.invoke('get-proxy-remark', url);
+    },
+
+    async getKernelStatus() {
+        return await ipcService.invoke('get-kernel-status');
+    },
+
+    async downloadKernel(kernelId) {
+        return await ipcService.invoke('download-kernel', { kernelId });
+    },
+
+    async setKernelEngine(engine) {
+        return await ipcService.invoke('set-kernel-engine', engine);
+    },
+
+    async removeManagedKernel(kernelId) {
+        return await ipcService.invoke('remove-managed-kernel', kernelId);
+    },
+
+    onKernelDownloadProgress(callback) {
+        if (window.electronAPI && typeof window.electronAPI.onKernelDownloadProgress === 'function') {
+            return window.electronAPI.onKernelDownloadProgress(callback);
+        }
+        return () => {};
     }
 };

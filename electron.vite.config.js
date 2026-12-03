@@ -21,6 +21,7 @@ export default defineConfig({
           'local-api-security': resolve(__dirname, 'src/main/local-api-security.js'),
           'chromium-path': resolve(__dirname, 'src/main/chromium-path.js'),
           'kernel-version': resolve(__dirname, 'src/main/kernel-version.js'),
+          'kernel-manager': resolve(__dirname, 'src/main/kernel-manager.js'),
           'close-behavior': resolve(__dirname, 'src/main/close-behavior.js'),
           'native-glass': resolve(__dirname, 'src/main/native-glass.js'),
           'xray-assets': resolve(__dirname, 'src/main/xray-assets.js'),

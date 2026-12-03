@@ -31,7 +31,9 @@
       "!cloud",
       "!AGENTS.md",
       "!HANDOFF.md",
-      "!WORKORDER.md"
+      "!WORKORDER.md",
+      "!resources/puppeteer",
+      "!scripts"
     ],
     "extraResources": [
       {
@@ -40,15 +42,9 @@
         "filter": [
           "**/*"
         ]
-      },
-      {
-        "from": "resources/puppeteer",
-        "to": "puppeteer",
-        "filter": [
-          "**/*"
-        ]
       }
     ],
+    "afterPack": "scripts/after-pack.js",
     "win": {
       "target": [
         {

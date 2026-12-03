@@ -681,6 +681,23 @@ const enTranslations = {
     ipDriftAcceptLaunch: "Launch with new exit",
     ipDriftCancelLaunch: "Cancel",
     ipGeoUnavailable: "Exit IP check failed. Launch is blocked. Check the proxy and retry.",
+    kernelSection: "Browser kernel",
+    kernelActiveEngine: "Active engine",
+    kernelEngineMode: "Kernel engine mode",
+    "kernelEngine_auto": "Auto",
+    "kernelEngine_fingerprint-chromium": "Fingerprint",
+    "kernelEngine_standard-chromium": "Standard",
+    kernelStorageDir: "Kernel storage",
+    kernelDownload: "Download kernel",
+    kernelDownloading: "Downloading...",
+    kernelRemove: "Remove kernel",
+    kernelNotInstalled: "Not installed",
+    kernelManageHint: "The fingerprint kernel downloads on demand. A running environment keeps its current kernel until restart.",
+    kernelPhaseDownloading: "Downloading",
+    kernelPhaseVerifying: "Verifying",
+    kernelPhaseExtracting: "Extracting",
+    kernelPhaseReady: "Ready",
+    kernelPhaseError: "Failed",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

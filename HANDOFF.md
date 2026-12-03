@@ -4,18 +4,19 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-03（by Antigravity，工单 T16 二次验收通过、上线 Cloudflare Worker `/api/ip-geo` 并推送，重打 Windows x64 安装包）
+- **最后更新**：2026-12-03（by Antigravity，工单 T17 二次验收通过、上传 181 MB 指纹内核至 R2、部署 Worker 并推送）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002` 与 `T16` `GET /api/ip-geo`（Worker 版本 `db389be9-b9f8-4b56-9d0a-9ade754e66d7`，`no-store`、`request.cf` 零 D1 查询，线上已实测返回 `200`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3 阶段 1（T14）、阶段 2（T15）与阶段 3（T16）全部完成：新增 `ip-consistency.js` 双源探测（Worker `/api/ip-geo` → `ipinfo.io`）、启动前 Fail-Closed 漂移阻断与渲染端 `ipGuard.js` 二次确认流、`sha256` 确定性经纬度微扰（含离线缓存免二次微扰与 `loc` 同步）、`update-profile` 换代理自动清缓存、`applyPageOverrides` WeakMap 串行队列消除新标签页/导航 CDP 竞态并移除重复 `emulateTimezone`、启动窗口按 `workAreaSize` 限幅（默认 1280x800）、高 DPI 屏幕按 `devicePixelRatio` 换算对齐原生尺寸零多余 hook、`Error.captureStackTrace` 清理 `chrome-extension://` 异常栈，中英文 `675/675` 键对称。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/ip-consistency.js` 14.38 kB、`out/main/worker-fingerprint.js` 33.83 kB、`out/main/index.js` 443.09 kB）；已重新生成含 T16 的 `dist/GeekEZ Browser-1.8.2-x64.exe`
+- **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）与 Phase 4（T17）全部完成：新增 `kernel-manager.js`（单飞锁多监听广播、`.part` 断点续传、64 位 SHA-256 强制验签、`tar.exe` 相对路径原子落位、`_kernels/` 目录逃逸守卫）、`fingerprint-chromium 148.0.7778.215` 原生双引擎集成（原生模式下跳过 JS 原型 Hook 与 Worker JS 注入，保留冻结水印与 `ISOLATED` Guard，地理位置由原生 CDP `Emulation.setGeolocationOverride` 下发并过滤空值）、非阻塞下载 IPC、`AdvancedSettings.vue`「浏览器内核」管理面板、`FingerprintCheckModal.vue` `FP Core 148` 标签、`scripts/after-pack.js` 仅留 `en-US.pak`/`zh-CN.pak` 与 `package.json` 排除 `resources/puppeteer` 瘦身，中英文 `692/692` 键对称。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 32.87 kB、`out/main/index.js` 460.04 kB、`out/preload/index.js` 2.30 kB）；执行提交后重打瘦身版 `dist/GeekEZ Browser-1.8.2-x64.exe`。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
 - [x] Phase 3 阶段 3（T16：Cloudflare `/api/ip-geo`、Fail-Closed 漂移阻断、新标签页 CDP 队列、高 DPI 屏幕与堆栈清理）已验收发版并部署线上 Worker
-- [ ] 安装新版 `dist/GeekEZ Browser-1.8.2-x64.exe` 实机复测跨区代理漂移拦截与三站表现，随后启动 `T17`（借鉴 NexBrowser：Chromium 内核 R2 按需热下载 + Electron locales 裁剪瘦身至 ~90 MB，并预留 `adryfish/fingerprint-chromium` C++ 内核切换能力）
+- [x] Phase 4（T17：安装包瘦身、Cloudflare R2 内核按需热下载与 fingerprint-chromium 148 双引擎原生集成）已验收上线并推送
+- [ ] 安装瘦身版 `dist/GeekEZ Browser-1.8.2-x64.exe` 实机验证 R2 首次按需下载 `FP Core 148` 与 CreepJS / BrowserScan / Pixelscan 三站表现
 - [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -38,8 +39,14 @@
 - **IP 一致性与 Fail-Closed 约束（T16）**：`fetchExitIpSnapshot` 通过 `isSnapshotUsable` 谓词校验地理字段完整度（主源缺 timezone/经纬度时自动降级 `ipinfo.io`，两源皆缺且代理开启自动模式时严格抛 `IP_GEO_UNAVAILABLE` 阻断）；坐标空值须经 `parseGeoCoordinateValue` 排除 `null`/空串（防 `Number(null)===0`）；直连离线复用缓存须置 `usedCachedExitSnapshot` 避免二次微扰；页面级所有 CDP 覆写（含 `framenavigated`）统一经 `applyPageOverrides` WeakMap 队列串行。
 - 全局 `index.html` 的 `button` 默认带 `display: inline-flex; align-items: center;`；若把 `<button>` 用作纵向多行卡片容器（`flex-direction: column`），必须显式加 `align-items: stretch; width: 100%;`（T12 修复）。
 - 渲染层国际化由 `src/renderer/src/utils/language.js` 的 `activeLanguage` `ref` 驱动，并在 `main.js` 挂载前包裹 `window.t` 与 `$t`；`i18n.js` 使用 `Object.prototype.hasOwnProperty.call` 判断键存在性（T13 修复）。
+- **Phase 4 双引擎与热下载约束（T17）**：主引擎锁定 `adryfish/fingerprint-chromium 148.0.7778.215`（实测 `150.0.7871.186` 触发 Canvas `SIGSEGV` 崩溃）；`kernel-manager.js` 须在 `electron.vite.config.js` 登记；`download-kernel` 与 `get-kernel-status` 严禁放进 `runProfileApiTask`；`resolveGeolocationPayload` 拒绝 `null`/空串/布尔值防误落 `(0, 0)`；Windows 内置 `tar.exe` 须以 `cwd=stagingDir` 配相对路径解压；`package.json` 必须排除 `!resources/puppeteer` 与 `!scripts` 并通过 `scripts/after-pack.js` 裁剪 Electron 语言包（只留 `en-US.pak` 与 `zh-CN.pak`）。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-03 | Antigravity → 结单（T17 二次验收通过、上线 R2 内核分发并推送发版）
+- **完成内容**：验收 T17 及 7 项返工修复（`cloud/src/kernel-routes.js` 新增零 D1 `GET /api/kernels/manifest` 与直连 `SYNC_BUCKET` 的 `HEAD/GET /api/kernels/download/:kernelId` 支持单段 Range 206/416，上传 189,767,686 字节 `fingerprint-chromium-148.0.7778.215-win32-x64.zip` 至 R2 并部署 Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`；新增 `src/main/kernel-manager.js` 实现单飞锁多监听广播、`.part` 跨源断点续传、64 位 SHA-256 强制验签、`tar.exe` 相对路径原子落位与 `_kernels/` 目录逃逸守卫；`src/main/index.js` + `fingerprint.js` 落地 `fingerprint-chromium 148` 原生双引擎集成、原生 CDP `Emulation.setGeolocationOverride` 过滤空值、非阻塞下载 IPC 与单调启动进度；`AdvancedSettings.vue` / `FingerprintCheckModal.vue` / `i18n`（692=692）更新内核管理与 `FP Core 148` 展示；`package.json` + `scripts/after-pack.js` 移除随包内核并裁剪语言包）。
+- **验证情况**：独立复测 `resolveGeolocationPayload` 空值拦截及 `removeManagedKernel` 目录逃逸守卫全过、`cloud/test/kernel-routes.mjs`（62/62）、`cloud/test/ip-geo.mjs`（37/37）、线上 Worker `HEAD 200`（`189767686` 字节）与 `Range 206` 返回 ZIP 魔数 `504b0304`、`npm run build` 三端 0 报错（`kernel-manager.js` 32.87 kB），16 文件 0 注释、无 BOM、水印零改动；结合 WorkBuddy 实机双引擎对比（31/31，9 项跨 iframe `Function.prototype.toString` 全原生、Dedicated/Shared Worker 画布一致）与返工定向测试（40/40、接线 44/44）全通过。
+- **交接说明**：T17 已结单并推送 `origin/main`；下一步重打瘦身版 Windows x64 安装包并在实机安装验证 R2 按需下载与三站检测表现。
 
 ### 2026-12-03 | Antigravity → 结单（T16 二次验收通过、上线 `/api/ip-geo` 并重打 Windows x64 安装包）
 - **完成内容**：验收 T16 及 3 项返工修复（Cloudflare Worker 新增 `GET /api/ip-geo` 基于 `request.cf` 零 D1 查询并已部署版本 `db389be9-b9f8-4b56-9d0a-9ade754e66d7`；主进程新增 `ip-consistency.js` 实现 Worker → `ipinfo.io` 双源探测、`isSnapshotUsable` 降级与 Fail-Closed 阻断、`parseGeoCoordinateValue` 空值校验、确定性经纬度微扰及离线缓存 `usedCachedExitSnapshot` 免二次微扰、`update-profile` 换代理删缓存、`applyPageOverrides` WeakMap 串行队列消竞态与移除重复 `emulateTimezone`、启动窗口按 `workAreaSize` 限幅、高 DPI 屏幕换算零多余 hook、`Error.captureStackTrace` 清理 `chrome-extension://` 异常栈；渲染端新增 `ipGuard.js` 并在 `ProfileList` / `ProfileCard` / `FingerprintCheckModal` 接入二次确认，中英文 `675/675` 键对称）。提交推送 `origin/main` 并重打 `dist/GeekEZ Browser-1.8.2-x64.exe`。
@@ -60,8 +67,3 @@
 - **完成内容**：验收 T13（`language.js` + `main.js` + `useUIStore.js` 接入共享 `activeLanguage` `ref` 打通 `$t` 与 `window.t` 无刷新实时切换、`i18n.js` 改 `hasOwnProperty` 修复 `deviceUnit`/`cookieUnit`/`selectedUnit` 空串泄漏原始键名、`Toolbar.vue` 消除空量词多余间距、`Header.vue` 顶栏右内距扩至 `154px` 防 Windows `titleBarOverlay` 遮挡并高亮当前激活语言、顺手清零 `i18n.js` 与 `main.js` 6 处遗留注释），提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
 - **验证情况**：25/25 真实点击无刷新双语切换闭环检查通过（`navigations=0`、`deviceUnit`/`cookieUnit`/`selectedUnit` 零泄漏、`right=1126 <= 1130`），根目录 `npm run build` 0 报错，6 个改动文件 0 注释、无 BOM。
 - **交接说明**：T13 已结单，工作区干净无待办工单。
-
-### 2026-12-02 | Antigravity → 结单（T12 二次验收通过并推送，Taste-Design v2 审美精修发版）
-- **完成内容**：验收 T12 及截图审查发现的 3 项细节返工（`index.html` 离线 `Geist` + `JetBrains Mono` 等宽数字令牌与触觉微高光按钮、`Sidebar.vue` 顶部品牌区与底部全宽配额条、`Toolbar.vue` 胶囊统计与 `Ctrl+K` 搜索聚焦、`ProfileList.vue` / `ProfileCard.vue` 中性灰头像与标签、软警示红关闭按钮、`.table-scroll` 吸顶滚动层、单行 `ID · Core 150`、中文 `statusReady` 改为「空闲」），提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
-- **验证情况**：60/60 双视口（1280x800 / 1440x900）无头渲染与滚动断言通过，中英文 `617/617` 键对齐，禁用字体/彩虹色/外部网络请求 0 命中，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
-- **交接说明**：T12 已结单，工作区干净无待办工单。

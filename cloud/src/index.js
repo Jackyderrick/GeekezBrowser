@@ -4,6 +4,7 @@ import { adminConsoleRoute } from './admin-console-page.js'
 import { adminRoutes } from './admin-routes.js'
 import { authRoutes } from './auth-routes.js'
 import { ipGeoRoutes } from './ip-geo-routes.js'
+import { kernelRoutes } from './kernel-routes.js'
 import { respondError, respondSuccess } from './json-responses.js'
 import { syncRoutes } from './sync-routes.js'
 
@@ -20,6 +21,7 @@ workerApp.route('/', accountRoutes)
 workerApp.route('/', adminRoutes)
 workerApp.route('/', syncRoutes)
 workerApp.route('/', ipGeoRoutes)
+workerApp.route('/', kernelRoutes)
 workerApp.route('/', adminConsoleRoute)
 
 workerApp.notFound((context) => respondError(context, 'NOT_FOUND', '接口不存在', 404))
