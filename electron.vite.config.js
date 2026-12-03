@@ -27,6 +27,7 @@ export default defineConfig({
           'local-proxy-port': resolve(__dirname, 'src/main/local-proxy-port.js'),
           'audio-noise': resolve(__dirname, 'src/main/audio-noise.js'),
           'canvas-noise': resolve(__dirname, 'src/main/canvas-noise.js'),
+          'webgl-noise': resolve(__dirname, 'src/main/webgl-noise.js'),
           'media-device-profile': resolve(__dirname, 'src/main/media-device-profile.js'),
           'voice-profile': resolve(__dirname, 'src/main/voice-profile.js'),
           'worker-fingerprint': resolve(__dirname, 'src/main/worker-fingerprint.js'),

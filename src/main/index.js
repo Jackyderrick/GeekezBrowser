@@ -6326,7 +6326,15 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             { step: 9, profileName: progressProfileName }
         );
 
-        await installWorkerFingerprint(browser, profile.fingerprint, isGoogleAuthLikeUrl);
+        const workerTimezone = !isAutoTimezoneValue(profile.fingerprint?.timezone) &&
+            !isNoOverrideValue(profile.fingerprint?.timezone)
+            ? String(profile.fingerprint.timezone)
+            : '';
+        const workerRuntimeLanguage = buildRuntimeLanguageState(profile.fingerprint);
+        await installWorkerFingerprint(browser, profile.fingerprint, isGoogleAuthLikeUrl, {
+            timezone: workerTimezone,
+            runtimeLanguage: workerRuntimeLanguage
+        });
 
         let runtimeFingerprint = profile.fingerprint;
         setProfileRuntimeLanguageState(profileId, runtimeFingerprint);

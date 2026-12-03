@@ -4,18 +4,18 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-03（by Antigravity，工单 T14 二次验收通过并推送，落地 Phase 3 阶段 1 反检测基线与 Facebook Header Cookie 修复，重打 Windows x64 安装包）
+- **最后更新**：2026-12-03（by Antigravity，工单 T15 二次验收通过并推送，落地 Phase 3 阶段 2 原型链/Worker全维同步/WebRTC策略/D3D11 WebGL加固，重打 Windows x64 安装包）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固与远端 D1 迁移 `0002`（Worker 版本 `a6c69553-a2a9-4d11-b36d-ac7287270b1e`，`sync_upload_reservations` 已生效）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）与 Phase 3 阶段 1（T14）全部完成：主/渲染端彻底移除伪装 Edge 并锁定宿主机 OS 与同系统 WebGL 预设、`resolveWebglProfile` 使用 `noiseSeed` 确定性迁移、Header Cookie 固定 365 天过期并归约 `.facebook.com` 根域共享、新增 `fingerprint-baselines.js` + `FingerprintCheckModal.vue` 内置三站自检与本地台账，中英文 `668/668` 键对齐。
-- **构建状态**：`npm run build` 三端 0 报错；已重新生成含 T14 的 `dist/GeekEZ Browser-1.8.2-x64.exe`
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3 阶段 1（T14）与阶段 2（T15）全部完成：`Function.prototype.toString` 去 Proxy 并用不可构造简写方法、`makeNative` 对齐 `.name`/`.length`、`defineValueGetter` 强制品牌校验、`NavigatorUAData.prototype` 与 `Geolocation.prototype` 原型级覆写且品牌数组深克隆防篡改、Reduced UA `Chrome/150.0.0.0`、移除 WebRTC JS `relay` 包装靠内核 `Preferences` 零泄漏、DedicatedWorker/SharedWorker/ServiceWorker 全维时区/语言/Canvas/WebGL 同步（无双重 attach 超时）、Windows D3D11 上限锁定 `16384` 并新增 `webgl-noise.js` `readPixels` 确定性微扰。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/webgl-noise.js` 1.95 kB、`out/main/worker-fingerprint.js` 32.78 kB）；已重新生成含 T15 的 `dist/GeekEZ Browser-1.8.2-x64.exe`
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
-- [x] Phase 3 阶段 1（T14：去伪装 Edge 与跨系统 WebGL、Header Cookie 持久与根域、三站自检与本地台账）已验收发版
-- [ ] 安装新版 `dist/GeekEZ Browser-1.8.2-x64.exe`，通过左侧栏「指纹检测」在真实隔离环境一键打开 Pixelscan / BrowserScan / CreepJS 并录入首条基线，随后签发 `T15`（Phase 3 阶段 2 内核/注入反检测加固）
+- [x] Phase 3 阶段 2（T15：原生原型链、Worker 全维同步、WebRTC 策略、D3D11 16384 上限与 `readPixels` 噪声）已验收发版
+- [ ] 安装新版 `dist/GeekEZ Browser-1.8.2-x64.exe`，通过左侧栏「指纹检测」复测 Pixelscan / BrowserScan / CreepJS 并录入 T15 后基线，随后推进 `T16` / `T17`（Cloudflare Worker `/api/ip-geo` + IP 一致性守卫，或客户端与 Chromium 内核按 R2 解耦瘦身）
 - [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -26,17 +26,24 @@
 - `cloud/.dev.vars.example` 仅含 `REPLACE_WITH_*` 占位值。复制为 `cloud/.dev.vars` 后填入真实值；该文件已被 `.gitignore` 忽略。生产环境用 `npx wrangler secret put <NAME>`。
 - `cloud/package-lock.json` 已把 `resolved` 地址从 npmmirror 改写回 `registry.npmjs.org`，保证其他机器可安装；依赖源切换后需重新核对。
 - 本地 D1 数据位于 `cloud/.wrangler/state/`。需要重跑迁移时先删除该目录。
-- `electron.vite.config.js` 显式维护了 `src/main/*.js` 的 `rollupOptions.input` 入口列表。新增主进程模块若被 `src/main/index.js` 以 `require('./xxx')` 引用，**必须同步登记**，否则构建产物里会残留裸 `require` 并在启动时报 `MODULE_NOT_FOUND`（本次 `fingerprint-baselines` 已同步登记）。
+- `electron.vite.config.js` 显式维护了 `src/main/*.js` 的 `rollupOptions.input` 入口列表。新增主进程模块若被 `src/main/index.js` 以 `require('./xxx')` 引用，**必须同步登记**，否则构建产物里会残留裸 `require` 并在启动时报 `MODULE_NOT_FOUND`（`fingerprint-baselines`、`webgl-noise` 均已同步登记）。
 - `package.json` 配置了 `"postinstall": "node setup.js"`，执行 `npm install` 会触发资源初始化脚本（下载 Chrome 与 Xray）。**严禁在仓库根目录执行 `npm install`。**
 - 本机在 Agent 沙箱内启动 Electron 需去掉被注入的环境变量，否则 Electron 退化为纯 Node：`env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run dev`。
 - renderer dev server 已固定绑定 `127.0.0.1`：本机 `localhost` 优先解析到 IPv6，Electron 走 IPv4 会 `ERR_CONNECTION_REFUSED`。
 - 安装依赖时用了 npmmirror 源，`npm install` 会改写根目录 `package-lock.json` 里的 `peer` 标记（无 URL 变更），已回退避免噪声提交。
-- T14 起主进程与选项层已移除 `Edge` 伪装、`resolveRuntimePlatform()` 严格锁定真实宿主机 OS、`generateFingerprint()` 每次重建 UA/UA-Metadata、`shouldKeepExplicitWebgl()` 不再被旧 `disabled`/跨系统缓存卡死；`open-profile-urls` **严禁外包 `runProfileApiTask`**（会与内部 `launchProfileHandler` 串行队列死锁）；`isDirectProxy('')` 返回 `false`，基于 `proxyStr` 判直连时须同时判空串 `!String(proxyStr || '').trim()`。
-- **DOM 水印保留声明**：`watermarkStyle` 默认值（`'enhanced'`）与 `getWatermarkScript` 按用户决策在 T14 保持原样，未作修改。
-- 全局 `index.html` 的 `button` 默认带 `display: inline-flex; align-items: center;`；若把 `<button>` 用作纵向多行卡片容器（`flex-direction: column`），必须显式加 `align-items: stretch; width: 100%;`，否则内部子块会水平收缩居中（T12 左栏配额条踩中并修复）。
-- 渲染层国际化由 `src/renderer/src/utils/language.js` 的 `activeLanguage` `ref` 驱动，并在 `main.js` 挂载前包裹 `window.t` 与 `$t`；同时 `i18n.js` 必须使用 `Object.prototype.hasOwnProperty.call` 判断键存在性，否则英文刻意置空的量词键（`deviceUnit: ""` 等）会退化输出原始键名（T13 修复）。
+- **Chromium 150 WebRTC 实测红线（T15 验证）**：仅靠命令行 `--force-webrtc-ip-handling-policy` 在 Chromium 150 下仍会泄漏 UDP；真正生效的是启动前写入 `Default/Preferences` 的 `webrtc.ip_handling_policy: 'disable_non_proxied_udp'`。严禁再加回篡改 `window.RTCPeerConnection` 的 `iceTransportPolicy: 'relay'` JS 包装。
+- **Worker CDP 注入约束（T15 修复）**：`shared_worker` 与 `service_worker` 仅在 `root` 会话订阅挂载，禁止放入 `childFilter`，且 `prepare()` 只对 `page`/`iframe`/`worker` 下发子 `Target.setAutoAttach`，否则休眠 `service_worker` 会触发 4 秒 `CDP command timeout`；调用 `Network.setUserAgentOverride` 必须传非空 `userAgent`（默认档案从 `browser.userAgent()` 预取）。
+- T14 起主进程与选项层已移除 `Edge` 伪装、`resolveRuntimePlatform()` 严格锁定真实宿主机 OS、`generateFingerprint()` 每次重建 UA/UA-Metadata、`shouldKeepExplicitWebgl()` 不再被旧 `disabled`/跨系统缓存卡死；`open-profile-urls` **严禁外包 `runProfileApiTask`**；`isDirectProxy('')` 返回 `false`，基于 `proxyStr` 判直连时须同时判空串 `!String(proxyStr || '').trim()`。
+- **DOM 水印保留声明**：`watermarkStyle` 默认值（`'enhanced'`）与 `getWatermarkScript` 按用户决策在 T14–T15 均保持原样，未作修改。
+- 全局 `index.html` 的 `button` 默认带 `display: inline-flex; align-items: center;`；若把 `<button>` 用作纵向多行卡片容器（`flex-direction: column`），必须显式加 `align-items: stretch; width: 100%;`（T12 修复）。
+- 渲染层国际化由 `src/renderer/src/utils/language.js` 的 `activeLanguage` `ref` 驱动，并在 `main.js` 挂载前包裹 `window.t` 与 `$t`；`i18n.js` 使用 `Object.prototype.hasOwnProperty.call` 判断键存在性（T13 修复）。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-03 | Antigravity → 结单（T15 二次验收通过并推送，Phase 3 阶段 2 加固并重打 Windows x64 安装包）
+- **完成内容**：验收 T15 及 3 项返工修复（`fingerprint.js` + `worker-fingerprint.js` 去掉 `Function.prototype.toString` Proxy 与升级简写原生方法、`makeNative` 对齐 `name`/`length`、`defineValueGetter` 品牌校验、`NavigatorUAData.prototype` 与 `Geolocation.prototype` 原型级覆写、`brands`/`fullVersionList` 元素级浅克隆防篡改、Reduced UA `Chrome/150.0.0.0`、移除 WebRTC JS `relay` 包装、默认档案即同步 Worker `OffscreenCanvas` 与时区/语言、`shared_worker`/`service_worker` 仅 `root` 单点挂载、默认档案 `Network.setUserAgentOverride` 预取真实 UA 并映射 `fullVersion`、`raceWithTimeout` 清理定时器、`index.js` 透传 `timezone` 与 `runtimeLanguage`、新增 `webgl-noise.js` 并在两处收敛 D3D11 上限至 `16384` + `readPixels` 确定性噪声）。提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
+- **验证情况**：独立验证 `npm run build` 三端 0 报错（`out/main/webgl-noise.js` 1.95 kB、`out/main/worker-fingerprint.js` 32.78 kB），Chromium 150 实机检测全通过（WorkBuddy 首轮 64/64 两轮 + 返工 136/136；总工程师复测 `brands`/`fullVersionList` 不可篡改、Dedicated/Shared/Service Worker 全 synced 至 `America/Chicago` + `en-US`、`warnCount=0`、`diffComments=0`、`bom=0`、水印 diff 为 0）。
+- **交接说明**：T15 已结单，工作区干净无待办工单；待实机复测三站并保存后基线，继续推进 IP 一致性引擎（`T17`）与内核 R2 解耦评估。
 
 ### 2026-12-03 | Antigravity → 结单（T14 二次验收通过并推送，Phase 3 阶段 1 落地并重打 Windows x64 安装包）
 - **完成内容**：验收 T14 及 4 项返工修复（`fingerprint.js` + `fingerprintOptions.js` 移除伪装 Edge 与跨系统 WebGL 预设并用 `noiseSeed` 确定性迁移、`main.js` 同步宿主平台与响应式 `getOptionLabel`、`EditProfileModal.vue` 历史 `edge` 正确归一与跨系统 GPU 回落、`profile-cookies.js` Header Cookie 默认 365 天有效期与 `.facebook.com` 根域归约、新增 `fingerprint-baselines.js` + `FingerprintCheckModal.vue` 三站一键检测与 200 条本地台账、`readBaselineDefaults` 基于空串/`isDirectProxy` 判直连、台账表六列重排至 650px 零截断且 `Delete` 留足 8px 边距、中英文 668 键对称）。提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
@@ -57,8 +64,3 @@
 - **完成内容**：验收 T11 及 3 项返工修复（新增 `CookieImportModal.vue` 并支持实时刷新顶部条数徽章、重构 `CreateProfileModal.vue` 含初始 Cookie 失败回滚与批量配额前置拦截、重构 `EditProfileModal.vue` 含空代理防直连泄漏校验、清理 `src/main/release-check.js` 与死更新通道、中英文 616 键对齐），推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
 - **验证情况**：47/47 无头渲染检查 + 16/16 返工回归检查 + 20/20 真实 Electron 闭环检查全部通过，`missing_in_en = 0`、`missing_in_zh = 0`，上游残留 0 命中，根目录 `npm run build` 0 报错，全部文件无注释、无 BOM。
 - **交接说明**：二期 T9–T11 全部收官，工作区干净无待办工单。
-
-### 2026-12-02 | Antigravity → WorkBuddy（T10 验收通过，签发 T11）
-- **完成内容**：验收 T10（`Sidebar.vue` 220px 左栏、AdsPower 浅色工作台、固定列宽环境表、10 项冗余/泄流/冷启动偷跑按钮清理、删除 `HelpModal.vue` 与 `InputModal.vue`、前置代理开关迁入 `ProxyModal`、`WebDavSettings` 默认切 `platform-r2`、`native-glass.js` 改浅灰 `#F5F7FA` 底层、中英文 547 键对齐），提交并推送 `origin/main`，签发 T11。
-- **验证情况**：`missing_in_en = 0`、`missing_in_zh = 0`，禁用残留扫描 0 命中，无头渲染 14 项通过（`docOverflowX = 0`、0 外部请求），根目录 `npm run build` 0 报错，全部改动文件无注释、无 BOM。
-- **交接说明**：WorkBuddy 读取 `WORKORDER.md` 执行 T11（升级新建/编辑弹窗与 `CookieImportModal.vue`，并清理主进程死更新通道）。

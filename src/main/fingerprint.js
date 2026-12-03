@@ -6,6 +6,7 @@ const { applyStableCanvasNoise, isStableCanvasNoiseSeed } = require('./canvas-no
 const { selectStableMediaDevices } = require('./media-device-profile');
 const { selectStableVoices } = require('./voice-profile');
 const { getKernelVersion } = require('./kernel-version');
+const { applyStableWebglReadPixelsNoise } = require('./webgl-noise');
 
 const RESOLUTIONS = [
     { w: 1920, h: 1080 },
@@ -619,8 +620,8 @@ function buildBrowserBrands(majorVersion, fullVersion) {
     };
 }
 
-function buildUserAgent(fullVersion, uaPlatformToken) {
-    return `Mozilla/5.0 (${uaPlatformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${fullVersion} Safari/537.36`;
+function buildUserAgent(majorVersion, uaPlatformToken) {
+    return `Mozilla/5.0 (${uaPlatformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${majorVersion}.0.0.0 Safari/537.36`;
 }
 
 function isNoLanguageOverrideValue(value) {
@@ -780,7 +781,7 @@ function generateFingerprint(options = {}) {
     const userAgentMetadata = uaMode === 'none' ? null : defaultUaMetadata;
     const userAgent = uaMode === 'none'
         ? null
-        : buildUserAgent(resolvedBrowserFullVersion, platformValues.uaPlatformToken);
+        : buildUserAgent(resolvedBrowserMajorVersion, platformValues.uaPlatformToken);
 
     const fingerprint = {
         uaMode,
@@ -820,6 +821,7 @@ function getInjectScript(fp, profileName, watermarkStyle) {
     const normalizedFp = generateFingerprint(fp || {});
     const fpJson = JSON.stringify(normalizedFp);
     const stableAudioNoiseSource = applyStableAudioNoise.toString();
+    const stableWebglReadPixelsNoiseSource = applyStableWebglReadPixelsNoise.toString();
     const stableCanvasNoiseSource = applyStableCanvasNoise.toString();
     const stableMediaDeviceSelectorSource = selectStableMediaDevices.toString();
     const stableVoiceSelectorSource = selectStableVoices.toString();
@@ -861,17 +863,19 @@ function getInjectScript(fp, profileName, watermarkStyle) {
             })();
             if (isGoogleAuthPage) return;
 
+            const applyWebglReadPixelsNoise = ${stableWebglReadPixelsNoiseSource};
+
             const nativeFunctionStrings = new WeakMap();
             const originalFunctionToString = Function.prototype.toString;
             const originalToStringDescriptor = Object.getOwnPropertyDescriptor(Function.prototype, 'toString');
-            const patchedFunctionToString = new Proxy(originalFunctionToString, {
-                apply(target, thisArg, args) {
-                    if (nativeFunctionStrings.has(thisArg)) {
-                        return nativeFunctionStrings.get(thisArg);
-                    }
-                    return Reflect.apply(target, thisArg, args);
+            const patchedFunctionToString = ({
+                toString() {
+                    if (typeof this !== 'function') return Reflect.apply(originalFunctionToString, this, []);
+                    if (nativeFunctionStrings.has(this)) return nativeFunctionStrings.get(this);
+                    return Reflect.apply(originalFunctionToString, this, []);
                 }
-            });
+            }).toString;
+            Object.defineProperty(patchedFunctionToString, 'length', { value: 0, configurable: true });
             nativeFunctionStrings.set(
                 patchedFunctionToString,
                 Reflect.apply(originalFunctionToString, originalFunctionToString, [])
@@ -884,7 +888,17 @@ function getInjectScript(fp, profileName, watermarkStyle) {
             } catch (e) { }
 
             const makeNative = (func, name, original) => {
-                let nativeStr = 'function ' + name + '() { [native code] }';
+                const resolvedName = typeof original === 'function' && typeof original.name === 'string'
+                    ? original.name
+                    : String(name || '');
+                const resolvedLength = typeof original === 'function' && Number.isFinite(original.length)
+                    ? original.length
+                    : func.length;
+                try {
+                    Object.defineProperty(func, 'name', { value: resolvedName, configurable: true });
+                    Object.defineProperty(func, 'length', { value: resolvedLength, configurable: true });
+                } catch (e) { }
+                let nativeStr = 'function ' + resolvedName + '() { [native code] }';
                 if (typeof original === 'function') {
                     try {
                         nativeStr = Reflect.apply(originalFunctionToString, original, []);
@@ -894,13 +908,48 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                 return func;
             };
 
-            const defineValueGetter = (target, key, value, nativeName) => {
+            const installPrototypeMethod = (target, key, implementation, fallbackName) => {
+                if (!target) return implementation;
+                let descriptor = null;
+                try {
+                    descriptor = Object.getOwnPropertyDescriptor(target, key);
+                } catch (e) { }
+                const original = descriptor && typeof descriptor.value === 'function' ? descriptor.value : undefined;
+                const wrapped = makeNative(implementation, fallbackName || key, original);
+                try {
+                    Object.defineProperty(target, key, {
+                        value: wrapped,
+                        configurable: descriptor ? descriptor.configurable : true,
+                        enumerable: descriptor ? descriptor.enumerable : false,
+                        writable: descriptor ? descriptor.writable : true
+                    });
+                } catch (e) { }
+                return wrapped;
+            };
+
+            const defineValueGetter = (target, key, value, nativeName, expectedProto, arrayPolicy) => {
                 if (!target) return;
                 try {
                     const descriptor = Object.getOwnPropertyDescriptor(target, key);
-                    const getter = makeNative(function() { return value; }, nativeName || key, descriptor && descriptor.get);
+                    const getterLabel = String(nativeName || key);
+                    const getterKey = getterLabel.indexOf('get ') === 0 ? getterLabel : 'get ' + getterLabel;
+                    const getter = ({
+                        [getterKey]() {
+                            if (descriptor && typeof descriptor.get === 'function') {
+                                Reflect.apply(descriptor.get, this, []);
+                            } else if (expectedProto && !(this instanceof expectedProto)) {
+                                throw new TypeError('Illegal invocation');
+                            }
+                            if (arrayPolicy === 'frozen' && Array.isArray(value)) return Object.freeze(value.slice());
+                            if (arrayPolicy === 'clone' && Array.isArray(value)) {
+                                return value.map(item => (item && typeof item === 'object' ? { ...item } : item));
+                            }
+                            return value;
+                        }
+                    })[getterKey];
+                    const wrappedGetter = makeNative(getter, getterKey, descriptor && descriptor.get);
                     Object.defineProperty(target, key, {
-                        get: getter,
+                        get: wrappedGetter,
                         configurable: descriptor ? descriptor.configurable : true,
                         enumerable: descriptor ? descriptor.enumerable : true
                     });
@@ -992,27 +1041,63 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     fullVersionList: Array.isArray(targetMeta.fullVersionList) ? targetMeta.fullVersionList : []
                 };
 
-                const uaData = {
-                    brands: uaDataSnapshot.brands,
-                    mobile: uaDataSnapshot.mobile,
-                    platform: uaDataSnapshot.platform,
-                    getHighEntropyValues: makeNative(async function getHighEntropyValues(hints) {
-                        const res = { ...uaDataSnapshot };
-                        if (Array.isArray(hints)) {
-                            hints.forEach((hint) => {
-                                if (Object.prototype.hasOwnProperty.call(highEntropyValues, hint)) {
-                                    res[hint] = highEntropyValues[hint];
-                                }
-                            });
-                        }
-                        return res;
-                    }, 'getHighEntropyValues'),
-                    toJSON: makeNative(function toJSON() {
-                        return { ...uaDataSnapshot };
-                    }, 'toJSON')
+                const buildUaDataPayload = (hints) => {
+                    const payload = {
+                        brands: uaDataSnapshot.brands.map(item => (item && typeof item === 'object' ? { ...item } : item)),
+                        mobile: uaDataSnapshot.mobile,
+                        platform: uaDataSnapshot.platform
+                    };
+                    if (Array.isArray(hints)) {
+                        hints.forEach((hint) => {
+                            if (Object.prototype.hasOwnProperty.call(highEntropyValues, hint)) {
+                                const hintValue = highEntropyValues[hint];
+                                payload[hint] = Array.isArray(hintValue)
+                                    ? hintValue.map(item => (item && typeof item === 'object' ? { ...item } : item))
+                                    : hintValue;
+                            }
+                        });
+                    }
+                    return payload;
                 };
 
-                defineValueGetter(Navigator.prototype, 'userAgentData', uaData, 'get userAgentData');
+                const nativeUaDataPrototype = self.NavigatorUAData && self.NavigatorUAData.prototype;
+
+                if (nativeUaDataPrototype && navigator.userAgentData) {
+                    defineValueGetter(nativeUaDataPrototype, 'brands', uaDataSnapshot.brands, 'get brands', null, 'clone');
+                    defineValueGetter(nativeUaDataPrototype, 'mobile', uaDataSnapshot.mobile, 'get mobile');
+                    defineValueGetter(nativeUaDataPrototype, 'platform', uaDataSnapshot.platform, 'get platform');
+
+                    installPrototypeMethod(nativeUaDataPrototype, 'getHighEntropyValues', ({
+                        getHighEntropyValues(hints) {
+                            if (!(this instanceof self.NavigatorUAData)) throw new TypeError('Illegal invocation');
+                            return Promise.resolve(buildUaDataPayload(hints));
+                        }
+                    }).getHighEntropyValues, 'getHighEntropyValues');
+
+                    installPrototypeMethod(nativeUaDataPrototype, 'toJSON', ({
+                        toJSON() {
+                            if (!(this instanceof self.NavigatorUAData)) throw new TypeError('Illegal invocation');
+                            return buildUaDataPayload();
+                        }
+                    }).toJSON, 'toJSON');
+                } else {
+                    const uaDataFallback = {
+                        brands: uaDataSnapshot.brands.map(item => (item && typeof item === 'object' ? { ...item } : item)),
+                        mobile: uaDataSnapshot.mobile,
+                        platform: uaDataSnapshot.platform,
+                        getHighEntropyValues: makeNative(({
+                            async getHighEntropyValues(hints) {
+                                return buildUaDataPayload(hints);
+                            }
+                        }).getHighEntropyValues, 'getHighEntropyValues'),
+                        toJSON: makeNative(({
+                            toJSON() {
+                                return buildUaDataPayload();
+                            }
+                        }).toJSON, 'toJSON')
+                    };
+                    defineValueGetter(Navigator.prototype, 'userAgentData', uaDataFallback, 'get userAgentData');
+                }
             }
 
             // --- 4. Geolocation ---
@@ -1034,37 +1119,37 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     timestamp: Date.now()
                 });
 
-                // Match Location Guard's low-risk shape: leave Geolocation.prototype
-                // native and replace only the current navigator.geolocation methods.
-                const fakeGetCurrentPosition = function getCurrentPosition(success, error, options) {
-                    const position = {
-                        ...buildPosition()
-                    };
-                    setTimeout(() => {
-                        if (typeof success === 'function') success(position);
-                    }, 12);
-                };
-
-                const fakeWatchPosition = function watchPosition(success, error, options) {
-                    fakeGetCurrentPosition(success, error, options);
-                    return Math.floor(Math.random() * 10000) + 1;
-                };
+                const geolocationPrototype = window.Geolocation && window.Geolocation.prototype;
 
                 try {
-                    if (navigator.geolocation) {
-                        navigator.geolocation.getCurrentPosition = makeNative(fakeGetCurrentPosition, 'getCurrentPosition');
-                        navigator.geolocation.watchPosition = makeNative(fakeWatchPosition, 'watchPosition');
-                        if (typeof navigator.geolocation.clearWatch === 'function') {
-                            const originalClearWatch = navigator.geolocation.clearWatch;
-                            const fakeClearWatch = function clearWatch(watchId) {
-                                try {
-                                    return originalClearWatch.call(navigator.geolocation, watchId);
-                                } catch (e) {
-                                    return undefined;
-                                }
-                            };
-                            navigator.geolocation.clearWatch = makeNative(fakeClearWatch, 'clearWatch', originalClearWatch);
-                        }
+                    if (geolocationPrototype && navigator.geolocation) {
+                        installPrototypeMethod(geolocationPrototype, 'getCurrentPosition', ({
+                            getCurrentPosition(success, error, options) {
+                                if (!(this instanceof window.Geolocation)) throw new TypeError('Illegal invocation');
+                                const position = buildPosition();
+                                setTimeout(() => {
+                                    if (typeof success === 'function') success(position);
+                                }, 12);
+                            }
+                        }).getCurrentPosition, 'getCurrentPosition');
+
+                        installPrototypeMethod(geolocationPrototype, 'watchPosition', ({
+                            watchPosition(success, error, options) {
+                                if (!(this instanceof window.Geolocation)) throw new TypeError('Illegal invocation');
+                                const position = buildPosition();
+                                setTimeout(() => {
+                                    if (typeof success === 'function') success(position);
+                                }, 12);
+                                return Math.floor(Math.random() * 10000) + 1;
+                            }
+                        }).watchPosition, 'watchPosition');
+
+                        installPrototypeMethod(geolocationPrototype, 'clearWatch', ({
+                            clearWatch(watchId) {
+                                if (!(this instanceof window.Geolocation)) throw new TypeError('Illegal invocation');
+                                return undefined;
+                            }
+                        }).clearWatch, 'clearWatch');
                     }
                 } catch (e) { }
             }
@@ -1081,22 +1166,23 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     if (typeof originalGetImageData !== 'function') return;
                     originalImageDataReaders.set(contextPrototype, originalGetImageData);
 
-                    const hookedGetImageData = function getImageData(x, y, w, h) {
-                        const imageData = originalGetImageData.apply(this, arguments);
-                        const canvas = this && this.canvas;
-                        applyCanvasNoise(
-                            imageData.data,
-                            imageData.width,
-                            imageData.height,
-                            fp.noiseSeed,
-                            fp.canvasNoise,
-                            x,
-                            y,
-                            canvas && canvas.width ? canvas.width : imageData.width
-                        );
-                        return imageData;
-                    };
-                    contextPrototype.getImageData = makeNative(hookedGetImageData, 'getImageData', originalGetImageData);
+                    installPrototypeMethod(contextPrototype, 'getImageData', ({
+                        getImageData(x, y, w, h) {
+                            const imageData = originalGetImageData.apply(this, arguments);
+                            const canvas = this && this.canvas;
+                            applyCanvasNoise(
+                                imageData.data,
+                                imageData.width,
+                                imageData.height,
+                                fp.noiseSeed,
+                                fp.canvasNoise,
+                                x,
+                                y,
+                                canvas && canvas.width ? canvas.width : imageData.width
+                            );
+                            return imageData;
+                        }
+                    }).getImageData, 'getImageData');
                     patched2DContextPrototypes.add(contextPrototype);
                 };
 
@@ -1136,25 +1222,27 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     const getHtmlCanvasContext = (canvas) => originalGetContext.call(canvas, '2d', { willReadFrequently: true });
 
                     if (typeof originalToDataURL === 'function') {
-                        const hookedToDataURL = function toDataURL() {
-                            try {
-                                const copy = noiseCanvasCopy(this, createHtmlCanvasCopy, getHtmlCanvasContext);
-                                if (copy) return originalToDataURL.apply(copy, arguments);
-                            } catch (e) { }
-                            return originalToDataURL.apply(this, arguments);
-                        };
-                        canvasPrototype.toDataURL = makeNative(hookedToDataURL, 'toDataURL', originalToDataURL);
+                        installPrototypeMethod(canvasPrototype, 'toDataURL', ({
+                            toDataURL() {
+                                try {
+                                    const copy = noiseCanvasCopy(this, createHtmlCanvasCopy, getHtmlCanvasContext);
+                                    if (copy) return originalToDataURL.apply(copy, arguments);
+                                } catch (e) { }
+                                return originalToDataURL.apply(this, arguments);
+                            }
+                        }).toDataURL, 'toDataURL');
                     }
 
                     if (typeof originalToBlob === 'function') {
-                        const hookedToBlob = function toBlob() {
-                            try {
-                                const copy = noiseCanvasCopy(this, createHtmlCanvasCopy, getHtmlCanvasContext);
-                                if (copy) return originalToBlob.apply(copy, arguments);
-                            } catch (e) { }
-                            return originalToBlob.apply(this, arguments);
-                        };
-                        canvasPrototype.toBlob = makeNative(hookedToBlob, 'toBlob', originalToBlob);
+                        installPrototypeMethod(canvasPrototype, 'toBlob', ({
+                            toBlob() {
+                                try {
+                                    const copy = noiseCanvasCopy(this, createHtmlCanvasCopy, getHtmlCanvasContext);
+                                    if (copy) return originalToBlob.apply(copy, arguments);
+                                } catch (e) { }
+                                return originalToBlob.apply(this, arguments);
+                            }
+                        }).toBlob, 'toBlob');
                     }
                 }
 
@@ -1163,18 +1251,19 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     const originalOffscreenGetContext = offscreenPrototype.getContext;
                     const originalConvertToBlob = offscreenPrototype.convertToBlob;
                     if (typeof originalOffscreenGetContext === 'function' && typeof originalConvertToBlob === 'function') {
-                        const hookedConvertToBlob = function convertToBlob() {
-                            try {
-                                const copy = noiseCanvasCopy(
-                                    this,
-                                    (width, height) => new OffscreenCanvas(width, height),
-                                    (canvas) => originalOffscreenGetContext.call(canvas, '2d', { willReadFrequently: true })
-                                );
-                                if (copy) return originalConvertToBlob.apply(copy, arguments);
-                            } catch (e) { }
-                            return originalConvertToBlob.apply(this, arguments);
-                        };
-                        offscreenPrototype.convertToBlob = makeNative(hookedConvertToBlob, 'convertToBlob', originalConvertToBlob);
+                        installPrototypeMethod(offscreenPrototype, 'convertToBlob', ({
+                            convertToBlob() {
+                                try {
+                                    const copy = noiseCanvasCopy(
+                                        this,
+                                        (width, height) => new OffscreenCanvas(width, height),
+                                        (canvas) => originalOffscreenGetContext.call(canvas, '2d', { willReadFrequently: true })
+                                    );
+                                    if (copy) return originalConvertToBlob.apply(copy, arguments);
+                                } catch (e) { }
+                                return originalConvertToBlob.apply(this, arguments);
+                            }
+                        }).convertToBlob, 'convertToBlob');
                     }
                 }
             } catch (e) { }
@@ -1183,15 +1272,16 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                 const originalGetChannelData = AudioBuffer.prototype.getChannelData;
                 const seenAudioChannels = new WeakSet();
                 const applyAudioNoise = ${stableAudioNoiseSource};
-                const hookedGetChannelData = function getChannelData(channel) {
-                    const results = originalGetChannelData.apply(this, arguments);
-                    if (!seenAudioChannels.has(results)) {
-                        seenAudioChannels.add(results);
-                        applyAudioNoise(results, fp.noiseSeed, fp.audioNoise, channel);
+                installPrototypeMethod(AudioBuffer.prototype, 'getChannelData', ({
+                    getChannelData(channel) {
+                        const results = originalGetChannelData.apply(this, arguments);
+                        if (!seenAudioChannels.has(results)) {
+                            seenAudioChannels.add(results);
+                            applyAudioNoise(results, fp.noiseSeed, fp.audioNoise, channel);
+                        }
+                        return results;
                     }
-                    return results;
-                };
-                AudioBuffer.prototype.getChannelData = makeNative(hookedGetChannelData, 'getChannelData', originalGetChannelData);
+                }).getChannelData, 'getChannelData');
             } catch (e) { }
 
             try {
@@ -1204,11 +1294,12 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     const targetVoiceLanguage = fp.language && fp.language !== 'none' && fp.language !== 'auto'
                         ? fp.language
                         : navigator.language;
-                    const hookedGetVoices = function getVoices() {
-                        const voices = originalGetVoices.apply(this, arguments);
-                        return chooseVoices(voices, fp.noiseSeed, targetVoiceLanguage);
-                    };
-                    speechPrototype.getVoices = makeNative(hookedGetVoices, 'getVoices', originalGetVoices);
+                    installPrototypeMethod(speechPrototype, 'getVoices', ({
+                        getVoices() {
+                            const voices = originalGetVoices.apply(this, arguments);
+                            return chooseVoices(voices, fp.noiseSeed, targetVoiceLanguage);
+                        }
+                    }).getVoices, 'getVoices');
                 }
             } catch (e) { }
 
@@ -1219,15 +1310,12 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                 const originalEnumerateDevices = mediaDevicesPrototype && mediaDevicesPrototype.enumerateDevices;
                 if (typeof originalEnumerateDevices === 'function') {
                     const chooseMediaDevices = ${stableMediaDeviceSelectorSource};
-                    const hookedEnumerateDevices = async function enumerateDevices() {
-                        const devices = await originalEnumerateDevices.apply(this, arguments);
-                        return chooseMediaDevices(devices, fp.noiseSeed);
-                    };
-                    mediaDevicesPrototype.enumerateDevices = makeNative(
-                        hookedEnumerateDevices,
-                        'enumerateDevices',
-                        originalEnumerateDevices
-                    );
+                    installPrototypeMethod(mediaDevicesPrototype, 'enumerateDevices', ({
+                        async enumerateDevices() {
+                            const devices = await originalEnumerateDevices.apply(this, arguments);
+                            return chooseMediaDevices(devices, fp.noiseSeed);
+                        }
+                    }).enumerateDevices, 'enumerateDevices');
                 }
             } catch (e) { }
 
@@ -1248,6 +1336,9 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                 const isNvidia = renderer.includes('nvidia') || vendor.includes('nvidia');
                 const isAmd = renderer.includes('amd') || renderer.includes('radeon') || vendor.includes('ati');
                 const isIntel = renderer.includes('intel') || vendor.includes('intel');
+                const coreRenderer = String(webglInfo.renderer || '').toLowerCase();
+                const isDirect3D11 = renderer.includes('direct3d') || renderer.includes('d3d11') ||
+                    coreRenderer.includes('direct3d') || coreRenderer.includes('d3d11');
 
                 let textureSize = 16384;
                 let renderbufferSize = 16384;
@@ -1268,6 +1359,11 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     vertexUniforms = 2048;
                     fragmentUniforms = 1024;
                     varyingVectors = 30;
+                }
+
+                if (isDirect3D11) {
+                    textureSize = Math.min(textureSize, 16384);
+                    renderbufferSize = Math.min(renderbufferSize, 16384);
                 }
 
                 return {
@@ -1303,34 +1399,63 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                     const originalGetExtension = proto.getExtension;
                     const originalGetSupportedExtensions = proto.getSupportedExtensions;
 
-                    const hookedGetParameter = function getParameter(param) {
-                        if (param === 37445) return webglInfo.unmaskedVendor || webglInfo.vendor || 'Google Inc.';
-                        if (param === 37446) return webglInfo.unmaskedRenderer || webglInfo.renderer || 'ANGLE (Unknown GPU)';
-                        if (param === 7936) return webglInfo.vendor || 'Google Inc.';
-                        if (param === 7937) return webglInfo.renderer || 'ANGLE (Unknown GPU)';
-                        if (param === 7938) return webglInfo.version || 'WebGL 1.0 (OpenGL ES 2.0 Chromium)';
-                        if (param === 35724) return webglInfo.shadingLanguageVersion || 'WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)';
-                        if (Object.prototype.hasOwnProperty.call(webglCaps, param)) return cloneCapValue(webglCaps[param]);
-                        return originalGetParameter.apply(this, arguments);
-                    };
-
-                    const hookedGetExtension = function getExtension(name) {
-                        if (name === 'WEBGL_debug_renderer_info') return debugExt;
-                        return originalGetExtension.apply(this, arguments);
-                    };
-
-                    const hookedGetSupportedExtensions = function getSupportedExtensions() {
-                        const list = originalGetSupportedExtensions ? originalGetSupportedExtensions.apply(this, arguments) : [];
-                        if (Array.isArray(list) && !list.includes('WEBGL_debug_renderer_info')) {
-                            return list.concat(['WEBGL_debug_renderer_info']);
+                    installPrototypeMethod(proto, 'getParameter', ({
+                        getParameter(param) {
+                            if (param === 37445) return webglInfo.unmaskedVendor || webglInfo.vendor || 'Google Inc.';
+                            if (param === 37446) return webglInfo.unmaskedRenderer || webglInfo.renderer || 'ANGLE (Unknown GPU)';
+                            if (param === 7936) return webglInfo.vendor || 'Google Inc.';
+                            if (param === 7937) return webglInfo.renderer || 'ANGLE (Unknown GPU)';
+                            if (param === 7938) return webglInfo.version || 'WebGL 1.0 (OpenGL ES 2.0 Chromium)';
+                            if (param === 35724) return webglInfo.shadingLanguageVersion || 'WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)';
+                            if (Object.prototype.hasOwnProperty.call(webglCaps, param)) return cloneCapValue(webglCaps[param]);
+                            return originalGetParameter.apply(this, arguments);
                         }
-                        return list;
-                    };
+                    }).getParameter, 'getParameter');
 
-                    proto.getParameter = makeNative(hookedGetParameter, 'getParameter');
-                    proto.getExtension = makeNative(hookedGetExtension, 'getExtension');
+                    installPrototypeMethod(proto, 'getExtension', ({
+                        getExtension(name) {
+                            if (name === 'WEBGL_debug_renderer_info') return debugExt;
+                            return originalGetExtension.apply(this, arguments);
+                        }
+                    }).getExtension, 'getExtension');
+
                     if (originalGetSupportedExtensions) {
-                        proto.getSupportedExtensions = makeNative(hookedGetSupportedExtensions, 'getSupportedExtensions');
+                        installPrototypeMethod(proto, 'getSupportedExtensions', ({
+                            getSupportedExtensions() {
+                                const list = originalGetSupportedExtensions.apply(this, arguments) || [];
+                                if (Array.isArray(list) && !list.includes('WEBGL_debug_renderer_info')) {
+                                    return list.concat(['WEBGL_debug_renderer_info']);
+                                }
+                                return list;
+                            }
+                        }).getSupportedExtensions, 'getSupportedExtensions');
+                    }
+
+                    const originalReadPixels = proto.readPixels;
+                    if (typeof originalReadPixels === 'function') {
+                        installPrototypeMethod(proto, 'readPixels', ({
+                            readPixels() {
+                                const readResult = originalReadPixels.apply(this, arguments);
+                                try {
+                                    const pixelTarget = arguments[6];
+                                    const isByteView = pixelTarget &&
+                                        typeof pixelTarget === 'object' &&
+                                        (pixelTarget instanceof Uint8Array || pixelTarget instanceof Uint8ClampedArray);
+                                    if (isByteView) {
+                                        const sampleWidth = Math.trunc(Number(arguments[2]) || 0);
+                                        const sampleHeight = Math.trunc(Number(arguments[3]) || 0);
+                                        const pixelOffset = typeof arguments[7] === 'number' ? Math.trunc(arguments[7]) : 0;
+                                        const availableLength = pixelTarget.byteLength - pixelOffset;
+                                        if (sampleWidth > 0 && sampleHeight > 0 && availableLength >= 4) {
+                                            const byteLength = Math.min(sampleWidth * sampleHeight * 4, availableLength);
+                                            const pixelView = new Uint8Array(pixelTarget.buffer, pixelTarget.byteOffset + pixelOffset, byteLength);
+                                            applyWebglReadPixelsNoise(pixelView, sampleWidth, sampleHeight, fp.noiseSeed);
+                                        }
+                                    }
+                                } catch (e) { }
+                                return readResult;
+                            }
+                        }).readPixels, 'readPixels');
                     }
                     patchedWebglPrototypes.add(proto);
                 } catch (e) { }
@@ -1348,14 +1473,16 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                 if (!canvasProto || !canvasProto.getContext || patchedContextFactories.has(canvasProto)) return;
                 try {
                     const originalGetContext = canvasProto.getContext;
-                    canvasProto.getContext = makeNative(function getContext(type) {
-                        const context = originalGetContext.apply(this, arguments);
-                        const name = String(type || '').toLowerCase();
-                        if (name === 'webgl' || name === 'experimental-webgl' || name === 'webgl2') {
-                            return patchContextIfNeeded(context);
+                    installPrototypeMethod(canvasProto, 'getContext', ({
+                        getContext(type) {
+                            const context = originalGetContext.apply(this, arguments);
+                            const name = String(type || '').toLowerCase();
+                            if (name === 'webgl' || name === 'experimental-webgl' || name === 'webgl2') {
+                                return patchContextIfNeeded(context);
+                            }
+                            return context;
                         }
-                        return context;
-                    }, 'getContext', originalGetContext);
+                    }).getContext, 'getContext');
                     patchedContextFactories.add(canvasProto);
                 } catch (e) { }
             };
@@ -1422,10 +1549,12 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                                     const original = Reflect.get(target, prop, target);
                                     if (typeof original !== 'function') return original;
                                     if (!requestAdapterInfoWrapper) {
-                                        requestAdapterInfoWrapper = makeNative(async function requestAdapterInfo() {
-                                            const info = await original.apply(target, arguments);
-                                            return wrapAdapterInfo(info);
-                                        }, 'requestAdapterInfo', original);
+                                        requestAdapterInfoWrapper = makeNative(({
+                                            async requestAdapterInfo() {
+                                                const info = await original.apply(target, arguments);
+                                                return wrapAdapterInfo(info);
+                                            }
+                                        }).requestAdapterInfo, 'requestAdapterInfo', original);
                                     }
                                     return requestAdapterInfoWrapper;
                                 }
@@ -1440,17 +1569,15 @@ function getInjectScript(fp, profileName, watermarkStyle) {
                         return proxy;
                     };
 
-                    const hookedRequestAdapter = async function requestAdapter(options) {
-                        const adapter = await originalRequestAdapter(options);
-                        return wrapAdapter(adapter);
-                    };
+                    const hookedRequestAdapter = ({
+                        async requestAdapter(options) {
+                            const adapter = await originalRequestAdapter(options);
+                            return wrapAdapter(adapter);
+                        }
+                    }).requestAdapter;
 
                     try {
-                        Object.defineProperty(Object.getPrototypeOf(gpuObj), 'requestAdapter', {
-                            value: makeNative(hookedRequestAdapter, 'requestAdapter'),
-                            configurable: true,
-                            writable: true
-                        });
+                        installPrototypeMethod(Object.getPrototypeOf(gpuObj), 'requestAdapter', hookedRequestAdapter, 'requestAdapter');
                     } catch (e) {
                         gpuObj.requestAdapter = makeNative(hookedRequestAdapter, 'requestAdapter');
                     }
@@ -1463,18 +1590,6 @@ function getInjectScript(fp, profileName, watermarkStyle) {
 
             }
 
-
-            // --- 8. WebRTC protection ---
-            if (window.RTCPeerConnection) {
-                const OriginalRTCPeerConnection = window.RTCPeerConnection;
-                const HookedRTCPeerConnection = function RTCPeerConnection(config) {
-                    const nextConfig = config ? { ...config } : {};
-                    nextConfig.iceTransportPolicy = 'relay';
-                    return new OriginalRTCPeerConnection(nextConfig);
-                };
-                HookedRTCPeerConnection.prototype = OriginalRTCPeerConnection.prototype;
-                window.RTCPeerConnection = makeNative(HookedRTCPeerConnection, 'RTCPeerConnection');
-            }
 
             // --- 9. Watermark ---
             if (window.self !== window.top) return;
