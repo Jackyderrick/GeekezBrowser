@@ -28,8 +28,8 @@
         </div>
 
         <div v-else class="table-card">
-            <div class="table-scroll">
-                <table class="profile-table">
+            <div ref="tableViewport" class="table-scroll" @scroll.passive="scrollOffset = $event.target.scrollTop">
+                <table class="profile-table" :aria-rowcount="profiles.length + 1">
                 <colgroup>
                     <col style="width: 34px">
                     <col style="width: 40px">
@@ -57,11 +57,12 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-for="(profile, index) in profiles" :key="profile.id" :class="{ selected: profileStore.isSelected(profile.id) }">
+                    <tr v-if="firstRow" aria-hidden="true"><td colspan="9" :style="{ height: firstRow * rowHeight + 'px', border: 0 }"></td></tr>
+                    <tr v-for="(profile, index) in visibleRows" :aria-rowindex="firstRow + index + 2" :key="profile.id" :class="{ selected: profileStore.isSelected(profile.id) }">
                         <td class="cell-select">
                             <input type="checkbox" :checked="profileStore.isSelected(profile.id)" @change="profileStore.toggleSelected(profile.id)">
                         </td>
-                        <td class="cell-index">{{ String(index + 1).padStart(2, '0') }}</td>
+                        <td class="cell-index">{{ String(firstRow + index + 1).padStart(2, '0') }}</td>
                         <td class="cell-profile">
                             <div class="profile-name-row">
                                 <span class="profile-avatar" :class="{ accent: profileStore.isRunning(profile.id) || profileStore.isSelected(profile.id) }">{{ avatarLetter(profile) }}</span>
@@ -125,6 +126,7 @@
                             </div>
                         </td>
                     </tr>
+                    <tr v-if="lastRow < profiles.length" aria-hidden="true"><td colspan="9" :style="{ height: (profiles.length - lastRow) * rowHeight + 'px', border: 0 }"></td></tr>
                 </tbody>
                 </table>
             </div>
@@ -170,6 +172,30 @@ const translate = (key) => (window.t ? window.t(key) : key);
 
 const profiles = computed(() => profileStore.filteredProfiles);
 const viewMode = computed(() => (profileStore.viewMode === 'grid' ? 'grid' : 'list'));
+
+const rowHeight = 52;
+const tableViewport = ref(null);
+const viewportHeight = ref(0);
+const scrollOffset = ref(0);
+const viewportRows = computed(() => Math.ceil(viewportHeight.value / rowHeight));
+const virtualTable = computed(() => profiles.value.length >= 100);
+const firstRow = computed(() => virtualTable.value ? Math.max(0, Math.min(profiles.value.length - viewportRows.value, Math.floor((scrollOffset.value - 36) / rowHeight) - 6)) : 0);
+const lastRow = computed(() => virtualTable.value ? Math.min(profiles.value.length, firstRow.value + viewportRows.value + 14) : profiles.value.length);
+const visibleRows = computed(() => profiles.value.slice(firstRow.value, lastRow.value));
+
+watch(tableViewport, (viewport, previous, onCleanup) => {
+    scrollOffset.value = 0;
+    if (!viewport) return;
+    viewportHeight.value = viewport.clientHeight;
+    const observer = new ResizeObserver(() => { viewportHeight.value = viewport.clientHeight; });
+    observer.observe(viewport);
+    onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+watch(() => [profileStore.searchText, profileStore.selectedTag], () => {
+    if (tableViewport.value) tableViewport.value.scrollTop = 0;
+    scrollOffset.value = 0;
+});
 
 const menuProfile = ref(null);
 const menuPosition = ref({ top: 0, left: 0 });
@@ -277,8 +303,8 @@ async function handleOpen(profile, allowIpDrift = false) {
 
 async function handleClose(profile) {
     try {
-        await profileService.stop(profile.id);
-        await profileStore.loadProfiles();
+        const stopped = await profileService.stop(profile.id);
+        if (!stopped) await profileStore.syncRuntimeState();
     } catch (error) {
         uiStore.showAlert(error.message || String(error));
     }
@@ -506,7 +532,7 @@ onUnmounted(() => {
     overflow: hidden;
 }
 
-.profile-table tbody tr:hover {
+.profile-table tbody tr:not([aria-hidden="true"]):hover {
     background: var(--row-hover);
 }
 
@@ -826,6 +852,11 @@ onUnmounted(() => {
 .footer-clear:hover:not(:disabled) {
     background: var(--accent-soft);
     border: none;
+}
+
+.card-grid > * {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 210px;
 }
 
 .card-grid {

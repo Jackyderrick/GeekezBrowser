@@ -5,6 +5,7 @@ import { profileService } from '../services/profile.service';
 export const useProfileStore = defineStore('profile', () => {
     // State
     const profiles = ref([]);
+    const profilesLoaded = ref(false);
     const runningIds = ref([]);
     const launchingIds = ref([]);
     const searchText = ref('');
@@ -13,12 +14,21 @@ export const useProfileStore = defineStore('profile', () => {
     const viewMode = ref(localStorage.getItem('geekez_view') || 'list');
 
     // Actions
-    const loadProfiles = async () => {
+    const syncRuntimeState = async () => {
         try {
-            profiles.value = await profileService.loadProfiles();
             const runtimeState = await profileService.getRuntimeState();
             runningIds.value = runtimeState?.runningIds || await profileService.getRunningIds();
             launchingIds.value = runtimeState?.launchingIds || [];
+        } catch (e) {
+            console.error('Failed to sync runtime state:', e);
+        }
+    };
+
+    const loadProfiles = async () => {
+        try {
+            profiles.value = await profileService.loadProfiles();
+            profilesLoaded.value = true;
+            await syncRuntimeState();
             const profileIdSet = new Set(profiles.value.map(p => p.id));
             selectedIds.value = selectedIds.value.filter(id => profileIdSet.has(id));
         } catch (e) {
@@ -155,7 +165,9 @@ export const useProfileStore = defineStore('profile', () => {
         selectedTag,
         selectedIds,
         viewMode,
+        syncRuntimeState,
         loadProfiles,
+        profilesLoaded,
         toggleViewMode,
         setSearchText,
         setSelectedTag,

@@ -28,9 +28,9 @@ export const useSettingsStore = defineStore('settings', {
     }),
 
     actions: {
-        async loadSettings() {
+        async loadSettings(savedSettings) {
             try {
-                const settings = await ipcService.getSettings();
+                const settings = savedSettings || await ipcService.getSettings();
                 if (!settings) {
                     console.warn('[SettingsStore] getSettings returned null, using defaults');
                     return;

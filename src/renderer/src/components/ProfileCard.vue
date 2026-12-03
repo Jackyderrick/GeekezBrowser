@@ -128,8 +128,8 @@ async function handleOpen(allowIpDrift = false) {
 
 async function handleClose() {
     try {
-        await profileService.stop(props.profile.id);
-        await profileStore.loadProfiles();
+        const stopped = await profileService.stop(props.profile.id);
+        if (!stopped) await profileStore.syncRuntimeState();
     } catch (error) {
         uiStore.showAlert(error.message || String(error));
     }

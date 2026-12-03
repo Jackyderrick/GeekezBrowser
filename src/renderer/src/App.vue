@@ -70,7 +70,7 @@ onUnmounted(() => {
     unsubscribeCloudAuth?.();
 });
 
-function applyProfileStatus({ id, status }) {
+function applyProfileStatus({ id, status, cookieCount }) {
     const runningIndex = profileStore.runningIds.indexOf(id);
     const launchingIndex = profileStore.launchingIds.indexOf(id);
 
@@ -87,6 +87,10 @@ function applyProfileStatus({ id, status }) {
     }
 
     if (status === 'stopped') {
+        if (Number.isInteger(cookieCount)) {
+            const profile = profileStore.profiles.find(item => item.id === id);
+            if (profile) profile.cookieCount = cookieCount;
+        }
         if (runningIndex !== -1) profileStore.runningIds.splice(runningIndex, 1);
         if (launchingIndex !== -1) profileStore.launchingIds.splice(launchingIndex, 1);
     }
@@ -104,6 +108,7 @@ onMounted(async () => {
         });
 
         const saved = await ipcService.getSettings();
+        settingsStore.loadSettings(saved);
         uiStore.setTheme(true);
         uiStore.setLanguage(saved?.lang || 'auto', !saved?.lang, saved?.systemLanguage);
 

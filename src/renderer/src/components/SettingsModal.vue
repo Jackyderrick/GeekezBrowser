@@ -293,7 +293,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { settingService } from '../services/setting.service';
-import { ipcService } from '../services/ipc.service';
+import { useProfileStore } from '../store/useProfileStore';
 import AdvancedSettings from './AdvancedSettings.vue';
 import WebDavSettings from './WebDavSettings.vue';
 
@@ -304,7 +304,8 @@ const showStoreSearch = ref(false);
 const storeSearchQuery = ref('');
 const storeSearchResults = ref([]);
 const storeSearching = ref(false);
-const profileOptions = ref([]);
+const profileStore = useProfileStore();
+const profileOptions = computed(() => profileStore.profiles);
 const installingExtension = ref(false);
 const installingStoreId = ref('');
 const installProgressPercent = ref(0);
@@ -343,7 +344,7 @@ const passwordTagOptions = computed(() => {
     return Array.from(tags).sort((a, b) => a.localeCompare(b));
 });
 
-onMounted(async () => {
+onMounted(() => {
     settingService.onExtensionInstallProgress((payload) => {
         if (!payload) return;
         installingExtension.value = !payload.done;
@@ -353,13 +354,10 @@ onMounted(async () => {
             installProgressPercent.value = 100;
         }
     });
-
-    await settingsStore.loadSettings();
-    await loadProfileOptions();
 });
 
-watch(() => uiStore.settingsModalVisible, (visible) => {
-    if (visible) loadProfileOptions();
+watch(() => uiStore.settingsModalVisible && settingsStore.activeTab, tab => {
+    if (['extensions', 'default-bookmarks', 'default-passwords'].includes(tab) && !profileStore.profilesLoaded) profileStore.loadProfiles();
 });
 
 const handleSelectExtension = async () => {
@@ -389,14 +387,6 @@ const handleSelectCrx = async () => {
         } finally {
             installingExtension.value = false;
         }
-    }
-};
-
-const loadProfileOptions = async () => {
-    try {
-        profileOptions.value = await ipcService.invoke('get-profiles') || [];
-    } catch (e) {
-        profileOptions.value = [];
     }
 };
 

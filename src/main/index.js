@@ -3438,13 +3438,13 @@ function quitApplication() {
     app.quit();
 }
 
-function broadcastProfileStopped(profileId) {
+function broadcastProfileStopped(profileId, cookieCount) {
     configSync?.schedule();
     const windows = BrowserWindow.getAllWindows();
     for (const win of windows) {
         try {
             if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
-            win.webContents.send('profile-status', { id: profileId, status: 'stopped' });
+            win.webContents.send('profile-status', { id: profileId, status: 'stopped', cookieCount });
             win.webContents.send('profile-stopped', profileId);
         } catch (e) { }
     }
@@ -3465,8 +3465,10 @@ async function stopRunningProfile(profileId, options = {}) {
     }
     passkeyRuntimes.delete(profileId);
     clearProfileRuntimeLanguageState(profileId);
+    let cookieCount;
     try {
-        await captureProfileCookiesIntoSeed(profileId);
+        const seed = await captureProfileCookiesIntoSeed(profileId);
+        cookieCount = seed?.items?.length;
     } catch (error) {
         console.warn(`[Cookie Capture] ${profileId}: ${error?.message || error}`);
     }
@@ -3477,7 +3479,7 @@ async function stopRunningProfile(profileId, options = {}) {
     }
 
     delete activeProcesses[profileId];
-    broadcastProfileStopped(profileId);
+    broadcastProfileStopped(profileId, cookieCount);
     if (refreshMenu) {
         refreshTrayMenu().catch(() => { });
     }
