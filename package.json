@@ -33,12 +33,20 @@
       "!HANDOFF.md",
       "!WORKORDER.md",
       "!resources/puppeteer",
+      "!resources/kernels",
       "!scripts"
     ],
     "extraResources": [
       {
         "from": "resources/bin",
         "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/kernels",
+        "to": "kernels",
         "filter": [
           "**/*"
         ]

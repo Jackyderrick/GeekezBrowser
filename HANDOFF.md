@@ -4,19 +4,20 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-03（by Antigravity，工单 T17 二次验收通过、上传 181 MB 指纹内核至 R2、部署 Worker 并推送）
+- **最后更新**：2026-12-03（by Antigravity，工单 T18 验收推送，补充内置 `resources/kernels/` 离线包与 R2 托管热更新优先级；当前派发 UI 精修工单 `T19`）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）与 Phase 4（T17）全部完成：新增 `kernel-manager.js`（单飞锁多监听广播、`.part` 断点续传、64 位 SHA-256 强制验签、`tar.exe` 相对路径原子落位、`_kernels/` 目录逃逸守卫）、`fingerprint-chromium 148.0.7778.215` 原生双引擎集成（原生模式下跳过 JS 原型 Hook 与 Worker JS 注入，保留冻结水印与 `ISOLATED` Guard，地理位置由原生 CDP `Emulation.setGeolocationOverride` 下发并过滤空值）、非阻塞下载 IPC、`AdvancedSettings.vue`「浏览器内核」管理面板、`FingerprintCheckModal.vue` `FP Core 148` 标签、`scripts/after-pack.js` 仅留 `en-US.pak`/`zh-CN.pak` 与 `package.json` 排除 `resources/puppeteer` 瘦身，中英文 `692/692` 键对称。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 32.87 kB、`out/main/index.js` 460.04 kB、`out/preload/index.js` 2.30 kB）；执行提交后重打瘦身版 `dist/GeekEZ Browser-1.8.2-x64.exe`。
-- **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）与离线包补充（T18）全部完成：`kernel-manager.js`（`35.80 kB`）支持「环境变量 > 托管 `_kernels/` > 内置 `resources/kernels/` > 标准内核」四级解析与语义版本降序取优，移除托管内核自动回退内置 `FP Core 148`；`package.json` 已排除 `!resources/kernels` 并通过 `extraResources` 挂载 `kernels`，`AdvancedSettings.vue` 新增内置摘要展示，中英文 `693/693` 键对称。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.04 kB、`out/preload/index.js` 2.30 kB）；待 `T19` 验收后一并打出完整离线版 `dist/GeekEZ Browser-1.8.2-x64.exe`。
+- **当前锁定方**：`WORKBUDDY`（`WORKORDER.md`：`STATE: ASSIGNED` / `TICKET: T19`）
 
 ## 下一步待办（Next Up）
 
 - [x] Phase 3 阶段 3（T16：Cloudflare `/api/ip-geo`、Fail-Closed 漂移阻断、新标签页 CDP 队列、高 DPI 屏幕与堆栈清理）已验收发版并部署线上 Worker
 - [x] Phase 4（T17：安装包瘦身、Cloudflare R2 内核按需热下载与 fingerprint-chromium 148 双引擎原生集成）已验收上线并推送
-- [ ] 安装瘦身版 `dist/GeekEZ Browser-1.8.2-x64.exe` 实机验证 R2 首次按需下载 `FP Core 148` 与 CreepJS / BrowserScan / Pixelscan 三站表现
+- [x] Phase 4 补充（T18：完整离线包内置 `resources/kernels/` 优先级解析与版本排序，保留 R2 热更新能力）已验收推送
+- [ ] 完成 `T19`（修复 Windows 右上角 `titleBarOverlay` 弹窗违和白块、`ProgressModal` 浅色背景透字与左下角 `FP Core 148` 版本显示），随后打完整离线版 Windows x64 安装包
 - [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -43,6 +44,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-03 | Antigravity → 结单（T18 验收通过并推送，支持完整离线包内置 FP Core 148）
+- **完成内容**：验收 T18（`.gitignore` 新增 `resources/kernels/`、`package.json` 在 `files` 排除 `!resources/kernels` 并在 `extraResources` 挂载 `resources/kernels -> kernels`，`src/main/kernel-manager.js` 新增 `resolveBundledKernelsDir`、`listBundledKernels` 与语义版本降序排序，按「环境变量 → 托管 `_kernels/` → 内置 `resources/kernels/` → 标准内核」解析，`AdvancedSettings.vue` / `zh-CN.js` / `i18n.js` 补充 `kernelBundledTag` 与内置摘要展示，`693/693` 键对称）。提交推送 `origin/main`，置入已验证 `FP Core 148` 到未入库 `resources/kernels/` 并签发 UI 精修工单 `T19`。
+- **验证情况**：独立复测内置内核发现（`source: bundled` / `major: 148`）、托管内核（`major: 152`）优先与删除后自动回退内置内核全通过；`npm run build` 三端 0 报错（`kernel-manager.js` 35.80 kB），6 个文件 0 注释、无 BOM；结合 WorkBuddy 33 项单测与 12 项配置断言全通过。
+- **交接说明**：T18 已推送；转交 WorkBuddy 执行 `T19`（修复 Windows 右上角 `titleBarOverlay` 弹窗白块、`ProgressModal` 透底与左下角 `FP Core 148` 显示），完成后一并打出完整离线版 Windows x64 安装包。
+
 ### 2026-12-03 | Antigravity → 结单（T17 二次验收通过、上线 R2 内核分发并推送发版）
 - **完成内容**：验收 T17 及 7 项返工修复（`cloud/src/kernel-routes.js` 新增零 D1 `GET /api/kernels/manifest` 与直连 `SYNC_BUCKET` 的 `HEAD/GET /api/kernels/download/:kernelId` 支持单段 Range 206/416，上传 189,767,686 字节 `fingerprint-chromium-148.0.7778.215-win32-x64.zip` 至 R2 并部署 Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`；新增 `src/main/kernel-manager.js` 实现单飞锁多监听广播、`.part` 跨源断点续传、64 位 SHA-256 强制验签、`tar.exe` 相对路径原子落位与 `_kernels/` 目录逃逸守卫；`src/main/index.js` + `fingerprint.js` 落地 `fingerprint-chromium 148` 原生双引擎集成、原生 CDP `Emulation.setGeolocationOverride` 过滤空值、非阻塞下载 IPC 与单调启动进度；`AdvancedSettings.vue` / `FingerprintCheckModal.vue` / `i18n`（692=692）更新内核管理与 `FP Core 148` 展示；`package.json` + `scripts/after-pack.js` 移除随包内核并裁剪语言包）。
 - **验证情况**：独立复测 `resolveGeolocationPayload` 空值拦截及 `removeManagedKernel` 目录逃逸守卫全过、`cloud/test/kernel-routes.mjs`（62/62）、`cloud/test/ip-geo.mjs`（37/37）、线上 Worker `HEAD 200`（`189767686` 字节）与 `Range 206` 返回 ZIP 魔数 `504b0304`、`npm run build` 三端 0 报错（`kernel-manager.js` 32.87 kB），16 文件 0 注释、无 BOM、水印零改动；结合 WorkBuddy 实机双引擎对比（31/31，9 项跨 iframe `Function.prototype.toString` 全原生、Dedicated/Shared Worker 画布一致）与返工定向测试（40/40、接线 44/44）全通过。
@@ -62,8 +68,3 @@
 - **完成内容**：验收 T14 及 4 项返工修复（`fingerprint.js` + `fingerprintOptions.js` 移除伪装 Edge 与跨系统 WebGL 预设并用 `noiseSeed` 确定性迁移、`main.js` 同步宿主平台与响应式 `getOptionLabel`、`EditProfileModal.vue` 历史 `edge` 正确归一与跨系统 GPU 回落、`profile-cookies.js` Header Cookie 默认 365 天有效期与 `.facebook.com` 根域归约、新增 `fingerprint-baselines.js` + `FingerprintCheckModal.vue` 三站一键检测与 200 条本地台账、`readBaselineDefaults` 基于空串/`isDirectProxy` 判直连、台账表六列重排至 650px 零截断且 `Delete` 留足 8px 边距、中英文 668 键对称）。提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
 - **验证情况**：独立验证 `npm run build` 三端 0 报错（`out/main/fingerprint-baselines.js` 5.75 kB），主进程与无头双视口回归全通过（WorkBuddy 主进程 44/44 + 11/11、渲染 47/47 + 38/38；总工程师独立复测 `editSel=["default","chrome:150","auto"]`、英文台账 `wrapSW=650 === wrapCW=650`、`delGap=8`、`missingInEn=0`、`missingInZh=0`），0 新增注释、无 BOM、水印零 diff。
 - **交接说明**：T14 已结单，工作区干净无待办工单；待安装新版采集初始三站基线后启动 T15。
-
-### 2026-12-02 | Antigravity → 结单（T13 热修验收通过并推送，重打 Windows x64 安装包）
-- **完成内容**：验收 T13（`language.js` + `main.js` + `useUIStore.js` 接入共享 `activeLanguage` `ref` 打通 `$t` 与 `window.t` 无刷新实时切换、`i18n.js` 改 `hasOwnProperty` 修复 `deviceUnit`/`cookieUnit`/`selectedUnit` 空串泄漏原始键名、`Toolbar.vue` 消除空量词多余间距、`Header.vue` 顶栏右内距扩至 `154px` 防 Windows `titleBarOverlay` 遮挡并高亮当前激活语言、顺手清零 `i18n.js` 与 `main.js` 6 处遗留注释），提交推送 `origin/main` 并重新打包 `dist/GeekEZ Browser-1.8.2-x64.exe`。
-- **验证情况**：25/25 真实点击无刷新双语切换闭环检查通过（`navigations=0`、`deviceUnit`/`cookieUnit`/`selectedUnit` 零泄漏、`right=1126 <= 1130`），根目录 `npm run build` 0 报错，6 个改动文件 0 注释、无 BOM。
-- **交接说明**：T13 已结单，工作区干净无待办工单。

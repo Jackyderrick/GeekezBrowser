@@ -161,6 +161,7 @@ const KERNEL_PHASE_KEYS = {
 const kernelStatus = computed(() => settings.kernelStatus);
 const managedKernelId = computed(() => kernelStatus.value?.catalog?.[0]?.id || 'fingerprint-chromium-148.0.7778.215-win32-x64');
 const installedKernel = computed(() => (kernelStatus.value?.managedKernels || []).find(kernel => kernel.id === managedKernelId.value) || null);
+const bundledKernel = computed(() => (kernelStatus.value?.bundledKernels || []).find(kernel => kernel.id === managedKernelId.value) || null);
 const activeKernelLabel = computed(() => {
     const active = kernelStatus.value?.activeKernel;
     if (!active) return window.t('kernelNotInstalled');
@@ -172,6 +173,7 @@ const activeKernelLabel = computed(() => {
 });
 const kernelInstallSummary = computed(() => {
     if (installedKernel.value) return `v${installedKernel.value.version} · ${formatMegabytes(kernelStatus.value?.catalog?.[0]?.sizeBytes)} MB`;
+    if (bundledKernel.value) return `v${bundledKernel.value.version} · ${window.t('kernelBundledTag')}`;
     return window.t('kernelNotInstalled');
 });
 const kernelProgressVisible = computed(() => Boolean(settings.kernelProgress) || settings.kernelBusy);

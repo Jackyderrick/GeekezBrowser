@@ -9,8 +9,10 @@ const chromiumLocator = require('./chromium-path');
 const KERNEL_ENGINE_VALUES = ['auto', 'fingerprint-chromium', 'standard-chromium'];
 const KERNEL_ENGINE_ENV_KEY = 'GEEKEZ_KERNEL_ENGINE';
 const KERNEL_DIRS_ENV_KEY = 'GEEKEZ_KERNELS_DIR';
+const BUNDLED_KERNELS_ENV_KEY = 'GEEKEZ_BUNDLED_KERNELS_DIR';
 const EXECUTABLE_ENV_KEYS = ['GEEKEZ_CHROME_PATH', 'PUPPETEER_EXECUTABLE_PATH', 'CHROME_PATH', 'CHROMIUM_PATH'];
 const KERNELS_DIR_NAME = '_kernels';
+const BUNDLED_KERNELS_DIR_NAME = 'kernels';
 const DOWNLOADS_DIR_NAME = '.downloads';
 const STAGING_DIR_NAME = '.staging';
 const KERNEL_META_FILE_NAME = 'kernel-meta.json';
@@ -64,6 +66,52 @@ const resolveKernelsDir = (dataPath, env = process.env) => {
     const overrideDir = normalizeTextValue(env && env[KERNEL_DIRS_ENV_KEY]);
     if (overrideDir) return path.resolve(overrideDir);
     return path.resolve(String(dataPath || ''), KERNELS_DIR_NAME);
+};
+
+const resolveBundledKernelsDir = (lookupContext = {}, env = process.env) => {
+    const overrideDir = normalizeTextValue(env && env[BUNDLED_KERNELS_ENV_KEY]);
+    if (overrideDir) return path.resolve(overrideDir);
+    const context = lookupContext || {};
+    if (context.isDev === true && normalizeTextValue(context.appPath)) {
+        return path.resolve(context.appPath, 'resources', BUNDLED_KERNELS_DIR_NAME);
+    }
+    if (normalizeTextValue(context.resourcesPath)) {
+        return path.resolve(context.resourcesPath, BUNDLED_KERNELS_DIR_NAME);
+    }
+    return '';
+};
+
+const parseVersionSegments = (version) => normalizeTextValue(version)
+    .toLowerCase()
+    .split(/[.+-]/)
+    .map((segment) => (/^\d+$/.test(segment) ? Number(segment) : 0));
+
+const compareKernelVersionDesc = (left, right) => {
+    const leftSegments = parseVersionSegments(left && left.version);
+    const rightSegments = parseVersionSegments(right && right.version);
+    const segmentCount = Math.max(leftSegments.length, rightSegments.length);
+    for (let index = 0; index < segmentCount; index += 1) {
+        const leftValue = leftSegments[index] || 0;
+        const rightValue = rightSegments[index] || 0;
+        if (leftValue !== rightValue) return rightValue - leftValue;
+    }
+    return String((right && right.installedAt) || '').localeCompare(String((left && left.installedAt) || ''));
+};
+
+const listKernelsInDirectory = async (kernelsDir, source) => {
+    const directory = normalizeTextValue(kernelsDir);
+    if (!directory) return [];
+    const entries = await fsp.readdir(directory, { withFileTypes: true }).catch(() => []);
+    const kernels = [];
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (entry.name.startsWith('.')) continue;
+        const meta = await readKernelMeta(path.join(directory, entry.name));
+        if (!meta) continue;
+        kernels.push({ ...meta, source });
+    }
+    kernels.sort(compareKernelVersionDesc);
+    return kernels;
 };
 
 const resolvePlatformExecutableName = (platform) => (platform === 'win32' ? WINDOWS_EXECUTABLE_NAME : POSIX_EXECUTABLE_NAME);
@@ -195,17 +243,12 @@ const readKernelMeta = async (kernelDir) => {
 
 const listInstalledKernels = async (dataPath, env = process.env) => {
     const kernelsDir = resolveKernelsDir(dataPath, env);
-    const entries = await fsp.readdir(kernelsDir, { withFileTypes: true }).catch(() => []);
-    const kernels = [];
-    for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        if (entry.name.startsWith('.')) continue;
-        const meta = await readKernelMeta(path.join(kernelsDir, entry.name));
-        if (!meta) continue;
-        kernels.push(meta);
-    }
-    kernels.sort((left, right) => String(right.installedAt).localeCompare(String(left.installedAt)));
-    return kernels;
+    return listKernelsInDirectory(kernelsDir, 'managed');
+};
+
+const listBundledKernels = async (lookupContext = {}, env = process.env) => {
+    const bundledKernelsDir = resolveBundledKernelsDir(lookupContext, env);
+    return listKernelsInDirectory(bundledKernelsDir, 'bundled');
 };
 
 const resolveEngineForExecutable = async (executablePath, env) => {
@@ -250,6 +293,23 @@ const resolveInstalledKernel = async (options = {}) => {
                 major: kernel.major,
                 executablePath: kernel.executablePath,
                 source: 'managed'
+            };
+        }
+    }
+
+    if (kernelEngine !== 'standard-chromium') {
+        const bundled = await listBundledKernels(lookupContext, env);
+        for (const kernel of bundled) {
+            if (kernel.engine !== 'fingerprint-chromium') continue;
+            if (kernel.platform && kernel.platform !== platform) continue;
+            if (chromiumLocator.canLaunch(kernel.executablePath, platform) !== true) continue;
+            return {
+                engine: 'fingerprint-chromium',
+                kernelId: kernel.id,
+                version: kernel.version,
+                major: kernel.major,
+                executablePath: kernel.executablePath,
+                source: 'bundled'
             };
         }
     }
@@ -747,12 +807,14 @@ const readKernelStatus = async (options = {}) => {
     const platform = normalizeTextValue(lookupContext.platform) || process.platform;
     const arch = normalizeTextValue(options.arch) || process.arch;
     const installed = await listInstalledKernels(dataPath, env);
+    const bundled = await listBundledKernels(lookupContext, env);
     const active = await resolveInstalledKernel({ dataPath, kernelEngine, lookupContext, env });
     return {
         engineMode: kernelEngine,
         platform,
         arch,
         kernelsDir: resolveKernelsDir(dataPath, env),
+        bundledKernelsDir: resolveBundledKernelsDir(lookupContext, env),
         manageable: platform === 'win32' && arch === 'x64',
         activeKernel: active
             ? {
@@ -772,7 +834,19 @@ const readKernelStatus = async (options = {}) => {
             platform: kernel.platform,
             arch: kernel.arch,
             installedAt: kernel.installedAt,
-            executablePath: kernel.executablePath
+            executablePath: kernel.executablePath,
+            source: 'managed'
+        })),
+        bundledKernels: bundled.map((kernel) => ({
+            id: kernel.id,
+            engine: kernel.engine,
+            version: kernel.version,
+            major: kernel.major,
+            platform: kernel.platform,
+            arch: kernel.arch,
+            installedAt: kernel.installedAt,
+            executablePath: kernel.executablePath,
+            source: 'bundled'
         })),
         catalog: [{
             id: BUILT_IN_KERNEL_ENTRY.id,
@@ -821,8 +895,10 @@ module.exports = {
     BUILT_IN_KERNEL_ENTRY,
     normalizeKernelEngine,
     resolveKernelsDir,
+    resolveBundledKernelsDir,
     fetchKernelManifest,
     listInstalledKernels,
+    listBundledKernels,
     resolveInstalledKernel,
     buildFingerprintChromiumArgs,
     resolveArchiveEntryTarget,

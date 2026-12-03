@@ -692,6 +692,7 @@ const enTranslations = {
     kernelDownloading: "Downloading...",
     kernelRemove: "Remove kernel",
     kernelNotInstalled: "Not installed",
+    kernelBundledTag: "Built-in",
     kernelManageHint: "The fingerprint kernel downloads on demand. A running environment keeps its current kernel until restart.",
     kernelPhaseDownloading: "Downloading",
     kernelPhaseVerifying: "Verifying",

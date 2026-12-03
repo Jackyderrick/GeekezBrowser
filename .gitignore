@@ -9,6 +9,7 @@ _Trash_Bin/
 Thumbs.db
 resources/bin/
 resources/puppeteer/
+resources/kernels/
 website/
 tools/
 out/

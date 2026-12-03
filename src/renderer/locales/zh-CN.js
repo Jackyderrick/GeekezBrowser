@@ -696,6 +696,7 @@ window.zhCN = {
     kernelDownloading: "下载中...",
     kernelRemove: "移除内核",
     kernelNotInstalled: "未安装",
+    kernelBundledTag: "已内置",
     kernelManageHint: "指纹内核按需下载。运行中的环境在重启后才会切换内核。",
     kernelPhaseDownloading: "下载中",
     kernelPhaseVerifying: "校验中",
