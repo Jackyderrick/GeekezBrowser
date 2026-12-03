@@ -21,7 +21,9 @@
                 :is-running="profileStore.isRunning(profile.id)"
                 :is-launching="profileStore.isLaunching(profile.id)"
                 :is-selected="profileStore.isSelected(profile.id)"
-                :kernel-major="kernelMajor"
+                :kernel-label="kernelLabel"
+                @open-menu="handleCardMenu"
+                @bring-to-front="handleBringToFront(profile)"
             />
         </div>
 
@@ -65,7 +67,7 @@
                                 <span class="profile-avatar" :class="{ accent: profileStore.isRunning(profile.id) || profileStore.isSelected(profile.id) }">{{ avatarLetter(profile) }}</span>
                                 <div class="profile-name-text">
                                     <span class="profile-name" :title="profile.name">{{ profile.name }}</span>
-                                    <span class="profile-id" :title="`${profile.id} · Core ${kernelMajor}`">{{ profile.id }} · Core {{ kernelMajor }}</span>
+                                    <span class="profile-id" :title="`${profile.id} · ${kernelLabel}`">#{{ shortId(profile.id) }} · {{ kernelLabel }}</span>
                                 </div>
                             </div>
                         </td>
@@ -149,10 +151,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { profileService } from '../services/profile.service';
 import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
 import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
@@ -161,6 +164,7 @@ import ProfileCard from './ProfileCard.vue';
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const cloudAuthStore = useCloudAuthStore();
+const settingsStore = useSettingsStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
@@ -169,7 +173,7 @@ const viewMode = computed(() => (profileStore.viewMode === 'grid' ? 'grid' : 'li
 
 const menuProfile = ref(null);
 const menuPosition = ref({ top: 0, left: 0 });
-const kernelMajor = ref(150);
+const kernelLabel = ref('Core');
 
 const menuStyle = computed(() => ({
     top: `${menuPosition.value.top}px`,
@@ -191,6 +195,23 @@ function toggleSelectAll() {
 
 function avatarLetter(profile) {
     return String(profile.name || 'G').trim().charAt(0).toUpperCase() || 'G';
+}
+
+function shortId(profileId) {
+    return String(profileId || '').slice(0, 8);
+}
+
+function formatKernelLabel(snapshot) {
+    if (!snapshot) return '';
+    if (snapshot.engine === 'fingerprint-chromium') {
+        return snapshot.major ? `FP Core ${snapshot.major}` : 'FP Core';
+    }
+    return snapshot.major ? `Core ${snapshot.major}` : 'Core';
+}
+
+function applyKernelLabel(snapshot) {
+    const label = formatKernelLabel(snapshot);
+    if (label) kernelLabel.value = label;
 }
 
 function cookieCountOf(profile) {
@@ -271,19 +292,36 @@ function handleEdit(profile) {
     uiStore.openEditModal(profile.id);
 }
 
-function openMenu(event, profile) {
-    const rect = event.currentTarget.getBoundingClientRect();
+function resolveAnchorRect(trigger) {
+    if (!trigger) return null;
+    if (typeof trigger.getBoundingClientRect === 'function') return trigger.getBoundingClientRect();
+    if (trigger.currentTarget && typeof trigger.currentTarget.getBoundingClientRect === 'function') {
+        return trigger.currentTarget.getBoundingClientRect();
+    }
+    if (typeof trigger.right === 'number' || typeof trigger.bottom === 'number') return trigger;
+    return null;
+}
+
+function openMenu(trigger, profile) {
+    const rect = resolveAnchorRect(trigger);
+    if (!rect) return;
     const menuWidth = 188;
     const menuHeight = 304;
     const margin = 12;
+    const anchorRight = Number(rect.right) || margin + menuWidth;
+    const anchorBottom = Number(rect.bottom) || margin;
     const maxLeft = window.innerWidth - menuWidth - margin;
-    const preferredLeft = rect.right - menuWidth + 12;
+    const preferredLeft = anchorRight - menuWidth + 12;
     const left = Math.max(margin, Math.min(preferredLeft, maxLeft));
-    const preferredTop = rect.bottom + 6;
+    const preferredTop = anchorBottom + 6;
     const maxTop = window.innerHeight - menuHeight - margin;
     const top = Math.max(margin, Math.min(preferredTop, maxTop));
     menuPosition.value = { top, left };
     menuProfile.value = profile;
+}
+
+function handleCardMenu(rect, profile) {
+    openMenu(rect, profile);
 }
 
 function closeMenu() {
@@ -361,8 +399,12 @@ onMounted(async () => {
     document.addEventListener('pointerdown', handleGlobalPointerDown);
     document.addEventListener('keydown', handleGlobalKeyDown);
     const appInfo = await window.electronAPI?.invoke?.('get-app-info').catch(() => null);
-    const major = Number(appInfo?.kernelVersion?.major);
-    if (Number.isFinite(major) && major > 0) kernelMajor.value = major;
+    applyKernelLabel(appInfo?.kernelSnapshot || appInfo?.kernelVersion);
+});
+
+watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
+    if (!activeKernel) return;
+    applyKernelLabel(activeKernel);
 });
 
 onUnmounted(() => {
@@ -790,7 +832,7 @@ onUnmounted(() => {
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
     grid-auto-rows: min-content;
     gap: 12px;
     padding-bottom: 16px;

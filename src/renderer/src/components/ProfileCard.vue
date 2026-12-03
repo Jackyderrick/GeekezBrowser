@@ -1,36 +1,59 @@
 <template>
-    <div class="profile-card" :class="{ selected: isSelected }">
+    <div class="profile-card" :class="{ selected: isSelected, running: isRunning }">
         <div class="card-head">
             <input type="checkbox" class="card-check" :checked="isSelected" @change="profileStore.toggleSelected(profile.id)">
             <span class="card-avatar" :class="{ accent: isRunning || isSelected }">{{ avatarLetter }}</span>
             <div class="card-title">
                 <span class="card-name" :title="profile.name">{{ profile.name }}</span>
-                <span class="card-id" :title="`${profile.id} · Core ${kernelMajor}`">{{ profile.id }} · Core {{ kernelMajor }}</span>
+                <span class="card-sub" :title="identityTitle">#{{ shortId }} · {{ kernelLabel }}</span>
             </div>
-            <span v-if="isRunning" class="card-status running">{{ $t('runningStatus') }}</span>
-            <span v-else-if="isLaunching" class="card-status launching">{{ $t('launchingStatus') }}</span>
-            <span v-else class="card-status idle">{{ $t('statusReady') }}</span>
+            <span v-if="isRunning" class="card-status running">
+                <span class="status-dot"></span>{{ $t('runningStatus') }}
+            </span>
+            <span v-else-if="isLaunching" class="card-status launching">
+                <span class="status-dot"></span>{{ $t('launchingStatus') }}
+            </span>
+            <span v-else class="card-status idle">
+                <span class="status-dot"></span>{{ $t('statusReady') }}
+            </span>
         </div>
 
-        <div class="card-meta">
-            <span v-if="cookieCount > 0" class="meta-chip ready">{{ $t('cookieReady') }} · <span class="meta-count">{{ cookieCount }}{{ $t('cookieUnit') }}</span></span>
-            <span v-else class="meta-chip">{{ $t('cookieNone') }}</span>
-            <span class="meta-chip proxy">{{ proxyChipText }}</span>
+        <div class="card-panel">
+            <div class="panel-row proxy-row">
+                <span class="panel-label">{{ $t('columnProxy') }}</span>
+                <span class="proxy-proto">{{ proxyProto }}</span>
+                <span class="proxy-host" :title="proxyFullLabel">{{ proxyHost }}</span>
+            </div>
+            <div class="panel-row meta-row">
+                <span v-if="cookieCount > 0" class="cookie-summary ready" :title="$t('columnCookie')">
+                    <svg class="cookie-check" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="m8.4 12.2 2.5 2.5 4.7-5" />
+                    </svg>
+                    <span class="cookie-count">{{ cookieCount }}{{ $t('cookieUnit') }}</span>
+                </span>
+                <span v-else class="cookie-summary empty">{{ $t('cookieNone') }}</span>
+                <span v-if="visibleTags.length" class="tag-group">
+                    <span v-for="tag in visibleTags" :key="tag" class="tag-chip" :title="tag">{{ tag }}</span>
+                    <span v-if="hiddenTagCount > 0" class="tag-chip more">+{{ hiddenTagCount }}</span>
+                </span>
+            </div>
         </div>
 
-        <div v-if="(profile.tags || []).length" class="card-tags">
-            <span v-for="tag in profile.tags.slice(0, 3)" :key="tag" class="card-tag">{{ tag }}</span>
-            <span v-if="profile.tags.length > 3" class="card-tag more">+{{ profile.tags.length - 3 }}</span>
-        </div>
-        <div v-else class="card-tags empty">{{ $t('columnTags') }} —</div>
+        <p v-if="notesPreview" class="card-notes" :title="profile.notes">{{ notesPreview }}</p>
 
         <div class="card-actions">
-            <button v-if="isRunning" class="soft-danger card-button" @click="handleClose">{{ $t('closeAction') }}</button>
-            <button v-else class="primary card-button" :disabled="isLaunching" @click="handleOpen()">{{ $t('openAction') }}</button>
+            <template v-if="isRunning">
+                <button class="outline card-button grow" :title="$t('bringToFront')" @click="handleBringToFront">{{ $t('bringToFront') }}</button>
+                <button class="soft-danger card-button" @click="handleClose">{{ $t('closeAction') }}</button>
+            </template>
+            <button v-else class="primary card-button grow" :disabled="isLaunching" @click="handleOpen()">{{ $t('openAction') }}</button>
             <button class="outline card-button" @click="handleEdit">{{ $t('editAction') }}</button>
-            <button class="soft-danger card-button narrow" @click="handleDelete">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" />
+            <button class="icon-btn" :title="$t('moreActions')" :aria-label="$t('moreActions')" @click.stop="emitOpenMenu">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <circle cx="5" cy="12" r="1.7" />
+                    <circle cx="12" cy="12" r="1.7" />
+                    <circle cx="19" cy="12" r="1.7" />
                 </svg>
             </button>
         </div>
@@ -51,8 +74,10 @@ const props = defineProps({
     isRunning: { type: Boolean, default: false },
     isLaunching: { type: Boolean, default: false },
     isSelected: { type: Boolean, default: false },
-    kernelMajor: { type: Number, default: 150 }
+    kernelLabel: { type: String, default: 'Core' }
 });
+
+const emit = defineEmits(['open-menu', 'bring-to-front']);
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -62,22 +87,27 @@ const translate = (key) => (window.t ? window.t(key) : key);
 
 const avatarLetter = computed(() => String(props.profile.name || 'G').trim().charAt(0).toUpperCase() || 'G');
 const cookieCount = computed(() => Math.max(0, Number(props.profile.cookieCount) || 0));
+const shortId = computed(() => String(props.profile.id || '').slice(0, 8));
+const identityTitle = computed(() => `${props.profile.id} · ${props.kernelLabel}`);
+const notesPreview = computed(() => String(props.profile.notes || '').trim());
 
 const proxyParts = computed(() => {
     const raw = String(props.profile.proxyStr || '').trim();
-    if (!raw) return { proto: translate('proxyDirectTag'), host: translate('proxyDirect') };
+    if (!raw) return { proto: translate('proxyDirectTag'), host: translate('proxyDirect'), direct: true };
     const separatorIndex = raw.indexOf('://');
     const proto = separatorIndex >= 0 ? raw.slice(0, separatorIndex).toUpperCase() : 'PROXY';
     const rest = separatorIndex >= 0 ? raw.slice(separatorIndex + 3) : raw;
     const withoutAuth = rest.includes('@') ? rest.slice(rest.lastIndexOf('@') + 1) : rest;
     const host = withoutAuth.split('/')[0].split('?')[0];
-    return { proto, host: String(props.profile.preProxyRemark || '').trim() || host || '—' };
+    return { proto, host: String(props.profile.preProxyRemark || '').trim() || host || '—', direct: false };
 });
 
 const proxyProto = computed(() => proxyParts.value.proto);
 const proxyHost = computed(() => proxyParts.value.host);
-const isDirectProxy = computed(() => !String(props.profile.proxyStr || '').trim());
-const proxyChipText = computed(() => (isDirectProxy.value ? proxyProto.value : `${proxyProto.value} ${proxyHost.value}`));
+const proxyFullLabel = computed(() => (proxyParts.value.direct ? translate('proxyDirect') : `${proxyParts.value.proto} ${proxyParts.value.host}`));
+
+const visibleTags = computed(() => (props.profile.tags || []).filter(Boolean).slice(0, 2));
+const hiddenTagCount = computed(() => Math.max(0, (props.profile.tags || []).filter(Boolean).length - 2));
 
 function requireLogin() {
     if (cloudAuthStore.isLoggedIn) return true;
@@ -105,14 +135,17 @@ async function handleClose() {
     }
 }
 
+function handleBringToFront() {
+    emit('bring-to-front', props.profile);
+}
+
 function handleEdit() {
     uiStore.openEditModal(props.profile.id);
 }
 
-function handleDelete() {
-    uiStore.showConfirm(translate('confirmDel'), async () => {
-        await profileStore.deleteProfile(props.profile.id);
-    });
+function emitOpenMenu(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    emit('open-menu', { right: rect.right, bottom: rect.bottom }, props.profile);
 }
 </script>
 
@@ -120,7 +153,7 @@ function handleDelete() {
 .profile-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
     padding: 12px;
     background: var(--card-bg);
     border: 1px solid var(--border);
@@ -139,6 +172,14 @@ function handleDelete() {
     background: #FBFCFF;
 }
 
+.profile-card.running {
+    border-color: #ABEFC6;
+}
+
+.profile-card.running:hover {
+    border-color: #75E0A7;
+}
+
 .card-head {
     display: flex;
     align-items: center;
@@ -155,9 +196,9 @@ function handleDelete() {
 }
 
 .card-avatar {
-    flex: 0 0 28px;
-    width: 28px;
-    height: 28px;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -186,12 +227,13 @@ function handleDelete() {
 .card-name {
     font-size: 12.5px;
     font-weight: 600;
+    color: var(--text-primary);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.card-id {
+.card-sub {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 10.5px;
@@ -233,93 +275,201 @@ function handleDelete() {
     border-color: #FFE0B2;
 }
 
-.card-meta {
+.status-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #86909C;
+    flex: 0 0 5px;
+}
+
+.card-status.running .status-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    background: #12B76A;
+    animation: cardStatusPulse 2s ease-in-out infinite;
+}
+
+.card-status.launching .status-dot {
+    background: #F79009;
+    animation: cardStatusPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes cardStatusPulse {
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    50% {
+        opacity: 0.45;
+        transform: scale(0.82);
+    }
+}
+
+.card-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 10px;
+    background: var(--canvas);
+    border: 1px solid #ECEFF5;
+    border-radius: 8px;
+}
+
+.panel-row {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
 }
 
-.meta-chip {
-    height: 22px;
-    padding: 0 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 10.5px;
+.panel-label {
+    flex: 0 0 auto;
+    font-size: 10px;
     color: var(--text-muted);
-    background: #F3F5F8;
-    border: 1px solid var(--border);
-    border-radius: 5px;
+    letter-spacing: 0.2px;
     white-space: nowrap;
 }
 
-.meta-chip.ready {
-    color: var(--text-primary);
-    background: #F8FAFC;
-    border-color: #DCE3EE;
+.proxy-proto {
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: #475467;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    white-space: nowrap;
 }
 
-.meta-chip.ready .meta-count {
+.proxy-host {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.meta-row {
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.cookie-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    font-size: 10.5px;
+    color: var(--text-muted);
+}
+
+.cookie-summary.ready {
+    color: #067647;
+}
+
+.cookie-check {
+    flex: 0 0 auto;
+}
+
+.cookie-count {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-weight: 500;
 }
 
-.meta-chip.proxy {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 62%;
-    font-variant-numeric: tabular-nums;
-}
-
-.card-tags {
+.tag-group {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
-    min-height: 18px;
+    min-width: 0;
     overflow: hidden;
 }
 
-.card-tags.empty {
-    font-size: 10.5px;
-    color: #C9CDD4;
-}
-
-.card-tag {
-    padding: 1px 6px;
-    font-size: 10.5px;
+.tag-chip {
+    flex: 0 1 auto;
+    max-width: 72px;
+    height: 18px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
     font-weight: 500;
     color: #475467;
-    background: #F3F5F8;
+    background: #FFFFFF;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 4px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.card-tag.more {
+.tag-chip.more {
+    flex: 0 0 auto;
     color: var(--text-muted);
-    background: #F3F5F8;
+    background: transparent;
+    border-style: dashed;
+}
+
+.card-notes {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .card-actions {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding-top: 8px;
+    padding-top: 9px;
     border-top: 1px solid #F0F2F7;
 }
 
 .card-button {
-    height: 26px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 12px;
     font-size: 11.5px;
+    flex: 0 0 auto;
+}
+
+.card-button.grow {
     flex: 1 1 auto;
 }
 
-.card-button.narrow {
-    flex: 0 0 32px;
+.icon-btn {
+    flex: 0 0 30px;
+    width: 30px;
+    height: 28px;
     padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+}
+
+.icon-btn:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: #B7CCFA;
 }
 </style>
