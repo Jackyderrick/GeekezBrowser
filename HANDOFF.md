@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-03（Antigravity：完成 T21 批量启动失败详情展示与仅重试失败环境，已提交推送至 origin/main）
+- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：移除云账号中台节点设置并重设计浮起白卡工作台 shell T22，已验收推送至 origin/main）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化与批量启动失败分级重试（T21）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）与浮起白卡工作台/账号弹窗精简（T22）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
@@ -17,6 +17,7 @@
 - [ ] 在 Windows Electron 窗口复核设置首次打开、大列表键盘操作及真实环境停止后的 Cookie 数量。
 - [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
 - [x] 批量启动失败详情与仅重试失败环境（T21）已完成验收并推送
+- [x] 云账号弹窗移除服务器设置并完成浮起白卡工作台 shell 重设计（T22）已验收推送（Windows 实机 48px 顶栏/窗口按钮像素对齐待覆盖安装复核）
 
 - [x] Phase 3 阶段 3（T16：Cloudflare `/api/ip-geo`、Fail-Closed 漂移阻断、新标签页 CDP 队列、高 DPI 屏幕与堆栈清理）已验收发版并部署线上 Worker
 - [x] Phase 4（T17：安装包瘦身、Cloudflare R2 内核按需热下载与 fingerprint-chromium 148 双引擎原生集成）已验收上线并推送
@@ -50,6 +51,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T22 移除服务器设置界面与浮起白卡工作台 shell 重设计）
+- **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T22`：移除 `CloudAccountModal.vue` 中台节点/服务器设置抽屉及无用状态变量与样式；`src/main/index.js` 仅更新两处 `titleBarOverlay.height` 为 `47`；`index.html`、`App.vue`、`Header.vue`、`Sidebar.vue`、`useProfileStore.js`、`Toolbar.vue`、`ProfileList.vue` 升级为 48px 顶栏（含套餐/同步/语言/账号胶囊与 148px 窗口控制留白）、3 组导航独立白卡侧栏（仅 6 真实入口 + 紧凑配额条 + `FP Core 148`）、工作台标题旁 `+ 新建环境` CTA、横向「全部环境 / 未分组 / 标签」胶囊筛选、搜索清空与刷新按钮；对称新增 8 个中英文键（`725 = 725`）；完整保留 `T21` 批量重试与虚拟列表。
+- **验证情况**：Antigravity 独立审计 11 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动、`725 = 725` 缺失 `0 / 0`；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）；无头 Chromium 150 E2E `verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全过且三张截图目视审查无遮挡/溢出。
+- **交接说明**：T22 已推送 `origin/main`；可随时覆盖安装新包并在真机窗口目视复核 48px 顶栏与右侧窗口控制按钮对齐。
+
 ### 2026-12-03 | Antigravity → 结单（T21 批量启动失败详情与仅重试失败环境）
 - **完成内容**：新增 `src/renderer/src/utils/batchLaunch.js` 清理 IPC 报错前缀、按授权/IP 漂移/IP 探测/内核/缺失/代理/常规失败分类并合并多轮重试结果；修改 `Toolbar.vue` 复用 `handleBatchLaunch` 与 `profileService.launchBatch` 逐项结果，在部分或全部失败时弹出 `z-index: 980` 失败结果弹窗，逐条展示环境名称、短 ID、失败原因、可执行下一步与快捷动作按钮（打开账号/编辑环境/内核设置），支持仅向仍失败环境发送重试、初始/重试双阶段保留授权检查与 `batchBusy` 防连击；对称新增 24 个中英文 i18n 键（`717 = 717`）。
 - **验证情况**：无头 Chromium 150 E2E 10/10 通过（`pageerror=0`、`overflow=0`）：未登录拦截、20 项全成含快速连击去重（20 次调用）、20 项 2 失败（代理异常 + IP 漂移格式化）、中英文实时切换、编辑环境叠加层、仅重试 2 项且复败留 1 项、重试二次鉴权拦截、最终全部恢复、全失败内核动作跳设置页与缺失环境隐藏编辑；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）；`BOM=False`、`src/` 0 新增注释、水印零改动。
@@ -69,8 +75,3 @@
 - **完成内容**：验收 T19（`src/main/index.js` 将 `createWindow` 与 `set-title-bar-color` 的 `titleBarOverlay` 统一改为透明 `#00000000` / `height: 35`，`src/renderer/index.html` 将 `.modal-overlay` 下移至 `top: var(--titlebar-height)` 不遮挡顶栏，`ProgressModal.vue` 删除透明青色渐变改用实底 `var(--card-bg)` 与高对比琥珀警告条，`Sidebar.vue` 与 `main.js` 改读 `kernelSnapshot` 并 `watch` 设置页切换实时刷新 `FP Core 148`）。提交推送 `origin/main` 后签发 `ProfileCard.vue` 方案 A 重设计工单 `T20`。
 - **验证情况**：独立静态审计 5 文件 0 注释、无 BOM、两处 `titleBarOverlay` 参数校验全过、`npm run build` 三端 0 报错（`out/main/index.js` 460.06 kB）；结合 WorkBuddy 双视口无头实测 48/48 通过（`overlayTop=36`、实底 `rgb(255, 255, 255)`、Pinia 实时切换 `FP Core 148` <-> `Chromium 150`）。
 - **交接说明**：T19 已推送；转交 WorkBuddy 执行 `T20`（`ProfileCard.vue` 方案 A 重构 + `ProfileList.vue` 内核标签与 `⋯` 菜单复用），完成后打完整离线版 Windows x64 安装包。
-
-### 2026-12-03 | Antigravity → 结单（T18 验收通过并推送，支持完整离线包内置 FP Core 148）
-- **完成内容**：验收 T18（`.gitignore` 新增 `resources/kernels/`、`package.json` 在 `files` 排除 `!resources/kernels` 并在 `extraResources` 挂载 `resources/kernels -> kernels`，`src/main/kernel-manager.js` 新增 `resolveBundledKernelsDir`、`listBundledKernels` 与语义版本降序排序，按「环境变量 → 托管 `_kernels/` → 内置 `resources/kernels/` → 标准内核」解析，`AdvancedSettings.vue` / `zh-CN.js` / `i18n.js` 补充 `kernelBundledTag` 与内置摘要展示，`693/693` 键对称）。提交推送 `origin/main`，置入已验证 `FP Core 148` 到未入库 `resources/kernels/` 并签发 UI 精修工单 `T19`。
-- **验证情况**：独立复测内置内核发现（`source: bundled` / `major: 148`）、托管内核（`major: 152`）优先与删除后自动回退内置内核全通过；`npm run build` 三端 0 报错（`kernel-manager.js` 35.80 kB），6 个文件 0 注释、无 BOM；结合 WorkBuddy 33 项单测与 12 项配置断言全通过。
-- **交接说明**：T18 已推送；转交 WorkBuddy 执行 `T19`（修复 Windows 右上角 `titleBarOverlay` 弹窗白块、`ProgressModal` 透底与左下角 `FP Core 148` 显示），完成后一并打出完整离线版 Windows x64 安装包。

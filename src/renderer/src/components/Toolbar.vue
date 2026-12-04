@@ -3,48 +3,79 @@
         <div class="title-row">
             <div class="title-left">
                 <h1 class="page-title">{{ $t('sidebarProfiles') }}</h1>
-                <span class="total-pill">{{ profileStore.profiles.length }} {{ $t('profileCountUnit') }}</span>
+                <p class="page-subtitle">{{ $t('workspaceSubtitle') }}</p>
             </div>
-            <div class="title-stats">
-                <span class="stat-item">
-                    <span class="stat-dot running"></span>
-                    <span>{{ $t('runningCount') }}</span>
-                    <span class="stat-value">{{ profileStore.runningIds.length }}</span>
-                    <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
-                </span>
-                <span class="stat-divider">|</span>
-                <span class="stat-item">
-                    <span class="stat-dot idle"></span>
-                    <span>{{ $t('idleCount') }}</span>
-                    <span class="stat-value">{{ idleCount }}</span>
-                    <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
-                </span>
+            <div class="title-actions">
+                <div class="title-stats">
+                    <span class="stat-item">
+                        <span class="stat-dot running"></span>
+                        <span>{{ $t('runningCount') }}</span>
+                        <span class="stat-value">{{ profileStore.runningIds.length }}</span>
+                        <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
+                    </span>
+                    <span class="stat-divider">|</span>
+                    <span class="stat-item">
+                        <span class="stat-dot idle"></span>
+                        <span>{{ $t('idleCount') }}</span>
+                        <span class="stat-value">{{ idleCount }}</span>
+                        <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
+                    </span>
+                </div>
+                <button class="primary create-cta" data-action="create-profile" @click="requestCreateProfile">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    <span>{{ $t('newProfile') }}</span>
+                </button>
             </div>
         </div>
 
-        <div class="filter-card">
-            <div class="filter-row">
-                <div class="search-field">
-                    <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                        <circle cx="11" cy="11" r="7" />
-                        <path d="m20 20-3.6-3.6" />
+        <div class="tag-tabs-row">
+            <button class="tag-tab" data-tag-tab="" :class="{ active: selectedTag === '' }" @click="selectedTag = ''">
+                <span class="tag-tab-name">{{ $t('allProfilesTab') }}</span>
+                <span class="tag-tab-count">{{ tagSummary.totalCount }}</span>
+            </button>
+            <button class="tag-tab" data-tag-tab="__untagged__" :class="{ active: selectedTag === '__untagged__' }" @click="selectedTag = '__untagged__'">
+                <span class="tag-tab-name">{{ $t('untaggedProfilesTab') }}</span>
+                <span class="tag-tab-count">{{ tagSummary.untaggedCount }}</span>
+            </button>
+            <button
+                v-for="tag in tagSummary.tags"
+                :key="tag.name"
+                class="tag-tab"
+                :data-tag-tab="tag.name"
+                :class="{ active: selectedTag === tag.name }"
+                @click="selectedTag = tag.name"
+            >
+                <span class="tag-tab-name">{{ tag.name }}</span>
+                <span class="tag-tab-count">{{ tag.count }}</span>
+            </button>
+        </div>
+
+        <div class="filter-row">
+            <div class="search-field">
+                <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.6-3.6" />
+                </svg>
+                <input
+                    ref="searchInputRef"
+                    v-model="searchText"
+                    type="text"
+                    class="search-input"
+                    :placeholder="$t('searchPlaceholder')"
+                    @input="handleSearch"
+                >
+                <button v-if="searchText" class="search-clear" type="button" data-action="clear-search" :title="$t('clearSearchAction')" @click="clearSearch">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                        <path d="M6.4 6.4l11.2 11.2" />
+                        <path d="M17.6 6.4 6.4 17.6" />
                     </svg>
-                    <input
-                        ref="searchInputRef"
-                        v-model="searchText"
-                        type="text"
-                        class="search-input"
-                        :placeholder="$t('searchPlaceholder')"
-                        @input="handleSearch"
-                    >
-                    <span class="search-kbd" aria-hidden="true">Ctrl K</span>
-                </div>
+                </button>
+                <span v-else class="search-kbd" aria-hidden="true">Ctrl K</span>
+            </div>
 
-                <select v-model="selectedTag" class="tag-select">
-                    <option value="">{{ tagSelectLabel }}</option>
-                    <option v-for="tag in profileStore.availableTags" :key="tag" :value="tag">{{ tag }}</option>
-                </select>
-
+            <div class="filter-actions">
                 <div class="view-switch">
                     <button class="view-button" :class="{ active: viewMode === 'list' }" :title="$t('viewTable')" @click="setView('list')">
                         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -87,99 +118,107 @@
                         </button>
                     </div>
                 </div>
-            </div>
 
-            <div v-if="profileStore.selectedCount > 0" class="batch-bar">
-                <div class="batch-info">
-                    <span class="batch-count">{{ profileStore.selectedCount }}</span>
-                    <span class="batch-text">{{ $t('batchSelected') }}</span>
-                    <button class="batch-clear" @click="profileStore.clearSelection()">{{ $t('clearSelection') }}</button>
-                </div>
-                <div class="batch-actions">
-                    <button class="primary" data-action="batch-launch" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
-                    <button class="outline" :disabled="batchBusy" @click="handleBatchStop">{{ $t('batchStop') }}</button>
-                    <button class="outline" :disabled="batchBusy" @click="handleBatchExportCookies">{{ $t('batchExportCookies') }}</button>
-                    <button class="soft-danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
-                </div>
+                <button class="refresh-button" type="button" data-action="refresh-profiles" :disabled="refreshingProfiles" :title="$t('refreshListAction')" @click="refreshProfiles">
+                    <svg class="refresh-icon" :class="{ spinning: refreshingProfiles }" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                        <path d="M20 4v7h-7" />
+                    </svg>
+                    <span>{{ $t('refreshListAction') }}</span>
+                </button>
             </div>
         </div>
 
-        <teleport to="body">
-            <div v-if="batchLaunchReport" id="batchLaunchResultModal" class="modal-overlay active batch-launch-overlay" @mousedown.self="closeBatchLaunchReport">
-                <div class="modal-content batch-launch-modal">
-                    <div class="modal-header batch-launch-header">
-                        <span>{{ batchLaunchTitle }}</span>
-                        <button type="button" class="batch-modal-close" :disabled="batchBusy" @click="closeBatchLaunchReport">✕</button>
-                    </div>
+        <div v-if="profileStore.selectedCount > 0" class="batch-bar">
+            <div class="batch-info">
+                <span class="batch-count">{{ profileStore.selectedCount }}</span>
+                <span class="batch-text">{{ $t('batchSelected') }}</span>
+                <button class="batch-clear" @click="profileStore.clearSelection()">{{ $t('clearSelection') }}</button>
+            </div>
+            <div class="batch-actions">
+                <button class="primary" data-action="batch-launch" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
+                <button class="outline" :disabled="batchBusy" @click="handleBatchStop">{{ $t('batchStop') }}</button>
+                <button class="outline" :disabled="batchBusy" @click="handleBatchExportCookies">{{ $t('batchExportCookies') }}</button>
+                <button class="soft-danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
+            </div>
+        </div>
+    </div>
 
-                    <div class="batch-launch-summary">
-                        <span class="batch-summary-pill">
-                            <span>{{ $t('batchLaunchTotalLabel') }}</span>
-                            <span class="batch-summary-num">{{ batchLaunchReport.totalCount }}</span>
-                        </span>
-                        <span class="batch-summary-pill success">
-                            <span>{{ $t('batchLaunchSucceededLabel') }}</span>
-                            <span class="batch-summary-num">{{ batchLaunchReport.succeededIds.length }}</span>
-                        </span>
-                        <span class="batch-summary-pill danger">
-                            <span>{{ $t('batchLaunchFailedLabel') }}</span>
-                            <span class="batch-summary-num">{{ batchLaunchReport.failedItems.length }}</span>
-                        </span>
-                        <span v-if="batchLaunchReport.attemptCount > 1" class="batch-summary-pill">
-                            <span>{{ $t('batchLaunchRetryCountLabel') }}</span>
-                            <span class="batch-summary-num">{{ batchLaunchReport.attemptCount }}</span>
-                        </span>
-                    </div>
+    <teleport to="body">
+        <div v-if="batchLaunchReport" id="batchLaunchResultModal" class="modal-overlay active batch-launch-overlay" @mousedown.self="closeBatchLaunchReport">
+            <div class="modal-content batch-launch-modal">
+                <div class="modal-header batch-launch-header">
+                    <span>{{ batchLaunchTitle }}</span>
+                    <button type="button" class="batch-modal-close" :disabled="batchBusy" @click="closeBatchLaunchReport">✕</button>
+                </div>
 
-                    <p class="batch-launch-hint">{{ $t('batchLaunchRetryHint') }}</p>
+                <div class="batch-launch-summary">
+                    <span class="batch-summary-pill">
+                        <span>{{ $t('batchLaunchTotalLabel') }}</span>
+                        <span class="batch-summary-num">{{ batchLaunchReport.totalCount }}</span>
+                    </span>
+                    <span class="batch-summary-pill success">
+                        <span>{{ $t('batchLaunchSucceededLabel') }}</span>
+                        <span class="batch-summary-num">{{ batchLaunchReport.succeededIds.length }}</span>
+                    </span>
+                    <span class="batch-summary-pill danger">
+                        <span>{{ $t('batchLaunchFailedLabel') }}</span>
+                        <span class="batch-summary-num">{{ batchLaunchReport.failedItems.length }}</span>
+                    </span>
+                    <span v-if="batchLaunchReport.attemptCount > 1" class="batch-summary-pill">
+                        <span>{{ $t('batchLaunchRetryCountLabel') }}</span>
+                        <span class="batch-summary-num">{{ batchLaunchReport.attemptCount }}</span>
+                    </span>
+                </div>
 
-                    <div class="batch-launch-list">
-                        <div v-for="item in batchLaunchDisplayItems" :key="item.id" class="batch-failure-item">
-                            <div class="batch-failure-head">
-                                <div class="batch-failure-identity">
-                                    <span class="batch-item-name" :title="item.name">{{ item.name }}</span>
-                                    <span class="batch-item-id">#{{ item.shortId }}</span>
-                                </div>
-                                <button
-                                    v-if="item.actionType"
-                                    type="button"
-                                    class="outline batch-item-action"
-                                    :data-item-action="item.actionType"
-                                    :disabled="batchBusy"
-                                    @click="handleBatchFailureAction(item)"
-                                >
-                                    {{ item.actionLabel }}
-                                </button>
+                <p class="batch-launch-hint">{{ $t('batchLaunchRetryHint') }}</p>
+
+                <div class="batch-launch-list">
+                    <div v-for="item in batchLaunchDisplayItems" :key="item.id" class="batch-failure-item">
+                        <div class="batch-failure-head">
+                            <div class="batch-failure-identity">
+                                <span class="batch-item-name" :title="item.name">{{ item.name }}</span>
+                                <span class="batch-item-id">#{{ item.shortId }}</span>
                             </div>
-                            <div class="batch-failure-row">
-                                <span class="batch-failure-label">{{ $t('batchLaunchReasonLabel') }}</span>
-                                <span class="batch-failure-text reason">{{ item.reason }}</span>
-                            </div>
-                            <div class="batch-failure-row">
-                                <span class="batch-failure-label">{{ $t('batchLaunchNextStepLabel') }}</span>
-                                <span class="batch-failure-text next-step">{{ item.nextStep }}</span>
-                            </div>
+                            <button
+                                v-if="item.actionType"
+                                type="button"
+                                class="outline batch-item-action"
+                                :data-item-action="item.actionType"
+                                :disabled="batchBusy"
+                                @click="handleBatchFailureAction(item)"
+                            >
+                                {{ item.actionLabel }}
+                            </button>
+                        </div>
+                        <div class="batch-failure-row">
+                            <span class="batch-failure-label">{{ $t('batchLaunchReasonLabel') }}</span>
+                            <span class="batch-failure-text reason">{{ item.reason }}</span>
+                        </div>
+                        <div class="batch-failure-row">
+                            <span class="batch-failure-label">{{ $t('batchLaunchNextStepLabel') }}</span>
+                            <span class="batch-failure-text next-step">{{ item.nextStep }}</span>
                         </div>
                     </div>
+                </div>
 
-                    <div class="modal-footer batch-launch-footer">
-                        <button type="button" class="outline" data-action="close-batch-report" :disabled="batchBusy" @click="closeBatchLaunchReport">
-                            {{ $t('btnClose') }}
-                        </button>
-                        <button
-                            type="button"
-                            class="primary"
-                            data-action="retry-failed"
-                            :disabled="batchBusy || batchLaunchReport.failedItems.length === 0"
-                            @click="handleRetryFailedLaunches"
-                        >
-                            {{ batchBusy ? $t('batchLaunchRetrying') : `${$t('batchLaunchRetryFailed')} (${batchLaunchReport.failedItems.length})` }}
-                        </button>
-                    </div>
+                <div class="modal-footer batch-launch-footer">
+                    <button type="button" class="outline" data-action="close-batch-report" :disabled="batchBusy" @click="closeBatchLaunchReport">
+                        {{ $t('btnClose') }}
+                    </button>
+                    <button
+                        type="button"
+                        class="primary"
+                        data-action="retry-failed"
+                        :disabled="batchBusy || batchLaunchReport.failedItems.length === 0"
+                        @click="handleRetryFailedLaunches"
+                    >
+                        {{ batchBusy ? $t('batchLaunchRetrying') : `${$t('batchLaunchRetryFailed')} (${batchLaunchReport.failedItems.length})` }}
+                    </button>
                 </div>
             </div>
-        </teleport>
-    </div>
+        </div>
+    </teleport>
 </template>
 
 <script setup>
@@ -206,6 +245,7 @@ const searchInputRef = ref(null);
 const transferMenuVisible = ref(false);
 const batchBusy = ref(false);
 const batchLaunchReport = ref(null);
+const refreshingProfiles = ref(false);
 
 const batchLaunchDisplayItems = computed(() =>
     buildBatchLaunchDisplayItems(batchLaunchReport.value, profileStore.profiles, translate)
@@ -225,10 +265,60 @@ const selectedTag = computed({
 
 const viewMode = computed(() => (profileStore.viewMode === 'grid' ? 'grid' : 'list'));
 const idleCount = computed(() => Math.max(0, profileStore.profiles.length - profileStore.runningIds.length));
-const tagSelectLabel = computed(() => `${translate('allTags')} (${translate('totalGroups')} ${profileStore.availableTags.length} ${translate('groupUnit')})`);
+
+const tagSummary = computed(() => {
+    const counts = new Map();
+    let untaggedCount = 0;
+    const totalCount = profileStore.profiles.length;
+    profileStore.profiles.forEach(profile => {
+        const tags = (profile.tags || []).filter(Boolean);
+        if (tags.length === 0) untaggedCount += 1;
+        tags.forEach(tag => counts.set(tag, (counts.get(tag) || 0) + 1));
+    });
+    const tags = Array.from(counts, ([name, count]) => ({ name, count }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    return { totalCount, untaggedCount, tags };
+});
+
+const quotaLimit = computed(() => cloudAuthStore.maxProfiles || 0);
 
 function handleSearch() {
     profileStore.setSearchText(searchText.value);
+}
+
+function clearSearch() {
+    searchText.value = '';
+    profileStore.setSearchText('');
+    searchInputRef.value?.focus();
+}
+
+async function refreshProfiles() {
+    if (refreshingProfiles.value) return;
+    refreshingProfiles.value = true;
+    try {
+        await profileStore.loadProfiles();
+    } finally {
+        refreshingProfiles.value = false;
+    }
+}
+
+function requireLogin() {
+    if (cloudAuthStore.isLoggedIn) return true;
+    uiStore.openCloudAccount();
+    return false;
+}
+
+function requestCreateProfile() {
+    if (!requireLogin()) return;
+    const limit = quotaLimit.value;
+    if (limit && profileStore.profiles.length >= limit) {
+        uiStore.showConfirm(translate('cloudProfileLimit'), () => uiStore.openCloudAccount(), '', {
+            okText: translate('cloudOpenAccount'),
+            cancelText: translate('cancel')
+        });
+        return;
+    }
+    uiStore.openAddModal();
 }
 
 function setView(mode) {
@@ -242,12 +332,6 @@ function toggleTransferMenu() {
 
 function closeTransferMenu() {
     transferMenuVisible.value = false;
-}
-
-function requireLogin() {
-    if (cloudAuthStore.isLoggedIn) return true;
-    uiStore.openCloudAccount();
-    return false;
 }
 
 function openExportModal() {
@@ -504,20 +588,21 @@ onUnmounted(() => {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding-bottom: 12px;
+    padding: 16px 20px 12px;
 }
 
 .title-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
 }
 
 .title-left {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
 }
 
 .page-title {
@@ -528,16 +613,17 @@ onUnmounted(() => {
     color: var(--text-primary);
 }
 
-.total-pill {
-    padding: 2px 8px;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
-    border-radius: 999px;
+.page-subtitle {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.title-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
 }
 
 .title-stats {
@@ -547,10 +633,9 @@ onUnmounted(() => {
     padding: 4px 12px;
     font-size: 11.5px;
     color: var(--text-secondary);
-    background: var(--card-bg);
+    background: var(--canvas);
     border: 1px solid var(--border);
     border-radius: 999px;
-    box-shadow: 0 1px 2px rgba(24, 29, 38, 0.03);
 }
 
 .stat-item {
@@ -585,15 +670,70 @@ onUnmounted(() => {
     color: #D3D9E4;
 }
 
-.filter-card {
+.create-cta {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tag-tabs-row {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px;
-    background: var(--card-bg);
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+}
+
+.tag-tabs-row::-webkit-scrollbar {
+    display: none;
+}
+
+.tag-tab {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: var(--canvas);
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.tag-tab:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+}
+
+.tag-tab.active {
+    color: var(--accent);
+    font-weight: 600;
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
+.tag-tab-count {
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 10px;
+    font-weight: 600;
+    color: inherit;
+    background: rgba(15, 23, 42, 0.05);
+    border-radius: 8px;
 }
 
 .filter-row {
@@ -605,7 +745,8 @@ onUnmounted(() => {
 
 .search-field {
     position: relative;
-    flex: 1 1 auto;
+    width: min(320px, 100%);
+    flex: 0 1 320px;
     min-width: 180px;
 }
 
@@ -619,11 +760,12 @@ onUnmounted(() => {
 }
 
 .search-field .search-input[type="text"] {
-    height: 30px;
+    height: 32px;
     margin: 0;
-    padding: 0 54px 0 30px;
-    background: #F7F9FC;
+    padding: 0 34px 0 30px;
+    background: var(--canvas);
     border: 1px solid var(--border);
+    border-radius: 999px;
 }
 
 .search-field .search-input[type="text"]:hover {
@@ -652,16 +794,32 @@ onUnmounted(() => {
     pointer-events: none;
 }
 
-.tag-select {
-    width: 150px;
-    flex: 0 0 150px;
-    height: 30px;
-    margin: 0;
-    padding: 0 8px;
-    font-size: 11.5px;
-    background: #F7F9FC;
-    border: 1px solid var(--border);
-    cursor: pointer;
+.search-clear {
+    position: absolute;
+    top: 50%;
+    right: 7px;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+}
+
+.search-clear:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: #E9ECF2;
+    border: none;
+}
+
+.filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex: 0 0 auto;
 }
 
 .view-switch {
@@ -700,7 +858,7 @@ onUnmounted(() => {
 }
 
 .transfer-button {
-    height: 30px;
+    height: 32px;
     padding: 0 10px;
     font-size: 11.5px;
     font-weight: 500;
@@ -708,7 +866,7 @@ onUnmounted(() => {
 
 .transfer-menu {
     position: absolute;
-    top: 36px;
+    top: 38px;
     right: 0;
     z-index: 60;
     width: 248px;
@@ -748,6 +906,32 @@ onUnmounted(() => {
     font-size: 10.5px;
     font-weight: 400;
     color: var(--text-muted);
+}
+
+.refresh-button {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    gap: 6px;
+}
+
+.refresh-icon {
+    flex: 0 0 auto;
+    transition: transform 0.4s ease;
+}
+
+.refresh-icon.spinning {
+    animation: refresh-spin 0.9s linear infinite;
+}
+
+@keyframes refresh-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .batch-bar {

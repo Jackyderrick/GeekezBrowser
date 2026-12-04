@@ -727,5 +727,12 @@ window.zhCN = {
     batchLaunchActionOpenAccount: "打开账号",
     batchLaunchActionEditProfile: "编辑环境",
     batchLaunchActionKernelSettings: "内核设置",
-
+    sidebarGroupWorkspace: "环境管理",
+    sidebarGroupResources: "资源管理",
+    sidebarGroupSystem: "系统设置",
+    workspaceSubtitle: "当前工作空间的指纹环境、代理与隔离配置",
+    allProfilesTab: "全部环境",
+    untaggedProfilesTab: "未分组",
+    refreshListAction: "刷新",
+    clearSearchAction: "清空搜索",
 };

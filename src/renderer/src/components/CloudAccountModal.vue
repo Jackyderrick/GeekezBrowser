@@ -201,40 +201,6 @@
                             </div>
                         </div>
 
-                        <div class="cloud-form-utility">
-                            <button class="cloud-server-toggle" type="button" @click="serverSettingsOpen = !serverSettingsOpen">
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M4 7h8.4" />
-                                    <path d="M17.2 7H20" />
-                                    <path d="M4 17h3.4" />
-                                    <path d="M12.2 17H20" />
-                                    <circle cx="14.8" cy="7" r="2" />
-                                    <circle cx="9.8" cy="17" r="2" />
-                                </svg>
-                                <span>{{ t('cloudServerSettings') }}</span>
-                                <svg class="cloud-server-toggle-arrow" :class="{ open: serverSettingsOpen }" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="m6.6 9.6 5.4 5.4 5.4-5.4" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        <div v-if="serverSettingsOpen" class="cloud-server-drawer">
-                            <div class="cloud-server-drawer-head">
-                                <span class="cloud-server-drawer-title">{{ t('cloudServerDrawerTitle') }}</span>
-                                <button class="cloud-server-reset" type="button" @click="resetApiBaseUrl">{{ t('cloudServerResetDefault') }}</button>
-                            </div>
-                            <div class="cloud-server-row">
-                                <input type="text" v-model="apiBaseUrl" :disabled="busy || testingConnection" :placeholder="defaultApiBaseUrl">
-                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="runConnectionTest">
-                                    {{ testingConnection ? t('cloudTestingConnection') : t('cloudTestConnection') }}
-                                </button>
-                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="saveApiUrl">
-                                    {{ t('cloudSaveUrl') }}
-                                </button>
-                            </div>
-                            <span class="cloud-server-hint">{{ t('cloudServerDrawerHint') }}</span>
-                        </div>
-
                         <button class="cloud-primary-button" type="submit" :disabled="busy || !email || !password">
                             <span>{{ busy ? t('cloudSubmitting') : (authMode === 'login' ? t('cloudSubmitLogin') : t('cloudSubmitRegister')) }}</span>
                             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -357,41 +323,6 @@
                         </div>
                     </div>
 
-                    <div class="cloud-section">
-                        <div class="cloud-form-utility">
-                            <button class="cloud-server-toggle" type="button" @click="serverSettingsOpen = !serverSettingsOpen">
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M4 7h8.4" />
-                                    <path d="M17.2 7H20" />
-                                    <path d="M4 17h3.4" />
-                                    <path d="M12.2 17H20" />
-                                    <circle cx="14.8" cy="7" r="2" />
-                                    <circle cx="9.8" cy="17" r="2" />
-                                </svg>
-                                <span>{{ t('cloudServerSettings') }}</span>
-                                <svg class="cloud-server-toggle-arrow" :class="{ open: serverSettingsOpen }" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="m6.6 9.6 5.4 5.4 5.4-5.4" />
-                                </svg>
-                            </button>
-                        </div>
-                        <div v-if="serverSettingsOpen" class="cloud-server-drawer">
-                            <div class="cloud-server-drawer-head">
-                                <span class="cloud-server-drawer-title">{{ t('cloudServerDrawerTitle') }}</span>
-                                <button class="cloud-server-reset" type="button" @click="resetApiBaseUrl">{{ t('cloudServerResetDefault') }}</button>
-                            </div>
-                            <div class="cloud-server-row">
-                                <input type="text" v-model="apiBaseUrl" :disabled="busy || testingConnection" :placeholder="defaultApiBaseUrl">
-                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="runConnectionTest">
-                                    {{ testingConnection ? t('cloudTestingConnection') : t('cloudTestConnection') }}
-                                </button>
-                                <button class="cloud-ghost-button" type="button" :disabled="busy || testingConnection" @click="saveApiUrl">
-                                    {{ t('cloudSaveUrl') }}
-                                </button>
-                            </div>
-                            <span class="cloud-server-hint">{{ t('cloudServerDrawerHint') }}</span>
-                        </div>
-                    </div>
-
                     <div v-if="message" class="cloud-status" :class="'cloud-status-' + messageTone">
                         <svg v-if="messageTone === 'success'" viewBox="0 0 24 24" aria-hidden="true">
                             <circle cx="12" cy="12" r="8.6" />
@@ -429,15 +360,12 @@ import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 
-const defaultApiBaseUrl = 'https://geekez-cloud-api.power.workers.dev';
-
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const cloudAuthStore = useCloudAuthStore();
 
 const t = (key) => window.t ? window.t(key) : key;
 
-const apiBaseUrl = ref(defaultApiBaseUrl);
 const authMode = ref('login');
 const email = ref('');
 const password = ref('');
@@ -446,8 +374,6 @@ const redeemCode = ref('');
 const message = ref('');
 const messageTone = ref('info');
 const messageMeta = ref('');
-const serverSettingsOpen = ref(false);
-const testingConnection = ref(false);
 let unsubscribeStateChange = null;
 
 const busy = computed(() => cloudAuthStore.busy);
@@ -484,34 +410,6 @@ function switchMode(mode) {
     authMode.value = mode;
     passwordVisible.value = false;
     setMessage('', 'info');
-}
-
-function resetApiBaseUrl() {
-    apiBaseUrl.value = defaultApiBaseUrl;
-    setMessage('', 'info');
-}
-
-async function runConnectionTest() {
-    if (testingConnection.value) return;
-    testingConnection.value = true;
-    setMessage(t('cloudTestingConnection'), 'info');
-    const result = await cloudAuthStore.testConnection(apiBaseUrl.value.trim());
-    testingConnection.value = false;
-    if (!result.ok) {
-        setMessage(`${t('cloudTestFailed')} · ${result.error.message}`, 'error');
-        return;
-    }
-    const plansCount = Number(result.data?.plansCount ?? 0);
-    setMessage(`${t('cloudTestConnected')} ${result.data?.latencyMs ?? 0}ms`, 'success', plansCount > 0 ? `PLANS ${plansCount}` : '');
-}
-
-async function saveApiUrl() {
-    const result = await cloudAuthStore.saveApiUrl(apiBaseUrl.value);
-    if (!result.ok) {
-        setMessage(result.error.message, 'error');
-        return;
-    }
-    setMessage(t('cloudUrlSaved'), 'success');
 }
 
 async function submitAuth() {
@@ -568,26 +466,20 @@ function confirmRevoke(device) {
 }
 
 async function syncFromStore() {
-    apiBaseUrl.value = cloudAuthStore.state.apiBaseUrl || defaultApiBaseUrl;
     if (isLoggedIn.value) await cloudAuthStore.loadDevices();
 }
 
 watch(() => uiStore.cloudAccountModalVisible, async (visible) => {
     if (!visible) return;
     setMessage('', 'info');
-    serverSettingsOpen.value = false;
     passwordVisible.value = false;
     await cloudAuthStore.refreshState();
     await syncFromStore();
 });
 
 onMounted(() => {
-    unsubscribeStateChange = cloudAuthStore.subscribeStateChanges(() => {
-        apiBaseUrl.value = cloudAuthStore.state.apiBaseUrl || defaultApiBaseUrl;
-    });
-    cloudAuthStore.refreshState().then(() => {
-        apiBaseUrl.value = cloudAuthStore.state.apiBaseUrl || defaultApiBaseUrl;
-    }).catch(() => { });
+    unsubscribeStateChange = cloudAuthStore.subscribeStateChanges(() => { });
+    cloudAuthStore.refreshState().catch(() => { });
 });
 
 onUnmounted(() => {
@@ -1216,120 +1108,6 @@ onUnmounted(() => {
     box-shadow: none;
 }
 
-.cloud-form-utility {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-    padding-top: 1px;
-}
-
-#cloudAccountModal .cloud-server-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 6px;
-    border-radius: 5px;
-    background: transparent;
-    color: #64748B;
-    font-size: 11px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.16s ease, color 0.16s ease;
-}
-
-#cloudAccountModal .cloud-server-toggle svg {
-    width: 13px;
-    height: 13px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-#cloudAccountModal .cloud-server-toggle:hover {
-    background: #F1F5F9;
-    color: #2468F2;
-    box-shadow: none;
-}
-
-.cloud-server-toggle-arrow {
-    transition: transform 0.2s ease;
-}
-
-.cloud-server-toggle-arrow.open {
-    transform: rotate(180deg);
-}
-
-.cloud-server-drawer {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #F7F8FA;
-    border: 1px solid #E5E8EF;
-}
-
-.cloud-server-drawer-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.cloud-server-drawer-title {
-    font-size: 10.5px;
-    font-weight: 600;
-    color: #334155;
-}
-
-#cloudAccountModal .cloud-server-reset {
-    background: transparent;
-    color: #2468F2;
-    font-size: 10px;
-    cursor: pointer;
-}
-
-#cloudAccountModal .cloud-server-reset:hover {
-    color: #1D56D8;
-    box-shadow: none;
-}
-
-.cloud-server-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-#cloudAccountModal .cloud-server-row input {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    margin: 0;
-    padding: 0 9px;
-    box-sizing: border-box;
-    border: 1px solid #E5E8EF;
-    border-radius: 6px;
-    background: #FFFFFF;
-    color: #334155;
-    font-size: 10.5px;
-    outline: none;
-    transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-#cloudAccountModal .cloud-server-row input:focus {
-    border-color: #2468F2;
-    box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.1);
-}
-
-.cloud-server-hint {
-    font-size: 9.5px;
-    line-height: 1.45;
-    color: #94A3B8;
-}
-
 #cloudAccountModal .cloud-primary-button {
     width: 100%;
     height: 42px;
@@ -1438,11 +1216,6 @@ onUnmounted(() => {
 #cloudAccountModal .cloud-ghost-button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
-}
-
-#cloudAccountModal .cloud-server-row .cloud-ghost-button {
-    height: 32px;
-    font-size: 10.5px;
 }
 
 #cloudAccountModal .cloud-danger-button {
@@ -1638,11 +1411,6 @@ onUnmounted(() => {
     flex-wrap: wrap;
     gap: 5px;
     justify-content: flex-end;
-}
-
-.cloud-section .cloud-form-utility {
-    justify-content: flex-start;
-    padding-top: 0;
 }
 
 .cloud-device-list {

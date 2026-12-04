@@ -723,6 +723,14 @@ const enTranslations = {
     batchLaunchActionOpenAccount: "Open account",
     batchLaunchActionEditProfile: "Edit profile",
     batchLaunchActionKernelSettings: "Kernel settings",
+    sidebarGroupWorkspace: "Workspace",
+    sidebarGroupResources: "Resources",
+    sidebarGroupSystem: "System",
+    workspaceSubtitle: "Isolated browser profiles, proxy bindings, and fingerprints.",
+    allProfilesTab: "All profiles",
+    untaggedProfilesTab: "Ungrouped",
+    refreshListAction: "Refresh",
+    clearSearchAction: "Clear search",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

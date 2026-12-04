@@ -52,7 +52,9 @@ export const useProfileStore = defineStore('profile', () => {
     // Getters
     const filteredProfiles = computed(() => {
         let next = profiles.value;
-        if (selectedTag.value) {
+        if (selectedTag.value === '__untagged__') {
+            next = next.filter(profile => !(Array.isArray(profile.tags) && profile.tags.some(Boolean)));
+        } else if (selectedTag.value) {
             next = next.filter(profile => (profile.tags || []).includes(selectedTag.value));
         }
         if (!searchText.value) return next;

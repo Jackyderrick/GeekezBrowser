@@ -172,6 +172,9 @@ onMounted(async () => {
     display: flex;
     min-height: 0;
     overflow: hidden;
+    padding: 10px 12px 12px;
+    gap: 12px;
+    background: var(--canvas);
 }
 
 .workspace {
@@ -180,8 +183,11 @@ onMounted(async () => {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: 16px 20px 14px;
-    background: var(--canvas);
+    padding: 0;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
     overflow: hidden;
 }
 </style>

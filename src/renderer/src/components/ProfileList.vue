@@ -456,6 +456,7 @@ onUnmounted(() => {
     justify-content: center;
     gap: 6px;
     color: var(--text-muted);
+    border-top: 1px solid #EEF1F6;
 }
 
 .empty-icon {
@@ -489,9 +490,10 @@ onUnmounted(() => {
     min-height: 0;
     overflow: hidden;
     background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card);
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    border-top: 1px solid #EEF1F6;
 }
 
 .table-scroll {
@@ -866,7 +868,8 @@ onUnmounted(() => {
     grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
     grid-auto-rows: min-content;
     gap: 12px;
-    padding-bottom: 16px;
+    padding: 14px 20px 18px;
+    border-top: 1px solid #EEF1F6;
     overflow-y: auto;
     align-content: start;
 }
