@@ -41,6 +41,9 @@
             --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
             --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.03);
             --shadow-pop: 0 8px 24px rgba(24, 29, 38, 0.12), 0 2px 6px rgba(24, 29, 38, 0.06);
+            --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+            --motion-fast: 150ms;
+            --motion-base: 210ms;
         }
 
         * {
@@ -98,7 +101,9 @@
             border: 1px solid var(--border);
             border-radius: var(--radius-control);
             cursor: pointer;
-            transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.08s ease;
+            position: relative;
+            overflow: hidden;
+            transition: background-color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
         }
 
         button:hover:not(:disabled) {
@@ -107,8 +112,7 @@
         }
 
         button:active:not(:disabled) {
-            background: #EFF2F7;
-            transform: translateY(0.5px);
+            transform: scale(0.97);
         }
 
         button:disabled {
@@ -126,6 +130,15 @@
         button.primary:hover:not(:disabled) {
             background: var(--accent-hover);
             border-color: var(--accent-hover);
+            box-shadow: 0 4px 12px rgba(36, 104, 242, 0.24);
+            transform: translateY(-0.5px);
+        }
+
+        button.primary:active:not(:disabled) {
+            background: #1646B0;
+            border-color: #1646B0;
+            transform: scale(0.97);
+            box-shadow: none;
         }
 
         button.soft-danger {
@@ -182,6 +195,7 @@
             background: var(--input-bg);
             border: 1px solid var(--border);
             border-radius: var(--radius-control);
+            transition: border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
         }
 
         input:not([type="checkbox"]):not([type="radio"]):focus,
@@ -189,6 +203,7 @@
         select:focus {
             border-color: var(--accent);
             outline: none;
+            box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.12);
         }
 
         input[type="checkbox"],
@@ -211,6 +226,12 @@
 
         .modal-overlay.active {
             display: flex;
+            animation: modalOverlayFadeIn 170ms var(--ease-smooth) both;
+        }
+
+        .modal-overlay.active > .modal-content,
+        .modal-overlay.active > .cloud-card {
+            animation: modalPanelPopIn 220ms var(--ease-smooth) both;
         }
 
         .modal-content {
@@ -288,7 +309,13 @@
             color: var(--text-secondary);
             border-bottom: 2px solid transparent;
             cursor: pointer;
-            transition: color 0.16s ease, border-color 0.16s ease;
+            position: relative;
+            overflow: hidden;
+            transition: color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+        }
+
+        .tab-btn:active {
+            transform: scale(0.97);
         }
 
         .tab-btn:hover {
@@ -462,6 +489,66 @@
         .timezone-item:hover {
             background: var(--accent-soft);
             color: var(--accent);
+        }
+
+        .click-ripple {
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%) scale(0);
+            opacity: 0.32;
+            background: rgba(36, 104, 242, 0.22);
+            animation: clickRippleExpand 420ms var(--ease-smooth) forwards;
+        }
+
+        button.primary .click-ripple {
+            background: rgba(255, 255, 255, 0.36);
+        }
+
+        @keyframes clickRippleExpand {
+            from {
+                transform: translate(-50%, -50%) scale(0);
+                opacity: 0.38;
+            }
+
+            to {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 0;
+            }
+        }
+
+        @keyframes modalOverlayFadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        @keyframes modalPanelPopIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px) scale(0.97);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .click-ripple {
+                display: none;
+            }
+
+            .modal-overlay.active,
+            .modal-overlay.active > .modal-content,
+            .modal-overlay.active > .cloud-card {
+                animation: none;
+            }
         }
 
         ::-webkit-scrollbar {

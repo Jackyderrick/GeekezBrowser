@@ -223,6 +223,31 @@ watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
     border: 1px solid transparent;
     border-radius: 8px;
     justify-content: flex-start;
+    position: relative;
+    transition: background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-item::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 99px;
+    background: var(--accent);
+    opacity: 0;
+    transform: scaleY(0.4);
+    transition: opacity 0.18s var(--ease-smooth), transform 0.22s var(--ease-smooth);
+}
+
+.nav-item.active::before {
+    opacity: 1;
+    transform: scaleY(1);
+}
+
+.nav-item:active:not(:disabled) {
+    transform: scale(0.98);
 }
 
 .nav-item:hover:not(:disabled) {
@@ -243,6 +268,11 @@ watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
+    transition: transform 0.18s var(--ease-smooth);
+}
+
+.nav-item:hover .nav-icon {
+    transform: scale(1.06);
 }
 
 .nav-label {

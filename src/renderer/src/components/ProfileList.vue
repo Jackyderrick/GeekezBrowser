@@ -457,6 +457,7 @@ onUnmounted(() => {
     gap: 6px;
     color: var(--text-muted);
     border-top: 1px solid #EEF1F6;
+    animation: profileSurfaceFadeIn 150ms var(--ease-smooth) both;
 }
 
 .empty-icon {
@@ -494,6 +495,7 @@ onUnmounted(() => {
     border-radius: 0;
     box-shadow: none;
     border-top: 1px solid #EEF1F6;
+    animation: profileSurfaceFadeIn 150ms var(--ease-smooth) both;
 }
 
 .table-scroll {
@@ -532,6 +534,10 @@ onUnmounted(() => {
     vertical-align: middle;
     border-bottom: 1px solid #F0F2F7;
     overflow: hidden;
+}
+
+.profile-table tbody tr:not([aria-hidden="true"]) {
+    transition: background-color 0.14s ease;
 }
 
 .profile-table tbody tr:not([aria-hidden="true"]):hover {
@@ -872,6 +878,17 @@ onUnmounted(() => {
     border-top: 1px solid #EEF1F6;
     overflow-y: auto;
     align-content: start;
+    animation: profileSurfaceFadeIn 150ms var(--ease-smooth) both;
+}
+
+@keyframes profileSurfaceFadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
 }
 
 .context-menu {
@@ -883,6 +900,19 @@ onUnmounted(() => {
     border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: var(--shadow-pop);
+    animation: contextMenuPopIn 140ms var(--ease-smooth) both;
+}
+
+@keyframes contextMenuPopIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
 .context-item {

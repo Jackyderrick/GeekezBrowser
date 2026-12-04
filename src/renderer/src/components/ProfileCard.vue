@@ -159,12 +159,13 @@ function emitOpenMenu(event) {
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-card);
-    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    transition: border-color 0.2s var(--ease-smooth), box-shadow 0.2s var(--ease-smooth), transform 0.2s var(--ease-smooth);
 }
 
 .profile-card:hover {
     border-color: var(--border-strong);
-    box-shadow: 0 4px 14px rgba(24, 29, 38, 0.07);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    transform: translateY(-2px);
 }
 
 .profile-card.selected {
@@ -178,6 +179,16 @@ function emitOpenMenu(event) {
 
 .profile-card.running:hover {
     border-color: #75E0A7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-card {
+        transition: none;
+    }
+
+    .profile-card:hover {
+        transform: none;
+    }
 }
 
 .card-head {

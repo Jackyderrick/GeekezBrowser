@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：移除云账号中台节点设置并重设计浮起白卡工作台 shell T22，已验收推送至 origin/main）
+- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：完成点击水波纹、弹窗/菜单进场、侧栏指示条与卡片上浮微交互 T23，已验收推送至 origin/main）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
 - **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）与浮起白卡工作台/账号弹窗精简（T22）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）与点击微交互动效（T23）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-ILVQ-4P8.js` 806.54 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
@@ -18,6 +18,7 @@
 - [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
 - [x] 批量启动失败详情与仅重试失败环境（T21）已完成验收并推送
 - [x] 云账号弹窗移除服务器设置并完成浮起白卡工作台 shell 重设计（T22）已验收推送（Windows 实机 48px 顶栏/窗口按钮像素对齐待覆盖安装复核）
+- [x] 点击水波纹与弹窗/浮层/卡片丝滑动效（T23）已验收推送
 
 - [x] Phase 3 阶段 3（T16：Cloudflare `/api/ip-geo`、Fail-Closed 漂移阻断、新标签页 CDP 队列、高 DPI 屏幕与堆栈清理）已验收发版并部署线上 Worker
 - [x] Phase 4（T17：安装包瘦身、Cloudflare R2 内核按需热下载与 fingerprint-chromium 148 双引擎原生集成）已验收上线并推送
@@ -51,6 +52,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T23 点击水波纹与弹窗/浮层/列表丝滑动效）
+- **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T23`：新增 `src/renderer/src/utils/clickMotion.js` 全局幂等 `pointerdown` 委托（左键/减少动效/禁用态/`data-no-ripple`/极小控件过滤、单目标上限 2 个、`animationend`+460ms 双回收），在 `main.js` 挂载；`index.html` 补充 `--ease-smooth` 等变量、按钮涟漪容器、纯按压缩放（去除主色按钮灰闪）、输入框 3px 柔焦光环、`.modal-overlay.active` 淡入与弹窗面板弹入关键帧及 `prefers-reduced-motion`；`Sidebar.vue` 增加左侧激活强调条、`Toolbar.vue`/`ProfileList.vue`/`ProfileCard.vue` 完善控件按压、焦点光环、菜单/批处理栏弹入与卡片悬停轻盈上浮；虚拟滚动与 `content-visibility: auto` 未动。
+- **验证情况**：Antigravity 独立审计 7 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-ILVQ-4P8.js` 806.54 kB）；无头 Chromium 150 E2E `verify-t23-motion.mjs`（6/6，含涟漪生成/上限/零残留回收、`.search-clear` 绝对定位、弹窗关键帧动画与卡片图 `t23-cards-cn.png` 视觉审查）、`verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全部通过。
+- **交接说明**：T23 已推送 `origin/main`；可立即指挥 CodeBuddy 重新打包并覆盖安装含 `T22 + T23` 最新版客户端。
+
 ### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T22 移除服务器设置界面与浮起白卡工作台 shell 重设计）
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T22`：移除 `CloudAccountModal.vue` 中台节点/服务器设置抽屉及无用状态变量与样式；`src/main/index.js` 仅更新两处 `titleBarOverlay.height` 为 `47`；`index.html`、`App.vue`、`Header.vue`、`Sidebar.vue`、`useProfileStore.js`、`Toolbar.vue`、`ProfileList.vue` 升级为 48px 顶栏（含套餐/同步/语言/账号胶囊与 148px 窗口控制留白）、3 组导航独立白卡侧栏（仅 6 真实入口 + 紧凑配额条 + `FP Core 148`）、工作台标题旁 `+ 新建环境` CTA、横向「全部环境 / 未分组 / 标签」胶囊筛选、搜索清空与刷新按钮；对称新增 8 个中英文键（`725 = 725`）；完整保留 `T21` 批量重试与虚拟列表。
 - **验证情况**：Antigravity 独立审计 11 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动、`725 = 725` 缺失 `0 / 0`；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）；无头 Chromium 150 E2E `verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全过且三张截图目视审查无遮挡/溢出。
@@ -70,8 +76,3 @@
 - **完成内容**：验收 T20（`ProfileCard.vue` 按方案 A 重构为 8 位短 ID + 真实内核标签、`status-dot` 状态圆点与运行绿框、结构化浅灰信息面板分离协议徽标与 `display: block` 块级单行省略 `.proxy-host`、Cookie 摘要与最多 2 标签 + `+N`、可选备注预览、`打开`/`窗口置顶+关闭`/`编辑`/`⋯` 底栏并移除裸露垃圾桶按钮；`ProfileList.vue` 同步 `kernelSnapshot` 到 `kernelLabel` 并 `watch` 热更新、`resolveAnchorRect` 支持卡片坐标复用上下文菜单、`card-grid` 升至 `minmax(296px, 1fr)`）。提交推送 `origin/main` 并重打包含内置 `FP Core 148` + `T19` + `T20` 的完整离线版 `dist/GeekEZ Browser-1.8.2-x64.exe`。
 - **验证情况**：独立静态审计 2 文件 0 注释、无 BOM、确认无 `handleDelete` 且 `.proxy-host` 为 `display: block`、内置 `resources/kernels/fingerprint-chromium-148.0.7778.215-win32-x64` 完备；结合 WorkBuddy 双视口无头渲染实测 86/86 通过（中英文单行、省略、热切 `Core 150` <-> `FP Core 148`、`⋯` 菜单视口内、0 溢出）、三端构建 `npm run build` 0 报错。
 - **交接说明**：T18/T19/T20 全部结单；待安装新版离线安装包完成实机验收。
-
-### 2026-12-03 | Antigravity → 结单（T19 验收通过并推送，修复右上角弹窗白块、ProgressModal 透底与左下角内核标签）
-- **完成内容**：验收 T19（`src/main/index.js` 将 `createWindow` 与 `set-title-bar-color` 的 `titleBarOverlay` 统一改为透明 `#00000000` / `height: 35`，`src/renderer/index.html` 将 `.modal-overlay` 下移至 `top: var(--titlebar-height)` 不遮挡顶栏，`ProgressModal.vue` 删除透明青色渐变改用实底 `var(--card-bg)` 与高对比琥珀警告条，`Sidebar.vue` 与 `main.js` 改读 `kernelSnapshot` 并 `watch` 设置页切换实时刷新 `FP Core 148`）。提交推送 `origin/main` 后签发 `ProfileCard.vue` 方案 A 重设计工单 `T20`。
-- **验证情况**：独立静态审计 5 文件 0 注释、无 BOM、两处 `titleBarOverlay` 参数校验全过、`npm run build` 三端 0 报错（`out/main/index.js` 460.06 kB）；结合 WorkBuddy 双视口无头实测 48/48 通过（`overlayTop=36`、实底 `rgb(255, 255, 255)`、Pinia 实时切换 `FP Core 148` <-> `Chromium 150`）。
-- **交接说明**：T19 已推送；转交 WorkBuddy 执行 `T20`（`ProfileCard.vue` 方案 A 重构 + `ProfileList.vue` 内核标签与 `⋯` 菜单复用），完成后打完整离线版 Windows x64 安装包。

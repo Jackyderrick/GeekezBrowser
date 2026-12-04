@@ -705,6 +705,11 @@ onUnmounted(() => {
     border: 1px solid var(--border);
     border-radius: 999px;
     white-space: nowrap;
+    transition: background-color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.tag-tab:active:not(:disabled) {
+    transform: scale(0.96);
 }
 
 .tag-tab:hover:not(:disabled) {
@@ -748,6 +753,12 @@ onUnmounted(() => {
     width: min(320px, 100%);
     flex: 0 1 320px;
     min-width: 180px;
+    border-radius: 999px;
+    transition: border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth), background-color 0.18s var(--ease-smooth);
+}
+
+.search-field:focus-within {
+    box-shadow: 0 0 0 3px rgba(36, 104, 242, 0.1);
 }
 
 .search-icon {
@@ -806,6 +817,12 @@ onUnmounted(() => {
     background: transparent;
     border: none;
     border-radius: 50%;
+    transition: color 0.18s var(--ease-smooth), background-color 0.18s var(--ease-smooth), opacity 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.search-clear:active:not(:disabled) {
+    opacity: 0.7;
+    transform: translateY(-50%) scale(0.9);
 }
 
 .search-clear:hover:not(:disabled) {
@@ -839,6 +856,11 @@ onUnmounted(() => {
     background: transparent;
     border: none;
     border-radius: 5px;
+    transition: background-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.view-button:active:not(:disabled) {
+    transform: scale(0.96);
 }
 
 .view-button:hover:not(:disabled) {
@@ -862,6 +884,11 @@ onUnmounted(() => {
     padding: 0 10px;
     font-size: 11.5px;
     font-weight: 500;
+    transition: background-color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.transfer-button:active:not(:disabled) {
+    transform: scale(0.96);
 }
 
 .transfer-menu {
@@ -875,6 +902,19 @@ onUnmounted(() => {
     border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: var(--shadow-pop);
+    animation: transferMenuDropIn 150ms var(--ease-smooth) both;
+}
+
+@keyframes transferMenuDropIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
 .transfer-item {
@@ -914,6 +954,11 @@ onUnmounted(() => {
     font-size: 11.5px;
     font-weight: 500;
     gap: 6px;
+    transition: background-color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.refresh-button:active:not(:disabled) {
+    transform: scale(0.96);
 }
 
 .refresh-icon {
@@ -943,6 +988,19 @@ onUnmounted(() => {
     background: #F2F7FF;
     border: 1px solid #D6E4FF;
     border-radius: 8px;
+    animation: batchBarSlideIn 170ms var(--ease-smooth) both;
+}
+
+@keyframes batchBarSlideIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .batch-info {

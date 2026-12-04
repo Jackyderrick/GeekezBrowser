@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import { setHostPlatform, setKernelMajorVersion } from './utils/fingerprintOptions'
 import { activeLanguage, syncActiveLanguage } from './utils/language'
+import { installClickMotion } from './utils/clickMotion'
 
 const app = createApp(App)
 
@@ -18,6 +19,8 @@ function translateKey(key) {
 
 window.t = translateKey
 app.config.globalProperties.$t = translateKey
+
+installClickMotion()
 
 app.use(createPinia())
 app.mount('#app')
