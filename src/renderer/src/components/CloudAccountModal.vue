@@ -19,7 +19,7 @@
                             </span>
                             <div class="cloud-brand-text">
                                 <div class="cloud-brand-line">
-                                    <span class="cloud-brand-name">GeekEZ</span>
+                                    <span class="cloud-brand-name">{{ t('appBrandShort') }}</span>
                                     <span class="cloud-brand-badge">{{ t('cloudBrandBadge') }}</span>
                                 </div>
                                 <p class="cloud-brand-pane-title">{{ t('cloudBrandPaneTitle') }}</p>
@@ -385,7 +385,7 @@ const maxDevices = computed(() => cloudAuthStore.maxDevices);
 const activeDeviceCount = computed(() => Number(cloudAuthStore.state.activeDeviceCount ?? 0));
 const deviceId = computed(() => cloudAuthStore.state.deviceId || '');
 const userEmail = computed(() => cloudAuthStore.state.user?.email || '');
-const userInitial = computed(() => (userEmail.value.charAt(0) || 'G').toUpperCase());
+const userInitial = computed(() => (userEmail.value.charAt(0) || 'W').toUpperCase());
 const secureStorageAvailable = computed(() => cloudAuthStore.state.secureStorageAvailable !== false);
 const currentProfileCount = computed(() => profileStore.profiles.length);
 const activeDevices = computed(() => cloudAuthStore.devices.filter((device) => device.revoked !== true));
@@ -609,6 +609,7 @@ onUnmounted(() => {
     font-weight: 700;
     letter-spacing: -0.2px;
     color: #0F172A;
+    white-space: nowrap;
 }
 
 .cloud-brand-badge {
@@ -619,6 +620,8 @@ onUnmounted(() => {
     font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.6px;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .cloud-brand-pane-title {

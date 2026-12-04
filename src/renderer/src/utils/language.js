@@ -17,5 +17,6 @@ export function syncActiveLanguage(language) {
     activeLanguage.value = effectiveLanguage;
     window.curLang = effectiveLanguage;
     document.documentElement.lang = effectiveLanguage === 'cn' ? 'zh-CN' : 'en';
+    document.title = effectiveLanguage === 'en' ? 'Waimao Fingerprint Browser' : '外贸指纹浏览器';
     return effectiveLanguage;
 }

@@ -495,7 +495,7 @@ async function handleBatchExportCookies() {
         const blobUrl = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = blobUrl;
-        link.download = `geekez-cookies-${Date.now()}.json`;
+        link.download = `waimao-cookies-${Date.now()}.json`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);

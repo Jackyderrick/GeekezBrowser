@@ -377,13 +377,13 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
             try {
                 responseBody = JSON.parse(responseText);
             } catch (parseError) {
-                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向 GeekEZ 云中台');
+                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向外贸指纹浏览器云中台');
             }
             if (!response.ok) {
-                return respondFailure('REQUEST_FAILED', `服务响应异常（HTTP ${response.status}），请确认地址指向 GeekEZ 云中台`);
+                return respondFailure('REQUEST_FAILED', `服务响应异常（HTTP ${response.status}），请确认地址指向外贸指纹浏览器云中台`);
             }
             if (responseBody?.ok !== true) {
-                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向 GeekEZ 云中台');
+                return respondFailure('INVALID_RESPONSE', '服务返回内容不是有效 JSON，请确认地址指向外贸指纹浏览器云中台');
             }
             const healthData = responseBody.data || {};
             return respondOk({

@@ -7,7 +7,7 @@
                     <path d="m9.2 12 2 2 3.6-3.8" />
                 </svg>
             </span>
-            <span class="brand-name">GeekEZ Browser</span>
+            <span class="brand-name">{{ $t('appBrandName') }}</span>
             <span v-if="appVersion" class="version-pill">v{{ appVersion }}</span>
             <button v-if="cloudAuthStore.isLoggedIn" class="plan-pill" type="button" @click="uiStore.openCloudAccount()">
                 <span class="plan-name">{{ planLabel }}</span>
@@ -67,7 +67,7 @@ const syncLabel = computed(() => (cloudAuthStore.isLoggedIn
 const planLabel = computed(() => cloudAuthStore.planName || 'Free');
 const quotaLimit = computed(() => cloudAuthStore.maxProfiles || 0);
 const accountEmail = computed(() => cloudAuthStore.state.user?.email || cloudAuthStore.state.user?.phone || '');
-const accountInitial = computed(() => (accountEmail.value.trim().charAt(0) || 'G').toUpperCase());
+const accountInitial = computed(() => (accountEmail.value.trim().charAt(0) || 'W').toUpperCase());
 
 function handleSyncClick() {
     if (!cloudAuthStore.isLoggedIn) {

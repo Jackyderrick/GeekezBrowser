@@ -15,7 +15,7 @@
   },
   "build": {
     "appId": "com.geekez.browser",
-    "productName": "GeekEZ Browser",
+    "productName": "外贸指纹浏览器",
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "directories": {
       "output": "dist"

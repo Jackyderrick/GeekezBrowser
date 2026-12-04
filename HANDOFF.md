@@ -4,18 +4,20 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：完成点击水波纹、弹窗/菜单进场、侧栏指示条与卡片上浮微交互 T23，已验收推送至 origin/main）
+- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：完成面向用户的产品名称统一更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」T24，已验收推送至 origin/main）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）与点击微交互动效（T23）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.17 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-ILVQ-4P8.js` 806.54 kB）。
+- **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）；`cloud/src/admin-console-page.js` 标题已更名为「外贸指纹浏览器管理后台」（待 `wrangler deploy` 上线）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）与全产品更名「外贸指纹浏览器」（T24）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.40 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-CAdTXtDW.js` 807.25 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
+- [ ] 如需同步线上后台与新版客户端安装包，执行 `cloud/` `wrangler deploy` 并重打安装 `dist/外贸指纹浏览器-1.8.2-x64.exe`。
 - [ ] 在 Windows Electron 窗口复核设置首次打开、大列表键盘操作及真实环境停止后的 Cookie 数量。
 - [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
+- [x] 面向用户的产品名称全面更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」（T24）已验收推送
 - [x] 批量启动失败详情与仅重试失败环境（T21）已完成验收并推送
 - [x] 云账号弹窗移除服务器设置并完成浮起白卡工作台 shell 重设计（T22）已验收推送（Windows 实机 48px 顶栏/窗口按钮像素对齐待覆盖安装复核）
 - [x] 点击水波纹与弹窗/浮层/卡片丝滑动效（T23）已验收推送
@@ -25,7 +27,7 @@
 - [x] Phase 4 补充（T18：完整离线包内置 `resources/kernels/` 优先级解析与版本排序，保留 R2 热更新能力）已验收推送
 - [x] UI 精修（T19：修复 Windows 右上角 `titleBarOverlay` 弹窗违和白块、`ProgressModal` 浅色背景透字与左下角 `FP Core 148` 版本显示）已验收推送
 - [x] UI 重设计（T20：`ProfileCard.vue` 方案 A 重构 + `ProfileList.vue` 真实内核标签与 `⋯` 菜单复用）已验收推送并重打完整离线安装包
-- [ ] 安装新版离线版 `dist/GeekEZ Browser-1.8.2-x64.exe` 实机验证内置 `FP Core 148` 零下载秒开启动、CreepJS/BrowserScan/Pixelscan 三站得分、右上角顶栏与 `ProgressModal`/`ProfileCard` 实机视觉效果
+- [ ] 重打并覆盖安装最新版 `dist/外贸指纹浏览器-1.8.2-x64.exe` 实机验证内置 `FP Core 148` 零下载秒开启动、CreepJS/BrowserScan/Pixelscan 三站得分与桌面端新品牌窗口/托盘显示
 - [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -52,6 +54,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T24 全产品更名外贸指纹浏览器 / Waimao Fingerprint Browser）
+- **完成内容**：由 Antigravity 派单给 CodeBuddy CLI 完成 `T24`：将 `package.json` `productName`、渲染层窗口标题（`index.html` + `language.js` 随中英文实时更新）、中英文 i18n（新增 `appBrandName`/`appBrandShort`/`guardBrandName`，更新帮助与云登录/注册/守护描述，对称 `728 = 728`）、`Header.vue`、`CloudAccountModal.vue`（单行不换行防折行）、`Toolbar.vue` 导出 Cookie 文件名、`src/main/index.js`（窗口/敏感导出/Guard manifest 与告警/托盘提示/导出默认前缀）、`profile-sync.js`、`.gksync` 过滤名、`cloud-auth.js` 提示、`guard/popup.html`、`guard/content-passwords.js`、`cloud/src/admin-console-page.js` 及 `resources/使用说明.txt`（共 15 文件）统一更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」。严格保留 `package.json` `name`/`appId`、`GeekEZ_PW_*`/`GeekEZ_PK_*`/`GeekEZ_CK_*`/`GKEZ` 密钥、`geekez_lang`、`GeekEZ-Sync`、`.geekez`/`.gksync`、`geekezAdminAccessToken`、`cloud/wrangler.toml` 与 `fingerprint.js`。
+- **验证情况**：Antigravity 独立审计 15 文件 0 越界、全 `BOM=False`、新增注释 `0`、受保护标识删除 `0`、`728 = 728`；`npm run build` 三端 0 报错（`out/main/index.js` 460.40 kB、`out/renderer/assets/index-CAdTXtDW.js` 807.25 kB）；纯单元云端测试 `ip-geo.mjs`（37/37）与 `kernel-routes.mjs`（62/62）通过；无头 Chromium 150 全套通过：`verify-t24-brand.mjs` 全过（CN/EN 标题与界面零 `GeekEZ`、`PRO CLOUD` 单行对齐、1040px `overflow=0`，4 张截图目视确认）、`verify-t22-ui.mjs`（9/9）、`verify-t23-motion.mjs`（6/6）、`verify-batch-launch.mjs`（10/10）。
+- **交接说明**：T24 已推送 `origin/main`；如同步线上与本地安装，可在 `cloud/` 执行 `wrangler deploy` 并重打 `dist/外贸指纹浏览器-1.8.2-x64.exe` 覆盖安装。
+
 ### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T23 点击水波纹与弹窗/浮层/列表丝滑动效）
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T23`：新增 `src/renderer/src/utils/clickMotion.js` 全局幂等 `pointerdown` 委托（左键/减少动效/禁用态/`data-no-ripple`/极小控件过滤、单目标上限 2 个、`animationend`+460ms 双回收），在 `main.js` 挂载；`index.html` 补充 `--ease-smooth` 等变量、按钮涟漪容器、纯按压缩放（去除主色按钮灰闪）、输入框 3px 柔焦光环、`.modal-overlay.active` 淡入与弹窗面板弹入关键帧及 `prefers-reduced-motion`；`Sidebar.vue` 增加左侧激活强调条、`Toolbar.vue`/`ProfileList.vue`/`ProfileCard.vue` 完善控件按压、焦点光环、菜单/批处理栏弹入与卡片悬停轻盈上浮；虚拟滚动与 `content-visibility: auto` 未动。
 - **验证情况**：Antigravity 独立审计 7 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-ILVQ-4P8.js` 806.54 kB）；无头 Chromium 150 E2E `verify-t23-motion.mjs`（6/6，含涟漪生成/上限/零残留回收、`.search-clear` 绝对定位、弹窗关键帧动画与卡片图 `t23-cards-cn.png` 视觉审查）、`verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全部通过。
@@ -71,8 +78,3 @@
 - 设置复用首页环境列表和启动设置快照。表格从 100 条起按视口渲染。卡片延后绘制屏外内容。停止事件更新单个环境的运行状态和 Cookie 数量。
 - 三端构建通过。隔离 Chromium 模拟 100/500 条数据，验证两种视图停止后无全表读取。表格滚动到底、筛选和全选通过。500 条表格清空搜索到第二帧由 354 ms 降至 36 ms。首次打开设置的冷启动数据波动较大。尚未验证真实 Electron 窗口。
 - **Antigravity 复核补修**：在 `useProfileStore.js` 抽出 `syncRuntimeState()`，在 `ProfileList.vue` 与 `ProfileCard.vue` 的 `handleClose` 中若 `stop()` 返回 falsy 则调用 `syncRuntimeState()` 自愈运行态（仍不调用 `get-profiles`）；虚拟表占位行排除 `:hover` 背景闪烁；`src/main/index.js` 改用 `seed?.items?.length` 防御链式读取；重跑 `npm run build` 三端 0 报错通过。
-
-### 2026-12-03 | Antigravity → 结单（T20 验收通过并推送，重打含内置 FP Core 148 的完整离线版 Windows x64 安装包）
-- **完成内容**：验收 T20（`ProfileCard.vue` 按方案 A 重构为 8 位短 ID + 真实内核标签、`status-dot` 状态圆点与运行绿框、结构化浅灰信息面板分离协议徽标与 `display: block` 块级单行省略 `.proxy-host`、Cookie 摘要与最多 2 标签 + `+N`、可选备注预览、`打开`/`窗口置顶+关闭`/`编辑`/`⋯` 底栏并移除裸露垃圾桶按钮；`ProfileList.vue` 同步 `kernelSnapshot` 到 `kernelLabel` 并 `watch` 热更新、`resolveAnchorRect` 支持卡片坐标复用上下文菜单、`card-grid` 升至 `minmax(296px, 1fr)`）。提交推送 `origin/main` 并重打包含内置 `FP Core 148` + `T19` + `T20` 的完整离线版 `dist/GeekEZ Browser-1.8.2-x64.exe`。
-- **验证情况**：独立静态审计 2 文件 0 注释、无 BOM、确认无 `handleDelete` 且 `.proxy-host` 为 `display: block`、内置 `resources/kernels/fingerprint-chromium-148.0.7778.215-win32-x64` 完备；结合 WorkBuddy 双视口无头渲染实测 86/86 通过（中英文单行、省略、热切 `Core 150` <-> `FP Core 148`、`⋯` 菜单视口内、0 溢出）、三端构建 `npm run build` 0 报错。
-- **交接说明**：T18/T19/T20 全部结单；待安装新版离线安装包完成实机验收。

@@ -221,14 +221,14 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
     register('config-sync-history', () => sync.history());
     register('config-sync-restore', input => sync.restore(input.version));
     register('config-sync-export', async input => {
-        const { filePath } = await dialog.showSaveDialog({ defaultPath: `GeekEZ_Config_${Date.now()}.gksync`, filters: [{ name: 'GeekEZ encrypted configuration', extensions: ['gksync'] }] });
+        const { filePath } = await dialog.showSaveDialog({ defaultPath: `Waimao_Config_${Date.now()}.gksync`, filters: [{ name: '外贸指纹浏览器加密配置', extensions: ['gksync'] }] });
         if (!filePath) return { cancelled: true };
         const buffer = await sync.exportFile(input.passphrase);
         await fs.writeFile(filePath, buffer, { mode: 0o600 });
         return { path: filePath };
     });
     register('config-sync-import-preview', async input => {
-        const { filePaths } = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GeekEZ encrypted configuration', extensions: ['gksync'] }] });
+        const { filePaths } = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: '外贸指纹浏览器加密配置', extensions: ['gksync'] }] });
         if (!filePaths?.length) return { cancelled: true };
         if ((await fs.stat(filePaths[0])).size > MAX_BYTES) throw syncError('syncTooLarge');
         return sync.previewImport(await fs.readFile(filePaths[0]), input.passphrase);

@@ -3015,8 +3015,8 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
             success: true,
             data: encrypted.toString('base64'),
             filename: selection.selectedAll
-                ? `GeekEZ_FullBackup_${Date.now()}.geekez`
-                : `GeekEZ_FullBackup_Selected_${Date.now()}.geekez`,
+                ? `Waimao_FullBackup_${Date.now()}.geekez`
+                : `Waimao_FullBackup_Selected_${Date.now()}.geekez`,
             profileCount: selectedProfiles.length
         };
     }
@@ -3061,8 +3061,8 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
             success: true,
             data: yamlStr,
             filename: selection.selectedAll
-                ? `GeekEZ_Profiles_${Date.now()}.yaml`
-                : `GeekEZ_Profiles_Selected_${Date.now()}.yaml`,
+                ? `Waimao_Profiles_${Date.now()}.yaml`
+                : `Waimao_Profiles_Selected_${Date.now()}.yaml`,
             profileCount: selectedProfiles.length
         };
     }
@@ -3202,7 +3202,7 @@ ipcMain.handle('copy-api-export-token', async (event) => {
         defaultId: 0,
         cancelId: 0,
         noLink: true,
-        title: 'GeekEZ Browser · 敏感导出授权',
+        title: '外贸指纹浏览器 · 敏感导出授权',
         message: '导出授权令牌可以读取环境指纹、Cookie、浏览器数据和 Guard 密码。',
         detail: '仅复制给你信任的本地自动化程序。令牌 5 分钟后失效；导出请求仍需公共 API 令牌。'
     });
@@ -3745,22 +3745,23 @@ function resolveWindowIconPath() {
 
 function buildTrayTooltip() {
     const lang = resolveSettingsUiLanguage(readSettingsSync());
+    const brandName = lang === 'en' ? 'Waimao Fingerprint Browser' : '外贸指纹浏览器';
     const launchingCount = launchingProfiles.size;
     const runningCount = Object.keys(activeProcesses).length;
 
     if (launchingCount > 0) {
         return lang === 'en'
-            ? `GeekEZ Browser · ${launchingCount} starting · ${runningCount} running`
-            : `GeekEZ Browser · ${launchingCount} 个启动中 · ${runningCount} 个运行中`;
+            ? `${brandName} · ${launchingCount} starting · ${runningCount} running`
+            : `${brandName} · ${launchingCount} 个启动中 · ${runningCount} 个运行中`;
     }
 
     if (runningCount > 0) {
         return lang === 'en'
-            ? `GeekEZ Browser · ${runningCount} running`
-            : `GeekEZ Browser · ${runningCount} 个运行中`;
+            ? `${brandName} · ${runningCount} running`
+            : `${brandName} · ${runningCount} 个运行中`;
     }
 
-    return 'GeekEZ Browser';
+    return brandName;
 }
 
 async function refreshTrayMenu(popUp = false) {
@@ -3801,7 +3802,7 @@ function createWindow() {
     const materialOptions = getMainWindowMaterialOptions(process.platform, systemVersion);
     const win = new BrowserWindow({
         width: 1280, height: 800, minWidth: 1040, minHeight: 640,
-        title: "GeekEZ Browser",
+        title: '外贸指纹浏览器',
         icon: resolveWindowIconPath(),
         ...(process.platform !== 'darwin'
             ? { titleBarOverlay: { color: '#00000000', symbolColor: '#1D2129', height: 47 } }
@@ -3869,7 +3870,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
     const extDir = path.join(profilePath, 'extension');
     await fs.ensureDir(extDir);
     const runtime = passkeyRuntimes.get(profileId);
-    if (!runtime) throw new Error('GeekEZ Guard runtime is not ready');
+    if (!runtime) throw new Error('Waimao Guard runtime is not ready');
     runtime.extensionOrigin = extensionOriginForPath(await fs.realpath(extDir));
 
     // 读取已保存的密码 (解密)
@@ -3879,7 +3880,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
     const syncState = fs.existsSync(syncStateFile) ? await fs.readJson(syncStateFile) : null;
 
     if (!Number.isInteger(internalApiPort) || internalApiPort <= 0) {
-        throw new Error('GeekEZ Guard internal service is not ready');
+        throw new Error('Waimao Guard internal service is not ready');
     }
     const apiPort = internalApiPort;
     const apiToken = passkeyRuntimes.get(profileId)?.token || '';
@@ -3894,7 +3895,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
 
     const manifest = {
         manifest_version: 3,
-        name: "GeekEZ Guard",
+        name: "外贸指纹浏览器守护",
         version: "1.3.1",
         description: "Privacy & Password Protection",
         permissions: ["storage", "activeTab"],
@@ -5356,7 +5357,7 @@ ipcMain.handle('export-selected-data', async (e, { type, profileIds }) => {
     const typeNames = { all: 'profiles', profiles: 'profiles', proxies: 'proxies' };
     const { filePath } = await dialog.showSaveDialog({
         title: 'Export Data',
-        defaultPath: `GeekEZ_Backup_${typeNames[type] || type}_${Date.now()}.yaml`,
+        defaultPath: `Waimao_Backup_${typeNames[type] || type}_${Date.now()}.yaml`,
         filters: [{ name: 'YAML', extensions: ['yml', 'yaml'] }]
     });
 
@@ -5371,8 +5372,8 @@ ipcMain.handle('export-selected-data', async (e, { type, profileIds }) => {
 ipcMain.handle('select-save-full-backup', async () => {
     const { filePath } = await dialog.showSaveDialog({
         title: 'Export Full Backup',
-        defaultPath: `GeekEZ_FullBackup_${Date.now()}.geekez`,
-        filters: [{ name: 'GeekEZ Backup', extensions: ['geekez'] }]
+        defaultPath: `Waimao_FullBackup_${Date.now()}.geekez`,
+        filters: [{ name: '外贸指纹浏览器备份', extensions: ['geekez'] }]
     });
     return filePath || null;
 });
@@ -5507,7 +5508,7 @@ ipcMain.handle('get-import-progress', () => {
 ipcMain.handle('select-backup-file', async () => {
     const { filePaths } = await dialog.showOpenDialog({
         properties: ['openFile'],
-        filters: [{ name: 'GeekEZ Backup', extensions: ['geekez'] }]
+        filters: [{ name: '外贸指纹浏览器备份', extensions: ['geekez'] }]
     });
 
     if (!filePaths || filePaths.length === 0) {
@@ -6806,7 +6807,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             } catch (failure) {
                 passkeyRuntime.storageError = true;
                 passkeyRuntime.apiRevoked = true;
-                void dialog.showMessageBox({ type: 'error', title: 'GeekEZ Guard', message: '环境 Passkey 数据保存失败，请勿切换终端', detail: '待保存数据仍保留在当前主体内存中，请修复磁盘问题后重新启动环境。' });
+                void dialog.showMessageBox({ type: 'error', title: '外贸指纹浏览器守护', message: '环境 Passkey 数据保存失败，请勿切换终端', detail: '待保存数据仍保留在当前主体内存中，请修复磁盘问题后重新启动环境。' });
             }
             if (activeProcesses[profileId]?.browser === browser) {
                 const proc = activeProcesses[profileId];
@@ -7153,7 +7154,7 @@ app.on('before-quit', event => {
         event.preventDefault();
         if (launchingProfiles.size) {
             isAppQuitting = false;
-            void dialog.showMessageBox({ type: 'info', title: 'GeekEZ Guard', message: '环境仍在启动，请等待启动完成后再退出' });
+            void dialog.showMessageBox({ type: 'info', title: '外贸指纹浏览器守护', message: '环境仍在启动，请等待启动完成后再退出' });
             return;
         }
         if (drainingPasskeys) return;
@@ -7169,7 +7170,7 @@ app.on('before-quit', event => {
         }).catch(async failure => {
             drainingPasskeys = false;
             isAppQuitting = false;
-            await dialog.showMessageBox({ type: 'error', title: 'GeekEZ Guard', message: 'Passkey 数据尚未安全保存，已取消退出', detail: failure.message });
+            await dialog.showMessageBox({ type: 'error', title: '外贸指纹浏览器守护', message: 'Passkey 数据尚未安全保存，已取消退出', detail: failure.message });
         });
         return;
     }

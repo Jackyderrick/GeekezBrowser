@@ -130,7 +130,7 @@
                 chrome.runtime.sendMessage({ type, ...payload }, response => {
                     const error = chrome.runtime.lastError;
                     if (error || !response || response.success === false) {
-                        reject(new Error(error?.message || response?.error || 'GeekEZ is unavailable'));
+                        reject(new Error(error?.message || response?.error || 'Waimao Guard is unavailable'));
                     } else resolve(response);
                 });
             } catch (error) { reject(error); }
@@ -247,7 +247,7 @@
     }
 
     function reportError(control, error, explicit) {
-        control.button.title = 'GeekEZ: ' + error.message;
+        control.button.title = 'Waimao Guard: ' + error.message;
         if (explicit) {
             const panel = openMenu(control.button);
             const text = document.createElement('p');
@@ -308,7 +308,7 @@
         }
         control.kind = kind;
         control.group = group;
-        const title = kind === 'otp' ? 'GeekEZ: Fill 2FA code' : 'GeekEZ: Fill password';
+        const title = kind === 'otp' ? 'Waimao Guard: Fill 2FA code' : 'Waimao Guard: Fill password';
         control.button.title = title;
         control.button.setAttribute('aria-label', title);
         const rect = input.getBoundingClientRect();

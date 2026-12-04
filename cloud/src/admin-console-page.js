@@ -5,7 +5,7 @@ const ADMIN_CONSOLE_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GeekEZ 管理后台</title>
+<title>外贸指纹浏览器管理后台</title>
 <style>
 :root { color-scheme: light; }
 html, body, div, header, main, section, form, table, thead, tbody, tr, th, td, p, h1, h2, span, label, button, input, select, textarea { box-sizing: border-box; }
@@ -51,7 +51,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
 </head>
 <body>
 <header>
-  <h1>GeekEZ 管理后台</h1>
+  <h1>外贸指纹浏览器管理后台</h1>
   <div>
     <span class="session-label" id="sessionLabel">未登录</span>
     <button type="button" class="secondary hidden" id="logoutButton">退出登录</button>
