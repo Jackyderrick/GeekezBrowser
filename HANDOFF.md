@@ -4,17 +4,17 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-04（Antigravity + CodeBuddy CLI：完成面向用户的产品名称统一更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」T24，已验收推送至 origin/main）
+- **最后更新**：2026-12-05（Antigravity + CodeBuddy CLI：完成 `cloud/` 线上 Worker 部署与 `dist/外贸指纹浏览器-1.8.2-x64.exe` 打包升级安装至 `E:\`）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已上线并完成 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo` 与 `T17` `GET /api/kernels/manifest` + `HEAD/GET /api/kernels/download/:kernelId`（Worker 版本 `c43ddfbf-7b19-4c23-a570-10bec9f8d583`，R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节，线上已实测 `HEAD 200` 与 `Range 206` 返回 ZIP 魔数 `504b0304`）；`cloud/src/admin-console-page.js` 标题已更名为「外贸指纹浏览器管理后台」（待 `wrangler deploy` 上线）。
+- **后端状态**：`cloud/` 已部署上线（Worker 版本 `f2fc55b1-e4db-4218-99de-95079e104772`，含 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo`、`T17` `/api/kernels/manifest` + `/api/kernels/download/:kernelId` 及 `T24` `/admin` 页面标题「外贸指纹浏览器管理后台」；R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节）。
 - **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）与全产品更名「外贸指纹浏览器」（T24）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
 - **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.40 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-CAdTXtDW.js` 807.25 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
-- [ ] 如需同步线上后台与新版客户端安装包，执行 `cloud/` `wrangler deploy` 并重打安装 `dist/外贸指纹浏览器-1.8.2-x64.exe`。
+- [x] 已完成 `cloud/` Worker 部署（版本 `f2fc55b1-e4db-4218-99de-95079e104772`）并打包安装 `dist/外贸指纹浏览器-1.8.2-x64.exe` 至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`（`userData` 目录 `geekez-browser` 完整保留）。
 - [ ] 在 Windows Electron 窗口复核设置首次打开、大列表键盘操作及真实环境停止后的 Cookie 数量。
 - [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
 - [x] 面向用户的产品名称全面更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」（T24）已验收推送
@@ -27,7 +27,7 @@
 - [x] Phase 4 补充（T18：完整离线包内置 `resources/kernels/` 优先级解析与版本排序，保留 R2 热更新能力）已验收推送
 - [x] UI 精修（T19：修复 Windows 右上角 `titleBarOverlay` 弹窗违和白块、`ProgressModal` 浅色背景透字与左下角 `FP Core 148` 版本显示）已验收推送
 - [x] UI 重设计（T20：`ProfileCard.vue` 方案 A 重构 + `ProfileList.vue` 真实内核标签与 `⋯` 菜单复用）已验收推送并重打完整离线安装包
-- [ ] 重打并覆盖安装最新版 `dist/外贸指纹浏览器-1.8.2-x64.exe` 实机验证内置 `FP Core 148` 零下载秒开启动、CreepJS/BrowserScan/Pixelscan 三站得分与桌面端新品牌窗口/托盘显示
+- [ ] 在新版实机桌面客户端运行 `外贸指纹浏览器.exe` 验证内置 `FP Core 148` 零下载秒开启动、CreepJS/BrowserScan/Pixelscan 三站得分与新品牌窗口/托盘/Guard 弹窗显示
 - [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
@@ -52,7 +52,14 @@
 - 渲染层国际化由 `src/renderer/src/utils/language.js` 的 `activeLanguage` `ref` 驱动，并在 `main.js` 挂载前包裹 `window.t` 与 `$t`；`i18n.js` 使用 `Object.prototype.hasOwnProperty.call` 判断键存在性（T13 修复）。
 - **Phase 4 双引擎与热下载约束（T17）**：主引擎锁定 `adryfish/fingerprint-chromium 148.0.7778.215`（实测 `150.0.7871.186` 触发 Canvas `SIGSEGV` 崩溃）；`kernel-manager.js` 须在 `electron.vite.config.js` 登记；`download-kernel` 与 `get-kernel-status` 严禁放进 `runProfileApiTask`；`resolveGeolocationPayload` 拒绝 `null`/空串/布尔值防误落 `(0, 0)`；Windows 内置 `tar.exe` 须以 `cwd=stagingDir` 配相对路径解压；`package.json` 必须排除 `!resources/puppeteer` 与 `!scripts` 并通过 `scripts/after-pack.js` 裁剪 Electron 语言包（只留 `en-US.pak` 与 `zh-CN.pak`）。
 
+- 本机 `wrangler` CLI 内的 Node `undici` 默认不读取 Windows 系统代理，执行部署或登录校验证前需先设置 `$env:HTTPS_PROXY='http://127.0.0.1:10808'`、`$env:HTTP_PROXY='http://127.0.0.1:10808'` 与 `$env:WRANGLER_SEND_METRICS='false'`；若从旧版 `GeekEZ Browser` 升级至更名后的 `外贸指纹浏览器`，需先静默卸载旧安装目录下的卸载器（`/currentuser /S`，禁传 `--delete-app-data`），再静默安装新版至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`。
+
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-05 | Antigravity + CodeBuddy CLI → 结单（T24 线上 Worker 部署与 v1.8.2 更名版打包安装）
+- **完成内容**：由 Antigravity 派单给 CodeBuddy CLI 完成两项上线动作：（1）在 `cloud/` 显式配置本地代理 `127.0.0.1:10808` 部署 `geekez-cloud-api`（Version `f2fc55b1-e4db-4218-99de-95079e104772`）；（2）编译打包 `dist/外贸指纹浏览器-1.8.2-x64.exe`（290,536,764 字节，SHA-256 `42ABAEA9928587A0836A908775CDAA21E7B2F262B6DB7B5DFD35C019C4DA09F5`），安全确认无 `chrome.exe`/`xray.exe` 子进程后结束旧客户端、静默卸载旧 `GeekEZ Browser`（保留 `%APPDATA%\geekez-browser`）并静默安装新版至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`。
+- **验证情况**：Antigravity 独立实测：`https://geekez-cloud-api.power.workers.dev/admin` 返回 `200`（含「外贸指纹浏览器管理后台」与 `geekezAdminAccessToken`）、`/api/health` 返回 `200 {"ok":true,"data":{"status":"healthy","plansCount":3}}`、内核下载 `HEAD` 返回 `200` / `189767686`；安装版与 `dist/win-unpacked` `resources/app.asar` SHA-256 一致（`78B01AA9DB52DDAED65BB64CCF2FA1156B28A2BBF04291D427FEFC809B8961FF`）；内置 `FP Core 148` `chrome.exe`、`外贸指纹浏览器.exe`、桌面与开始菜单新快捷方式、卸载注册表 `外贸指纹浏览器 1.8.2` 及 `%APPDATA%\geekez-browser` 全部完整存在，C 盘零残留，仓库代码零改动。
+- **交接说明**：云端与本地桌面安装包均已更新；待用户双点击桌面新快捷方式实机目视确认 48px 顶栏、新品牌窗口标题与托盘/扩展显示。
 
 ### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T24 全产品更名外贸指纹浏览器 / Waimao Fingerprint Browser）
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI 完成 `T24`：将 `package.json` `productName`、渲染层窗口标题（`index.html` + `language.js` 随中英文实时更新）、中英文 i18n（新增 `appBrandName`/`appBrandShort`/`guardBrandName`，更新帮助与云登录/注册/守护描述，对称 `728 = 728`）、`Header.vue`、`CloudAccountModal.vue`（单行不换行防折行）、`Toolbar.vue` 导出 Cookie 文件名、`src/main/index.js`（窗口/敏感导出/Guard manifest 与告警/托盘提示/导出默认前缀）、`profile-sync.js`、`.gksync` 过滤名、`cloud-auth.js` 提示、`guard/popup.html`、`guard/content-passwords.js`、`cloud/src/admin-console-page.js` 及 `resources/使用说明.txt`（共 15 文件）统一更名为「外贸指纹浏览器」/「Waimao Fingerprint Browser」。严格保留 `package.json` `name`/`appId`、`GeekEZ_PW_*`/`GeekEZ_PK_*`/`GeekEZ_CK_*`/`GKEZ` 密钥、`geekez_lang`、`GeekEZ-Sync`、`.geekez`/`.gksync`、`geekezAdminAccessToken`、`cloud/wrangler.toml` 与 `fingerprint.js`。
@@ -73,8 +80,3 @@
 - **完成内容**：新增 `src/renderer/src/utils/batchLaunch.js` 清理 IPC 报错前缀、按授权/IP 漂移/IP 探测/内核/缺失/代理/常规失败分类并合并多轮重试结果；修改 `Toolbar.vue` 复用 `handleBatchLaunch` 与 `profileService.launchBatch` 逐项结果，在部分或全部失败时弹出 `z-index: 980` 失败结果弹窗，逐条展示环境名称、短 ID、失败原因、可执行下一步与快捷动作按钮（打开账号/编辑环境/内核设置），支持仅向仍失败环境发送重试、初始/重试双阶段保留授权检查与 `batchBusy` 防连击；对称新增 24 个中英文 i18n 键（`717 = 717`）。
 - **验证情况**：无头 Chromium 150 E2E 10/10 通过（`pageerror=0`、`overflow=0`）：未登录拦截、20 项全成含快速连击去重（20 次调用）、20 项 2 失败（代理异常 + IP 漂移格式化）、中英文实时切换、编辑环境叠加层、仅重试 2 项且复败留 1 项、重试二次鉴权拦截、最终全部恢复、全失败内核动作跳设置页与缺失环境隐藏编辑；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）；`BOM=False`、`src/` 0 新增注释、水印零改动。
 - **交接说明**：T21 已结单并推送 `origin/main`；候选待办保留首页同步异常入口与脱敏诊断摘要；Windows Electron 实机性能复核仍待完成。
-
-### 2026-12-03 | Codex + Antigravity → 验收提交（设置与环境列表性能）
-- 设置复用首页环境列表和启动设置快照。表格从 100 条起按视口渲染。卡片延后绘制屏外内容。停止事件更新单个环境的运行状态和 Cookie 数量。
-- 三端构建通过。隔离 Chromium 模拟 100/500 条数据，验证两种视图停止后无全表读取。表格滚动到底、筛选和全选通过。500 条表格清空搜索到第二帧由 354 ms 降至 36 ms。首次打开设置的冷启动数据波动较大。尚未验证真实 Electron 窗口。
-- **Antigravity 复核补修**：在 `useProfileStore.js` 抽出 `syncRuntimeState()`，在 `ProfileList.vue` 与 `ProfileCard.vue` 的 `handleClose` 中若 `stop()` 返回 falsy 则调用 `syncRuntimeState()` 自愈运行态（仍不调用 `get-profiles`）；虚拟表占位行排除 `:hover` 背景闪烁；`src/main/index.js` 改用 `seed?.items?.length` 防御链式读取；重跑 `npm run build` 三端 0 报错通过。
