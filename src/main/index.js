@@ -3943,7 +3943,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
 
 app.whenReady().then(async () => {
     cloudAuth = createCloudAuth({
-        app, safeStorage, ipcMain,
+        app, safeStorage, ipcMain, shell,
         broadcast: (channel, payload) => BrowserWindow.getAllWindows().forEach(win => {
             if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
         })

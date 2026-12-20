@@ -734,6 +734,23 @@ const enTranslations = {
     appBrandName: "Waimao Fingerprint Browser",
     appBrandShort: "Waimao",
     guardBrandName: "Waimao Guard",
+    cloudUpgradeTitle: "Upgrade & Renew",
+    cloudUpgradeSubtitle: "Entitlement activates automatically after payment",
+    cloudPayNow: "Proceed to Cashier",
+    cloudPayCreating: "Creating order...",
+    cloudPaymentNotReady: "Online cashier is not configured yet. Use a redeem code below.",
+    cloudNoOffers: "No plans available",
+    cloudOfferDaysUnit: "d",
+    cloudOfferProfilesUnit: " profiles",
+    cloudOfferDevicesUnit: " devices",
+    cloudOfferSyncUnit: "sync",
+    cloudPendingOrderTitle: "Awaiting Payment",
+    cloudOrderNoLabel: "Order",
+    cloudReopenCashier: "Reopen Cashier",
+    cloudPaidCheckNow: "I Paid, Refresh Plan",
+    cloudOrderPaidSuccess: "Payment confirmed. Your plan is now active.",
+    cloudOrderStillPending: "Payment not confirmed yet. Please retry shortly.",
+    cloudCheckoutOpened: "Cashier opened in your browser. Plan updates automatically after payment.",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

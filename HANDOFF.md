@@ -4,16 +4,20 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-05（Antigravity + CodeBuddy CLI：完成 `cloud/` 线上 Worker 部署与 `dist/外贸指纹浏览器-1.8.2-x64.exe` 打包升级安装至 `E:\`）
+- **最后更新**：2026-12-20（Antigravity：完成 T25 外贸指纹浏览器独立收银闭环、自定义域名 `browser-api.ddda.dpdns.org` 绑定、远端 D1 迁移 `0003` 与线上 Worker 部署）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已部署上线（Worker 版本 `f2fc55b1-e4db-4218-99de-95079e104772`，含 T8 安全加固、远端 D1 迁移 `0002`、`T16` `/api/ip-geo`、`T17` `/api/kernels/manifest` + `/api/kernels/download/:kernelId` 及 `T24` `/admin` 页面标题「外贸指纹浏览器管理后台」；R2 存储桶 `geekez-sync` 已托管 `releases/kernels/fingerprint-chromium-148.0.7778.215-win32-x64.zip` 189,767,686 字节）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）与全产品更名「外贸指纹浏览器」（T24）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/index.js` 460.40 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-CAdTXtDW.js` 807.25 kB）。
+- **后端状态**：`cloud/` 已部署上线（Worker 版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，已绑定自定义域名 `https://browser-api.ddda.dpdns.org` 并保留 `workers.dev` 兼容；远端 D1 已应用 `0003_cashier_orders.sql`，预置 6 档可后台改价套餐并支持易支付聚合收银台订单与幂等回调；待写入 3 个支付 Secret `PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY` 后即刻开通线上收款）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）、全产品更名「外贸指纹浏览器」（T24）与收银下单升级闭环（T25）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/cloud-auth.js` 23.00 kB、`out/main/index.js` 460.41 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-DndrTYC3.js` 821.32 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
+- [ ] 在 `cloud/` 写入 3 个易支付商户 Secret（`PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY`），并在 `https://browser-api.ddda.dpdns.org/admin` 调整真实售价后测试首笔真实支付。
+- [ ] 重打并覆盖安装含 T25 收银面板与新默认域名的 `dist/外贸指纹浏览器-1.8.2-x64.exe`（待配置完支付 Secret 与确认定价后执行）。
+- [ ] 若后续继续派单 CodeBuddy CLI，需先在本机终端运行 `codebuddy /login` 刷新已过期的登录令牌。
+- [x] 打通外贸指纹浏览器独立收银链路与自定义域名 `browser-api.ddda.dpdns.org`（T25）已验收上线并推送
 - [x] 已完成 `cloud/` Worker 部署（版本 `f2fc55b1-e4db-4218-99de-95079e104772`）并打包安装 `dist/外贸指纹浏览器-1.8.2-x64.exe` 至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`（`userData` 目录 `geekez-browser` 完整保留）。
 - [ ] 在 Windows Electron 窗口复核设置首次打开、大列表键盘操作及真实环境停止后的 Cookie 数量。
 - [ ] 候选功能：首页同步异常入口与脱敏诊断摘要。
@@ -56,6 +60,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-20 | Antigravity → 结单（T25 易支付聚合收银台闭环、自定义域名与后台改价上线）
+- **完成内容**：因 CodeBuddy CLI 返回 `401 Authentication required`，由 Antigravity 按 `WORKORDER.md` 接管执行并验收 `T25`（零改动 `wlbpg-subscription-portal`）：新增 `cloud/migrations/0003_cashier_orders.sql`（`plan_offers` 6 档月/季/年 SKU + `payment_orders`）、`cloud/src/epay-crypto.js`（纯 JS RFC 1321 MD5 与常量时间验签）、`cloud/src/payment-routes.js`（`GET /api/plans`、`POST /api/orders` `FB` 前缀、`GET /api/orders/:orderNo`、`GET /pay/:orderNo` 聚合收银台自动跳转、`GET/POST /api/payment/notify` 原子幂等发权与防降级套利、`GET /api/payment/return` 与可选 VoceChat 通知）、`cloud/test/payment-flow.mjs`；更新 `cloud/wrangler.toml` 绑定自定义域名 `browser-api.ddda.dpdns.org`；`admin-routes.js` 与 `admin-console-page.js` 增加套餐改价与订单记录面板；客户端 `cloud-auth.js` 默认地址切至 `https://browser-api.ddda.dpdns.org`（自动迁移旧 `workers.dev` 配置）并新增 4 个收银 IPC 通道（同源校验后调 `shell.openExternal`）；`useCloudAuthStore.js` 与 `CloudAccountModal.vue` 上线「套餐升级与续费」选档、下单、待付提示、3 秒静默轮询与即时权益刷新，中英文对称新增 17 键（`745 = 745`）。
+- **验证情况**：16 文件全 `BOM=False`、新增注释 `0`、i18n `745 = 745`（缺失 `0 / 0`）；`payment-flow.mjs` `50/50`、`ip-geo.mjs` `37/37`、`kernel-routes.mjs` `62/62` 全过；`npm run build` 三端 0 报错；无头 Chromium 150 全套通过（`verify-t25-cashier.mjs` + 2 张截图目视确认、`verify-t24-brand.mjs`、`verify-t22-ui.mjs`、`verify-t23-motion.mjs`、`verify-batch-launch.mjs`）；远端 D1 已应用 `0003_cashier_orders.sql`，Worker 部署版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，实测 `https://browser-api.ddda.dpdns.org/api/health`、`/api/plans`、`/admin` 均返回 `200`。
+- **交接说明**：待用户补齐 3 个支付 Secret（`PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY`）并在后台调整真实售价后即可开启线上收款并重打客户端安装包。
+
 ### 2026-12-05 | Antigravity + CodeBuddy CLI → 结单（T24 线上 Worker 部署与 v1.8.2 更名版打包安装）
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI 完成两项上线动作：（1）在 `cloud/` 显式配置本地代理 `127.0.0.1:10808` 部署 `geekez-cloud-api`（Version `f2fc55b1-e4db-4218-99de-95079e104772`）；（2）编译打包 `dist/外贸指纹浏览器-1.8.2-x64.exe`（290,536,764 字节，SHA-256 `42ABAEA9928587A0836A908775CDAA21E7B2F262B6DB7B5DFD35C019C4DA09F5`），安全确认无 `chrome.exe`/`xray.exe` 子进程后结束旧客户端、静默卸载旧 `GeekEZ Browser`（保留 `%APPDATA%\geekez-browser`）并静默安装新版至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`。
 - **验证情况**：Antigravity 独立实测：`https://geekez-cloud-api.power.workers.dev/admin` 返回 `200`（含「外贸指纹浏览器管理后台」与 `geekezAdminAccessToken`）、`/api/health` 返回 `200 {"ok":true,"data":{"status":"healthy","plansCount":3}}`、内核下载 `HEAD` 返回 `200` / `189767686`；安装版与 `dist/win-unpacked` `resources/app.asar` SHA-256 一致（`78B01AA9DB52DDAED65BB64CCF2FA1156B28A2BBF04291D427FEFC809B8961FF`）；内置 `FP Core 148` `chrome.exe`、`外贸指纹浏览器.exe`、桌面与开始菜单新快捷方式、卸载注册表 `外贸指纹浏览器 1.8.2` 及 `%APPDATA%\geekez-browser` 全部完整存在，C 盘零残留，仓库代码零改动。
@@ -75,8 +84,3 @@
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T22`：移除 `CloudAccountModal.vue` 中台节点/服务器设置抽屉及无用状态变量与样式；`src/main/index.js` 仅更新两处 `titleBarOverlay.height` 为 `47`；`index.html`、`App.vue`、`Header.vue`、`Sidebar.vue`、`useProfileStore.js`、`Toolbar.vue`、`ProfileList.vue` 升级为 48px 顶栏（含套餐/同步/语言/账号胶囊与 148px 窗口控制留白）、3 组导航独立白卡侧栏（仅 6 真实入口 + 紧凑配额条 + `FP Core 148`）、工作台标题旁 `+ 新建环境` CTA、横向「全部环境 / 未分组 / 标签」胶囊筛选、搜索清空与刷新按钮；对称新增 8 个中英文键（`725 = 725`）；完整保留 `T21` 批量重试与虚拟列表。
 - **验证情况**：Antigravity 独立审计 11 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动、`725 = 725` 缺失 `0 / 0`；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）；无头 Chromium 150 E2E `verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全过且三张截图目视审查无遮挡/溢出。
 - **交接说明**：T22 已推送 `origin/main`；可随时覆盖安装新包并在真机窗口目视复核 48px 顶栏与右侧窗口控制按钮对齐。
-
-### 2026-12-03 | Antigravity → 结单（T21 批量启动失败详情与仅重试失败环境）
-- **完成内容**：新增 `src/renderer/src/utils/batchLaunch.js` 清理 IPC 报错前缀、按授权/IP 漂移/IP 探测/内核/缺失/代理/常规失败分类并合并多轮重试结果；修改 `Toolbar.vue` 复用 `handleBatchLaunch` 与 `profileService.launchBatch` 逐项结果，在部分或全部失败时弹出 `z-index: 980` 失败结果弹窗，逐条展示环境名称、短 ID、失败原因、可执行下一步与快捷动作按钮（打开账号/编辑环境/内核设置），支持仅向仍失败环境发送重试、初始/重试双阶段保留授权检查与 `batchBusy` 防连击；对称新增 24 个中英文 i18n 键（`717 = 717`）。
-- **验证情况**：无头 Chromium 150 E2E 10/10 通过（`pageerror=0`、`overflow=0`）：未登录拦截、20 项全成含快速连击去重（20 次调用）、20 项 2 失败（代理异常 + IP 漂移格式化）、中英文实时切换、编辑环境叠加层、仅重试 2 项且复败留 1 项、重试二次鉴权拦截、最终全部恢复、全失败内核动作跳设置页与缺失环境隐藏编辑；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-BLDJfGms.js` 808.79 kB）；`BOM=False`、`src/` 0 新增注释、水印零改动。
-- **交接说明**：T21 已结单并推送 `origin/main`；候选待办保留首页同步异常入口与脱敏诊断摘要；Windows Electron 实机性能复核仍待完成。

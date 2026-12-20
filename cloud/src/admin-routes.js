@@ -26,6 +26,9 @@ export const adminRoutes = new Hono()
 adminRoutes.use('/api/admin/users', requireAuthenticatedUser, requireAdministrator)
 adminRoutes.use('/api/admin/users/*', requireAuthenticatedUser, requireAdministrator)
 adminRoutes.use('/api/admin/codes', requireAuthenticatedUser, requireAdministrator)
+adminRoutes.use('/api/admin/offers', requireAuthenticatedUser, requireAdministrator)
+adminRoutes.use('/api/admin/offers/*', requireAuthenticatedUser, requireAdministrator)
+adminRoutes.use('/api/admin/orders', requireAuthenticatedUser, requireAdministrator)
 
 const readJsonBody = async (context) => {
   try {
@@ -270,4 +273,148 @@ adminRoutes.post('/api/admin/codes', async (context) => {
   })
 
   return respondSuccess(context, { codes: Array.from(generatedCodes), planId, days })
+})
+
+const toAdminOfferSummary = (offerRow) => ({
+  id: offerRow.id,
+  planId: offerRow.plan_id,
+  planName: offerRow.plan_name || offerRow.plan_id,
+  name: offerRow.name,
+  days: Number(offerRow.days),
+  amountCents: Number(offerRow.amount_cents),
+  currency: offerRow.currency || 'CNY',
+  enabled: Number(offerRow.enabled) === 1,
+  sortOrder: Number(offerRow.sort_order ?? 0),
+  maxProfiles: Number(offerRow.max_profiles ?? 0),
+  maxDevices: Number(offerRow.max_devices ?? 0),
+  updatedAt: Number(offerRow.updated_at ?? 0)
+})
+
+const toAdminOrderSummary = (orderRow) => ({
+  orderNo: orderRow.order_no,
+  userId: orderRow.user_id,
+  userEmail: orderRow.user_email || '',
+  offerId: orderRow.offer_id,
+  planId: orderRow.plan_id,
+  offerName: orderRow.offer_name,
+  days: Number(orderRow.days),
+  amountCents: Number(orderRow.amount_cents),
+  currency: orderRow.currency || 'CNY',
+  paymentChannel: orderRow.payment_channel || 'cashier',
+  status: orderRow.status,
+  providerTradeNo: orderRow.provider_trade_no ?? null,
+  paidAt: orderRow.paid_at ?? null,
+  grantedAt: orderRow.granted_at ?? null,
+  createdAt: Number(orderRow.created_at),
+  updatedAt: Number(orderRow.updated_at)
+})
+
+adminRoutes.get('/api/admin/offers', async (context) => {
+  const offerRows = await context.env.DB
+    .prepare(
+      `SELECT o.id, o.plan_id, o.name, o.days, o.amount_cents, o.currency, o.enabled, o.sort_order, o.updated_at,
+              p.name AS plan_name, p.max_profiles, p.max_devices
+       FROM plan_offers o JOIN plans p ON p.id = o.plan_id
+       ORDER BY o.sort_order ASC, o.id ASC`
+    )
+    .all()
+  return respondSuccess(context, { offers: (offerRows.results || []).map(toAdminOfferSummary) })
+})
+
+adminRoutes.patch('/api/admin/offers/:id', async (context) => {
+  const offerId = String(context.req.param('id') ?? '').trim()
+  const database = context.env.DB
+  const existingOffer = await database
+    .prepare(
+      `SELECT id, plan_id, name, days, amount_cents, currency, enabled, sort_order
+       FROM plan_offers WHERE id = ?`
+    )
+    .bind(offerId)
+    .first()
+  if (!existingOffer) return respondError(context, 'NOT_FOUND', '套餐档位不存在', 404)
+
+  const requestBody = await readJsonBody(context)
+  const hasName = Object.prototype.hasOwnProperty.call(requestBody ?? {}, 'name')
+  const hasDays = Object.prototype.hasOwnProperty.call(requestBody ?? {}, 'days')
+  const hasAmountCents = Object.prototype.hasOwnProperty.call(requestBody ?? {}, 'amountCents')
+  const hasEnabled = Object.prototype.hasOwnProperty.call(requestBody ?? {}, 'enabled')
+  const hasSortOrder = Object.prototype.hasOwnProperty.call(requestBody ?? {}, 'sortOrder')
+
+  const nextName = hasName ? String(requestBody.name ?? '').trim().slice(0, 80) : existingOffer.name
+  const nextDays = hasDays ? parseIntegerValue(requestBody.days) : Number(existingOffer.days)
+  const nextAmountCents = hasAmountCents ? parseIntegerValue(requestBody.amountCents) : Number(existingOffer.amount_cents)
+  const nextEnabled = hasEnabled ? (requestBody.enabled ? 1 : 0) : Number(existingOffer.enabled)
+  const nextSortOrder = hasSortOrder ? parseIntegerValue(requestBody.sortOrder) : Number(existingOffer.sort_order ?? 0)
+
+  if (
+    !nextName ||
+    nextDays === null ||
+    nextDays < 1 ||
+    nextDays > MAXIMUM_REDEEM_DAYS ||
+    nextAmountCents === null ||
+    nextAmountCents < 1 ||
+    nextAmountCents > 100000000 ||
+    nextSortOrder === null ||
+    nextSortOrder < 0 ||
+    nextSortOrder > 9999
+  ) {
+    return respondError(context, 'INVALID_INPUT', '请求参数不合法', 400)
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  await database
+    .prepare(
+      `UPDATE plan_offers
+       SET name = ?, days = ?, amount_cents = ?, enabled = ?, sort_order = ?, updated_at = ?
+       WHERE id = ?`
+    )
+    .bind(nextName, nextDays, nextAmountCents, nextEnabled, nextSortOrder, nowSeconds, offerId)
+    .run()
+
+  await writeAuditLog(database, {
+    userId: context.get('currentUser')?.id ?? null,
+    action: 'admin_update_offer',
+    ip: readClientIp(context),
+    detail: { offerId, name: nextName, days: nextDays, amountCents: nextAmountCents, enabled: nextEnabled === 1 }
+  })
+
+  const updatedOffer = await database
+    .prepare(
+      `SELECT o.id, o.plan_id, o.name, o.days, o.amount_cents, o.currency, o.enabled, o.sort_order, o.updated_at,
+              p.name AS plan_name, p.max_profiles, p.max_devices
+       FROM plan_offers o JOIN plans p ON p.id = o.plan_id
+       WHERE o.id = ?`
+    )
+    .bind(offerId)
+    .first()
+
+  return respondSuccess(context, { offer: toAdminOfferSummary(updatedOffer) })
+})
+
+adminRoutes.get('/api/admin/orders', async (context) => {
+  const statusFilter = String(context.req.query('status') ?? '').trim().toLowerCase()
+  const emailFilter = String(context.req.query('email') ?? '').trim().toLowerCase()
+  const conditions = []
+  const bindings = []
+  if (statusFilter && ['pending', 'paid', 'cancelled'].includes(statusFilter)) {
+    conditions.push('po.status = ?')
+    bindings.push(statusFilter)
+  }
+  if (emailFilter) {
+    conditions.push('LOWER(u.email) LIKE ?')
+    bindings.push(`%${emailFilter}%`)
+  }
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+  const query =
+    `SELECT po.order_no, po.user_id, po.offer_id, po.plan_id, po.offer_name, po.days, po.amount_cents,
+            po.currency, po.payment_channel, po.status, po.provider_trade_no, po.paid_at, po.granted_at,
+            po.created_at, po.updated_at, u.email AS user_email
+     FROM payment_orders po LEFT JOIN users u ON u.id = po.user_id
+     ${whereClause}
+     ORDER BY po.created_at DESC LIMIT 200`
+  const orderRows = bindings.length > 0
+    ? await context.env.DB.prepare(query).bind(...bindings).all()
+    : await context.env.DB.prepare(query).all()
+
+  return respondSuccess(context, { orders: (orderRows.results || []).map(toAdminOrderSummary) })
 })

@@ -162,6 +162,57 @@ code { font-family: ui-monospace, Consolas, monospace; }
       <textarea id="codeOutput" readonly placeholder="生成的卡密会显示在这里"></textarea>
       <p class="message" id="codeMessage"></p>
     </section>
+
+    <section class="card">
+      <h2>套餐定价管理</h2>
+      <div class="toolbar">
+        <button type="button" class="secondary" id="refreshOffersButton">刷新定价</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>档位 ID</th>
+            <th>所属版本</th>
+            <th>显示名称</th>
+            <th>天数</th>
+            <th>价格（元）</th>
+            <th>启用</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="offerTableBody"></tbody>
+      </table>
+      <p class="message" id="offerMessage"></p>
+    </section>
+
+    <section class="card">
+      <h2>订单记录</h2>
+      <div class="toolbar">
+        <select id="orderStatusFilter">
+          <option value="">全部状态</option>
+          <option value="paid">已支付</option>
+          <option value="pending">待支付</option>
+        </select>
+        <input type="search" id="orderEmailFilter" placeholder="按用户邮箱筛选">
+        <button type="button" id="searchOrdersButton">查询订单</button>
+        <button type="button" class="secondary" id="refreshOrdersButton">刷新</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>订单号</th>
+            <th>用户邮箱</th>
+            <th>套餐</th>
+            <th>金额</th>
+            <th>状态</th>
+            <th>支付单号</th>
+            <th>创建时间</th>
+          </tr>
+        </thead>
+        <tbody id="orderTableBody"></tbody>
+      </table>
+      <p class="message" id="orderMessage"></p>
+    </section>
   </section>
 </main>
 <script>
@@ -172,6 +223,8 @@ code { font-family: ui-monospace, Consolas, monospace; }
   var FIXED_DEVICE_OS = 'Web';
   var accessToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
   var currentUsers = [];
+  var currentOffers = [];
+  var currentOrders = [];
   var selectedUserId = '';
 
   function element(id) {
@@ -339,7 +392,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
     sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
     setMessage('loginMessage', '', false);
     applySessionState();
-    await loadUsers();
+    await Promise.all([loadUsers(), loadOffers(), loadOrders()]);
   }
 
   async function saveSelectedUser(event) {
@@ -413,6 +466,101 @@ code { font-family: ui-monospace, Consolas, monospace; }
     }
   }
 
+  function renderOfferRows() {
+    var tableBody = element('offerTableBody');
+    if (currentOffers.length === 0) {
+      tableBody.innerHTML = '<tr><td colspan="7">暂无套餐档位。</td></tr>';
+      return;
+    }
+    var rowsHtml = currentOffers.map(function (offer) {
+      var yuanValue = (Number(offer.amountCents || 0) / 100).toFixed(2);
+      var checkedAttr = offer.enabled ? ' checked' : '';
+      return '<tr data-offer-id="' + escapeHtml(offer.id) + '">' +
+        '<td><code>' + escapeHtml(offer.id) + '</code></td>' +
+        '<td><span class="tag tag-plan">' + escapeHtml(offer.planId) + '</span></td>' +
+        '<td><input type="text" data-field="name" value="' + escapeHtml(offer.name) + '"></td>' +
+        '<td><input type="number" data-field="days" min="1" max="3650" value="' + escapeHtml(offer.days) + '" style="width:88px"></td>' +
+        '<td><input type="number" data-field="yuan" min="0.01" step="0.01" value="' + escapeHtml(yuanValue) + '" style="width:104px"></td>' +
+        '<td><input type="checkbox" data-field="enabled"' + checkedAttr + '></td>' +
+        '<td><button type="button" class="secondary" data-action="save-offer" data-offer-id="' + escapeHtml(offer.id) + '">保存</button></td>' +
+        '</tr>';
+    });
+    tableBody.innerHTML = rowsHtml.join('');
+  }
+
+  async function loadOffers() {
+    var result = await callApi('/api/admin/offers');
+    if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+      setMessage('offerMessage', readErrorMessage(result.payload, '加载套餐定价失败。'), true);
+      return;
+    }
+    currentOffers = (result.payload.data && result.payload.data.offers) || [];
+    renderOfferRows();
+    setMessage('offerMessage', '共 ' + currentOffers.length + ' 个套餐档位。', false);
+  }
+
+  async function saveOfferRow(offerId, rowElement) {
+    var nameValue = rowElement.querySelector('[data-field="name"]').value.trim();
+    var daysValue = Number(rowElement.querySelector('[data-field="days"]').value);
+    var yuanValue = Number(rowElement.querySelector('[data-field="yuan"]').value);
+    var enabledValue = Boolean(rowElement.querySelector('[data-field="enabled"]').checked);
+    var amountCents = Math.round(yuanValue * 100);
+    if (!nameValue || !Number.isFinite(daysValue) || !Number.isFinite(amountCents) || amountCents < 1) {
+      setMessage('offerMessage', '请检查名称、天数与价格。', true);
+      return;
+    }
+    var result = await callApi('/api/admin/offers/' + encodeURIComponent(offerId), {
+      method: 'PATCH',
+      body: { name: nameValue, days: Math.floor(daysValue), amountCents: amountCents, enabled: enabledValue }
+    });
+    if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+      setMessage('offerMessage', readErrorMessage(result.payload, '保存定价失败。'), true);
+      return;
+    }
+    setMessage('offerMessage', '已保存档位 ' + offerId + '。', false);
+    await loadOffers();
+  }
+
+  function renderOrderRows() {
+    var tableBody = element('orderTableBody');
+    if (currentOrders.length === 0) {
+      tableBody.innerHTML = '<tr><td colspan="7">暂无订单记录。</td></tr>';
+      return;
+    }
+    var rowsHtml = currentOrders.map(function (order) {
+      var statusClass = order.status === 'paid' ? 'tag tag-active' : 'tag tag-plan';
+      var statusLabel = order.status === 'paid' ? '已支付' : order.status === 'pending' ? '待支付' : order.status;
+      var amountText = '¥' + (Number(order.amountCents || 0) / 100).toFixed(2);
+      return '<tr>' +
+        '<td><code>' + escapeHtml(order.orderNo) + '</code></td>' +
+        '<td>' + escapeHtml(order.userEmail || order.userId) + '</td>' +
+        '<td>' + escapeHtml(order.offerName) + '</td>' +
+        '<td>' + escapeHtml(amountText) + '</td>' +
+        '<td><span class="' + statusClass + '">' + escapeHtml(statusLabel) + '</span></td>' +
+        '<td><code>' + escapeHtml(order.providerTradeNo || '-') + '</code></td>' +
+        '<td>' + escapeHtml(formatExpiry(order.createdAt)) + '</td>' +
+        '</tr>';
+    });
+    tableBody.innerHTML = rowsHtml.join('');
+  }
+
+  async function loadOrders() {
+    var params = [];
+    var statusValue = element('orderStatusFilter').value.trim();
+    var emailValue = element('orderEmailFilter').value.trim();
+    if (statusValue) params.push('status=' + encodeURIComponent(statusValue));
+    if (emailValue) params.push('email=' + encodeURIComponent(emailValue));
+    var requestPath = '/api/admin/orders' + (params.length ? '?' + params.join('&') : '');
+    var result = await callApi(requestPath);
+    if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+      setMessage('orderMessage', readErrorMessage(result.payload, '加载订单记录失败。'), true);
+      return;
+    }
+    currentOrders = (result.payload.data && result.payload.data.orders) || [];
+    renderOrderRows();
+    setMessage('orderMessage', '共 ' + currentOrders.length + ' 条订单记录。', false);
+  }
+
   element('loginForm').addEventListener('submit', performLogin);
   element('logoutButton').addEventListener('click', clearSession);
   element('searchButton').addEventListener('click', loadUsers);
@@ -424,6 +572,20 @@ code { font-family: ui-monospace, Consolas, monospace; }
   element('banToggleButton').addEventListener('click', toggleBan);
   element('codeForm').addEventListener('submit', generateCodes);
   element('copyButton').addEventListener('click', copyCodes);
+  element('refreshOffersButton').addEventListener('click', loadOffers);
+  element('offerTableBody').addEventListener('click', function (event) {
+    var saveButton = event.target.closest('[data-action="save-offer"]');
+    if (!saveButton) return;
+    var offerId = saveButton.getAttribute('data-offer-id') || '';
+    var rowElement = saveButton.closest('tr');
+    if (offerId && rowElement) saveOfferRow(offerId, rowElement);
+  });
+  element('searchOrdersButton').addEventListener('click', loadOrders);
+  element('refreshOrdersButton').addEventListener('click', loadOrders);
+  element('orderStatusFilter').addEventListener('change', loadOrders);
+  element('orderEmailFilter').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') loadOrders();
+  });
   element('userTableBody').addEventListener('click', function (event) {
     var targetButton = event.target.closest('[data-action="select"]');
     if (!targetButton) return;
@@ -432,7 +594,11 @@ code { font-family: ui-monospace, Consolas, monospace; }
   });
 
   applySessionState();
-  if (accessToken) loadUsers();
+  if (accessToken) {
+    loadUsers();
+    loadOffers();
+    loadOrders();
+  }
 })();
 </script>
 </body>

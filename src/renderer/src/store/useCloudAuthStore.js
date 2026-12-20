@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 import { ipcService } from '../services/ipc.service';
 
 const EMPTY_CLOUD_AUTH_STATE = {
-    apiBaseUrl: 'https://geekez-cloud-api.power.workers.dev',
+    apiBaseUrl: 'https://browser-api.ddda.dpdns.org',
     authenticated: false,
     user: null,
     subscription: null,
@@ -19,7 +19,11 @@ const EMPTY_CLOUD_AUTH_STATE = {
 export const useCloudAuthStore = defineStore('cloudAuth', () => {
     const state = ref({ ...EMPTY_CLOUD_AUTH_STATE });
     const devices = ref([]);
+    const offers = ref([]);
+    const paymentConfigured = ref(false);
+    const activeOrder = ref(null);
     const busy = ref(false);
+    const orderBusy = ref(false);
 
     const applyState = (nextState) => {
         if (!nextState || typeof nextState !== 'object') return;
@@ -71,6 +75,7 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     const logout = async () => {
         const result = await callChannel('cloud-auth-logout');
         devices.value = [];
+        activeOrder.value = null;
         return result;
     };
 
@@ -97,6 +102,64 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         return result;
     };
 
+    const loadPlans = async () => {
+        try {
+            const result = await ipcService.invoke('cloud-auth-get-plans');
+            if (result && result.ok) {
+                paymentConfigured.value = Boolean(result.data?.paymentConfigured);
+                offers.value = Array.isArray(result.data?.offers) ? result.data.offers : [];
+                return { ok: true, data: result.data };
+            }
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '获取套餐失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '获取套餐失败' } };
+        }
+    };
+
+    const createOrder = async (offerId) => {
+        orderBusy.value = true;
+        try {
+            const result = await ipcService.invoke('cloud-auth-create-order', { offerId });
+            if (result && result.ok && result.data?.order) {
+                activeOrder.value = result.data.order;
+                return { ok: true, data: result.data };
+            }
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '创建订单失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '创建订单失败' } };
+        } finally {
+            orderBusy.value = false;
+        }
+    };
+
+    const getOrder = async (orderNo) => {
+        try {
+            const result = await ipcService.invoke('cloud-auth-get-order', { orderNo });
+            if (result && result.ok) {
+                if (result.data?.state?.apiBaseUrl) applyState(result.data.state);
+                if (result.data?.order) activeOrder.value = result.data.order;
+                return { ok: true, data: result.data };
+            }
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '查询订单失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '查询订单失败' } };
+        }
+    };
+
+    const openCheckoutUrl = async (url) => {
+        try {
+            const result = await ipcService.invoke('cloud-auth-open-checkout', { url });
+            if (result && result.ok) return { ok: true, data: result.data };
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '打开收银台失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '打开收银台失败' } };
+        }
+    };
+
+    const clearActiveOrder = () => {
+        activeOrder.value = null;
+    };
+
     const subscribeStateChanges = (callback) => {
         if (!window.electronAPI?.onCloudAuthState) return () => { };
         return window.electronAPI.onCloudAuthState((nextState) => {
@@ -108,7 +171,11 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     return {
         state,
         devices,
+        offers,
+        paymentConfigured,
+        activeOrder,
         busy,
+        orderBusy,
         isLoggedIn,
         planName,
         maxProfiles,
@@ -124,6 +191,11 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         loadDevices,
         revokeDevice,
         redeemCode,
+        loadPlans,
+        createOrder,
+        getOrder,
+        openCheckoutUrl,
+        clearActiveOrder,
         subscribeStateChanges
     };
 });

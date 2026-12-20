@@ -3,8 +3,12 @@ const fs = require('fs-extra');
 const os = require('os');
 const crypto = require('crypto');
 
-const DEFAULT_API_BASE_URL = 'https://geekez-cloud-api.power.workers.dev';
-const LEGACY_LOCAL_API_BASE_URLS = new Set(['http://127.0.0.1:8787', 'http://localhost:8787']);
+const DEFAULT_API_BASE_URL = 'https://browser-api.ddda.dpdns.org';
+const LEGACY_API_BASE_URLS = new Set([
+    'http://127.0.0.1:8787',
+    'http://localhost:8787',
+    'https://geekez-cloud-api.power.workers.dev'
+]);
 const STATE_FILE_NAME = 'cloud-auth.json';
 const OFFLINE_GRACE_SECONDS = 86400;
 const ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60;
@@ -32,7 +36,7 @@ function isValidApiBaseUrl(urlValue) {
     return /^https?:\/\/[^\s/]+/i.test(urlValue);
 }
 
-function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
+function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImpl }) {
     const requestFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
     const stateFilePath = path.join(app.getPath('userData'), STATE_FILE_NAME);
 
@@ -313,7 +317,7 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
             if (await fs.pathExists(stateFilePath)) {
                 const storedState = await fs.readJson(stateFilePath);
                 const storedApiBaseUrl = normalizeApiBaseUrl(storedState?.apiBaseUrl);
-                if (LEGACY_LOCAL_API_BASE_URLS.has(storedApiBaseUrl)) {
+                if (LEGACY_API_BASE_URLS.has(storedApiBaseUrl)) {
                     persistedState.apiBaseUrl = DEFAULT_API_BASE_URL;
                     rewriteRequired = true;
                 } else if (isValidApiBaseUrl(storedApiBaseUrl)) {
@@ -524,6 +528,83 @@ function createCloudAuth({ app, safeStorage, ipcMain, broadcast, fetchImpl }) {
             await refreshProfileSnapshot();
             emitState();
             return respondOk(getState());
+        });
+
+        handleChannel('cloud-auth-get-plans', async () => {
+            const plansResult = await requestApi('/api/plans');
+            if (!plansResult.ok) return { ok: false, error: plansResult.error };
+            return respondOk({
+                paymentConfigured: Boolean(plansResult.data?.paymentConfigured),
+                offers: Array.isArray(plansResult.data?.offers) ? plansResult.data.offers : []
+            });
+        });
+
+        handleChannel('cloud-auth-create-order', async (payload) => {
+            const offerId = String(payload?.offerId ?? '').trim();
+            if (!offerId) return respondFailure('INVALID_INPUT', '请选择套餐档位');
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const orderResult = await requestApi('/api/orders', {
+                method: 'POST',
+                accessToken: validToken,
+                body: { offerId }
+            });
+            if (!orderResult.ok) {
+                await applyAuthFailure(orderResult.error.code);
+                emitState();
+                return { ok: false, error: orderResult.error };
+            }
+            return respondOk({ order: orderResult.data?.order || null });
+        });
+
+        handleChannel('cloud-auth-get-order', async (payload) => {
+            const orderNo = String(payload?.orderNo ?? '').trim();
+            if (!orderNo) return respondFailure('INVALID_INPUT', '订单号无效');
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const orderResult = await requestApi(`/api/orders/${encodeURIComponent(orderNo)}`, {
+                accessToken: validToken
+            });
+            if (!orderResult.ok) {
+                await applyAuthFailure(orderResult.error.code);
+                emitState();
+                return { ok: false, error: orderResult.error };
+            }
+            const order = orderResult.data?.order || null;
+            if (order?.status === 'paid') {
+                if (orderResult.data?.subscription) sessionSubscription = orderResult.data.subscription;
+                if (orderResult.data?.entitlement) {
+                    sessionEntitlement = orderResult.data.entitlement;
+                    entitlementFetchedAt = nowSeconds();
+                }
+                await refreshProfileSnapshot();
+                emitState();
+            }
+            return respondOk({
+                order,
+                state: getState()
+            });
+        });
+
+        handleChannel('cloud-auth-open-checkout', async (payload) => {
+            const rawUrl = String(payload?.url ?? '').trim();
+            if (!rawUrl) return respondFailure('INVALID_INPUT', '支付链接无效');
+            let parsedTarget;
+            let parsedBase;
+            try {
+                parsedTarget = new URL(rawUrl);
+                parsedBase = new URL(persistedState.apiBaseUrl);
+            } catch (urlError) {
+                return respondFailure('INVALID_INPUT', '支付链接格式无效');
+            }
+            if (!['http:', 'https:'].includes(parsedTarget.protocol) || parsedTarget.origin !== parsedBase.origin) {
+                return respondFailure('INVALID_INPUT', '支付链接来源不受信任');
+            }
+            if (!shell || typeof shell.openExternal !== 'function') {
+                return respondFailure('UNSUPPORTED', '当前环境不支持打开外部浏览器');
+            }
+            await shell.openExternal(parsedTarget.toString());
+            return respondOk({ opened: true });
         });
     };
 

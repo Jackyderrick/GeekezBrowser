@@ -3,6 +3,13 @@ main = "src/index.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
 
+routes = [
+  { pattern = "browser-api.ddda.dpdns.org", custom_domain = true }
+]
+
+[vars]
+PUBLIC_BASE_URL = "https://browser-api.ddda.dpdns.org"
+
 [dev]
 port = 8787
 

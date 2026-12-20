@@ -6,6 +6,7 @@ import { authRoutes } from './auth-routes.js'
 import { ipGeoRoutes } from './ip-geo-routes.js'
 import { kernelRoutes } from './kernel-routes.js'
 import { respondError, respondSuccess } from './json-responses.js'
+import { paymentRoutes } from './payment-routes.js'
 import { syncRoutes } from './sync-routes.js'
 
 const workerApp = new Hono()
@@ -22,6 +23,7 @@ workerApp.route('/', adminRoutes)
 workerApp.route('/', syncRoutes)
 workerApp.route('/', ipGeoRoutes)
 workerApp.route('/', kernelRoutes)
+workerApp.route('/', paymentRoutes)
 workerApp.route('/', adminConsoleRoute)
 
 workerApp.notFound((context) => respondError(context, 'NOT_FOUND', '接口不存在', 404))

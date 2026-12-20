@@ -282,6 +282,66 @@
                     </div>
 
                     <div class="cloud-section">
+                        <div class="cloud-section-head">
+                            <span class="cloud-section-title">{{ t('cloudUpgradeTitle') }}</span>
+                            <span class="cloud-section-note">{{ t('cloudUpgradeSubtitle') }}</span>
+                        </div>
+
+                        <div v-if="offers.length > 0" class="cloud-offer-grid">
+                            <button
+                                v-for="offer in offers"
+                                :key="offer.id"
+                                type="button"
+                                class="cloud-offer-card"
+                                :class="{ selected: selectedOfferId === offer.id }"
+                                :disabled="orderBusy"
+                                :data-offer-id="offer.id"
+                                @click="selectOffer(offer.id)"
+                            >
+                                <div class="cloud-offer-top">
+                                    <span class="cloud-offer-name">{{ offer.name }}</span>
+                                    <span class="cloud-offer-price">¥{{ formatYuan(offer.amountCents) }}</span>
+                                </div>
+                                <div class="cloud-offer-meta">
+                                    <span>{{ offer.days }}{{ t('cloudOfferDaysUnit') }}</span>
+                                    <span>{{ offer.maxProfiles }}{{ t('cloudOfferProfilesUnit') }}</span>
+                                    <span>{{ offer.maxDevices }}{{ t('cloudOfferDevicesUnit') }}</span>
+                                    <span v-if="offer.storageQuotaMb > 0">{{ offer.storageQuotaMb }}MB {{ t('cloudOfferSyncUnit') }}</span>
+                                </div>
+                            </button>
+                        </div>
+                        <div v-else class="cloud-empty">{{ t('cloudNoOffers') }}</div>
+
+                        <div v-if="offers.length > 0" class="cloud-checkout-bar">
+                            <span v-if="!paymentConfigured" class="cloud-checkout-hint">{{ t('cloudPaymentNotReady') }}</span>
+                            <button
+                                type="button"
+                                class="cloud-primary-button cloud-compact-button cloud-pay-button"
+                                :disabled="orderBusy || !paymentConfigured || !selectedOfferId"
+                                data-action="checkout-offer"
+                                @click="startCheckout"
+                            >
+                                {{ orderBusy ? t('cloudPayCreating') : t('cloudPayNow') }}
+                            </button>
+                        </div>
+
+                        <div v-if="activeOrder && activeOrder.status === 'pending'" class="cloud-pending-order" data-pending-order="true">
+                            <div class="cloud-pending-head">
+                                <span class="cloud-pending-title">{{ t('cloudPendingOrderTitle') }} · {{ activeOrder.offerName }} · ¥{{ formatYuan(activeOrder.amountCents) }}</span>
+                                <span class="cloud-pending-no">{{ t('cloudOrderNoLabel') }}: {{ activeOrder.orderNo }}</span>
+                            </div>
+                            <div class="cloud-pending-actions">
+                                <button type="button" class="cloud-ghost-button" :disabled="orderBusy" @click="reopenActiveCheckout">
+                                    {{ t('cloudReopenCashier') }}
+                                </button>
+                                <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" data-action="verify-paid" @click="verifyOrderNow">
+                                    {{ t('cloudPaidCheckNow') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cloud-section">
                         <div class="cloud-section-title">{{ t('cloudRedeem') }}</div>
                         <div class="cloud-inline-row">
                             <input type="text" v-model="redeemCode" :disabled="busy" :placeholder="t('cloudRedeemPlaceholder')">
@@ -371,13 +431,22 @@ const email = ref('');
 const password = ref('');
 const passwordVisible = ref(false);
 const redeemCode = ref('');
+const selectedOfferId = ref('');
+const checkingOrder = ref(false);
 const message = ref('');
 const messageTone = ref('info');
 const messageMeta = ref('');
 let unsubscribeStateChange = null;
+let orderPollTimer = null;
+let orderPollAttempts = 0;
+const MAXIMUM_ORDER_POLL_ATTEMPTS = 60;
 
 const busy = computed(() => cloudAuthStore.busy);
+const orderBusy = computed(() => cloudAuthStore.orderBusy);
 const isLoggedIn = computed(() => cloudAuthStore.isLoggedIn);
+const offers = computed(() => cloudAuthStore.offers);
+const paymentConfigured = computed(() => cloudAuthStore.paymentConfigured);
+const activeOrder = computed(() => cloudAuthStore.activeOrder);
 const planName = computed(() => cloudAuthStore.planName);
 const planId = computed(() => cloudAuthStore.state.entitlement?.planId || '');
 const maxProfiles = computed(() => cloudAuthStore.maxProfiles);
@@ -412,6 +481,103 @@ function switchMode(mode) {
     setMessage('', 'info');
 }
 
+function formatYuan(amountCents) {
+    return (Number(amountCents || 0) / 100).toFixed(2);
+}
+
+function selectOffer(offerId) {
+    selectedOfferId.value = offerId;
+}
+
+function stopOrderPolling() {
+    if (orderPollTimer) {
+        clearInterval(orderPollTimer);
+        orderPollTimer = null;
+    }
+    orderPollAttempts = 0;
+}
+
+function startOrderPolling(orderNo) {
+    stopOrderPolling();
+    if (!orderNo) return;
+    orderPollTimer = setInterval(async () => {
+        if (!uiStore.cloudAccountModalVisible || !isLoggedIn.value) {
+            stopOrderPolling();
+            return;
+        }
+        orderPollAttempts += 1;
+        if (orderPollAttempts > MAXIMUM_ORDER_POLL_ATTEMPTS) {
+            stopOrderPolling();
+            return;
+        }
+        const pollResult = await cloudAuthStore.getOrder(orderNo);
+        if (pollResult.ok && pollResult.data?.order?.status === 'paid') {
+            stopOrderPolling();
+            await cloudAuthStore.loadDevices();
+            setMessage(t('cloudOrderPaidSuccess'), 'success');
+        }
+    }, 3000);
+}
+
+async function loadAvailableOffers() {
+    const result = await cloudAuthStore.loadPlans();
+    if (!result.ok) return;
+    const list = cloudAuthStore.offers;
+    if (list.length > 0 && !list.some((item) => item.id === selectedOfferId.value)) {
+        selectedOfferId.value = list[0].id;
+    }
+}
+
+async function startCheckout() {
+    if (!selectedOfferId.value || orderBusy.value) return;
+    const createResult = await cloudAuthStore.createOrder(selectedOfferId.value);
+    if (!createResult.ok || !createResult.data?.order) {
+        setMessage(createResult.error?.message || '创建订单失败', 'error');
+        return;
+    }
+    const order = createResult.data.order;
+    const openResult = await cloudAuthStore.openCheckoutUrl(order.checkoutUrl);
+    if (!openResult.ok) {
+        setMessage(openResult.error?.message || '打开收银台失败', 'error');
+    } else {
+        setMessage(t('cloudCheckoutOpened'), 'info');
+    }
+    startOrderPolling(order.orderNo);
+}
+
+async function reopenActiveCheckout() {
+    const url = activeOrder.value?.checkoutUrl;
+    if (!url) return;
+    const openResult = await cloudAuthStore.openCheckoutUrl(url);
+    if (!openResult.ok) {
+        setMessage(openResult.error?.message || '打开收银台失败', 'error');
+        return;
+    }
+    setMessage(t('cloudCheckoutOpened'), 'info');
+}
+
+async function verifyOrderNow() {
+    const orderNo = activeOrder.value?.orderNo;
+    if (!orderNo || checkingOrder.value) return;
+    checkingOrder.value = true;
+    try {
+        const result = await cloudAuthStore.getOrder(orderNo);
+        if (!result.ok) {
+            setMessage(result.error?.message || '查询订单失败', 'error');
+            return;
+        }
+        if (result.data?.order?.status === 'paid') {
+            stopOrderPolling();
+            await cloudAuthStore.loadDevices();
+            setMessage(t('cloudOrderPaidSuccess'), 'success');
+            return;
+        }
+        setMessage(t('cloudOrderStillPending'), 'info');
+    } finally {
+        checkingOrder.value = false;
+    }
+}
+
 async function submitAuth() {
     if (busy.value) return;
     const action = authMode.value === 'login' ? cloudAuthStore.login : cloudAuthStore.register;
@@ -422,7 +588,7 @@ async function submitAuth() {
     }
     password.value = '';
     setMessage(authMode.value === 'login' ? t('cloudLoginSuccess') : t('cloudRegisterSuccess'), 'success');
-    await cloudAuthStore.loadDevices();
+    await Promise.all([cloudAuthStore.loadDevices(), loadAvailableOffers()]);
 }
 
 async function submitRedeem() {
@@ -436,6 +602,7 @@ async function submitRedeem() {
 }
 
 async function submitLogout() {
+    stopOrderPolling();
     await cloudAuthStore.logout();
     setMessage(t('cloudLoggedOut'), 'info');
 }
@@ -466,11 +633,19 @@ function confirmRevoke(device) {
 }
 
 async function syncFromStore() {
-    if (isLoggedIn.value) await cloudAuthStore.loadDevices();
+    if (isLoggedIn.value) {
+        await Promise.all([cloudAuthStore.loadDevices(), loadAvailableOffers()]);
+        if (activeOrder.value?.status === 'pending') {
+            startOrderPolling(activeOrder.value.orderNo);
+        }
+    }
 }
 
 watch(() => uiStore.cloudAccountModalVisible, async (visible) => {
-    if (!visible) return;
+    if (!visible) {
+        stopOrderPolling();
+        return;
+    }
     setMessage('', 'info');
     passwordVisible.value = false;
     await cloudAuthStore.refreshState();
@@ -483,6 +658,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    stopOrderPolling();
     if (unsubscribeStateChange) unsubscribeStateChange();
 });
 </script>
@@ -1407,6 +1583,135 @@ onUnmounted(() => {
 
 .cloud-section-head .cloud-section-title {
     margin-bottom: 0;
+}
+
+.cloud-section-note {
+    font-size: 10px;
+    color: #94A3B8;
+}
+
+.cloud-offer-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#cloudAccountModal .cloud-offer-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    height: auto;
+    min-height: 56px;
+    padding: 10px 12px;
+    line-height: 1.35;
+    border: 1px solid #E5E8EF;
+    border-radius: 9px;
+    background: #FFFFFF;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+#cloudAccountModal .cloud-offer-card:hover:not(:disabled) {
+    border-color: #93C5FD;
+    background: #F8FBFF;
+}
+
+#cloudAccountModal .cloud-offer-card.selected {
+    border-color: #2468F2;
+    background: #EFF6FF;
+    box-shadow: 0 0 0 2px rgba(36, 104, 242, 0.12);
+}
+
+.cloud-offer-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.cloud-offer-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #0F172A;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cloud-offer-price {
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #2468F2;
+    font-variant-numeric: tabular-nums;
+}
+
+.cloud-offer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 10px;
+    color: #64748B;
+}
+
+.cloud-checkout-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 9px;
+}
+
+.cloud-checkout-hint {
+    flex: 1;
+    min-width: 0;
+    font-size: 10.5px;
+    color: #B45309;
+}
+
+#cloudAccountModal .cloud-pay-button {
+    flex-shrink: 0;
+    padding: 0 14px;
+}
+
+.cloud-pending-order {
+    margin-top: 9px;
+    padding: 10px 11px;
+    border-radius: 9px;
+    border: 1px solid #BFDBFE;
+    background: #EFF6FF;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.cloud-pending-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cloud-pending-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #1E3A8A;
+}
+
+.cloud-pending-no {
+    font-size: 10px;
+    color: #475569;
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+}
+
+.cloud-pending-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 7px;
 }
 
 .cloud-section-tools {
