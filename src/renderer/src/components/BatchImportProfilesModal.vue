@@ -311,7 +311,7 @@ async function importSingleRow(row) {
                 true
             );
         } catch (cookieError) {
-            await profileService.deleteProfile(createdProfile.id).catch(() => {});
+            await profileService.deleteProfile(createdProfile.id, { permanent: true }).catch(() => {});
             throw new Error(`${translate('batchImportCookieFailed')}: ${cookieError?.message || cookieError}`);
         }
     }

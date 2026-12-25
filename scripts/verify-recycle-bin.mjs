@@ -328,7 +328,12 @@ const deleteStart = mainText.indexOf("ipcMain.handle('delete-profile'");
 const listStart = mainText.indexOf("ipcMain.handle('list-recycle-bin'");
 const deleteBlock = deleteStart >= 0 && listStart > deleteStart ? mainText.slice(deleteStart, listStart) : '';
 check('delete-profile routes to recycle bin soft delete', deleteBlock.includes('profileRecycleBin.deleteProfile(id)'));
+check('delete-profile supports optional permanent cleanup for rollback', deleteBlock.includes('options.permanent === true') && deleteBlock.includes('profileRecycleBin.deleteProfilePermanent(id)'));
 check('delete-profile notifies UI after soft delete', deleteBlock.includes('notifyUIRefresh()'));
+const batchModalText = readRepoFile('src/renderer/src/components/BatchImportProfilesModal.vue');
+const createModalText = readRepoFile('src/renderer/src/components/CreateProfileModal.vue');
+check('batch import rollback uses permanent delete', batchModalText.includes('deleteProfile(createdProfile.id, { permanent: true })'));
+check('create profile rollback uses permanent delete', createModalText.includes('deleteProfile(firstCreatedProfile.id, { permanent: true })'));
 check('delete-profile no longer force stops running profiles', !deleteBlock.includes('stopRunningProfile'));
 check('delete-profile no longer removes profile folders directly', !deleteBlock.includes('fs.remove') && !deleteBlock.includes('rmSync'));
 check('recycle bin module never uses synchronous rmSync', !moduleText.includes('rmSync'));
@@ -759,6 +764,32 @@ try {
         const tamperedEmpty = await bin.emptyRecycleBin();
         check('tampered entry id is skipped by empty', tamperedEmpty.success === true && tamperedEmpty.removedCount === 0);
         check('tampered entry never touches outside target', fs.existsSync(path.join(outsideDir, 'sentinel.txt')));
+    }
+
+    {
+        const dataPath = createCaseDir();
+        const profilesFile = path.join(dataPath, 'profiles.json');
+        writeProfiles(profilesFile, [cloneValue(PROFILE_ALPHA), cloneValue(PROFILE_BETA)]);
+        createProfileDirectory(dataPath, PROFILE_ALPHA.id);
+        createProfileDirectory(dataPath, PROFILE_BETA.id);
+        const activeIds = new Set([PROFILE_ALPHA.id]);
+        const bin = createProfileRecycleBin({
+            dataPath,
+            profilesFile,
+            now: () => Date.UTC(2026, 8, 12, 8, 0, 0),
+            isProfileActive: (id) => activeIds.has(id)
+        });
+        const runningPermanent = await bin.deleteProfilePermanent(PROFILE_ALPHA.id);
+        equal('permanent rollback delete refuses running profile', runningPermanent.code, 'PROFILE_RUNNING');
+        const badPermanent = await bin.deleteProfilePermanent('../escape');
+        equal('permanent rollback delete rejects invalid id', badPermanent.code, 'INVALID_PROFILE_ID');
+        activeIds.delete(PROFILE_ALPHA.id);
+        const permanentDeleted = await bin.deleteProfilePermanent(PROFILE_ALPHA.id);
+        equal('permanent rollback delete succeeds', permanentDeleted.success, true);
+        equal('permanent rollback delete flags permanent', permanentDeleted.permanent, true);
+        check('permanent rollback delete removes profile data directory', !fs.existsSync(path.join(dataPath, PROFILE_ALPHA.id)));
+        deepEqual('permanent rollback delete removes only target from profiles.json', readProfilesFile(profilesFile), [PROFILE_BETA]);
+        equal('permanent rollback delete adds zero entries to recycle bin', (await bin.list()).entries.length, 0);
     }
 } finally {
     removeTree(tempRoot);

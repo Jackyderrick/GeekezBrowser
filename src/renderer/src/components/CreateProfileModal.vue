@@ -847,7 +847,7 @@ async function handleSave(options = {}) {
                     true
                 );
             } catch (cookieError) {
-                await profileService.deleteProfile(firstCreatedProfile.id).catch(() => {});
+                await profileService.deleteProfile(firstCreatedProfile.id, { permanent: true }).catch(() => {});
                 await profileStore.loadProfiles().catch(() => {});
                 throw cookieError;
             }

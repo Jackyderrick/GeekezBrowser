@@ -138,11 +138,13 @@ function verifySourceRules() {
         !mainSource.includes('loopback-port-block-rules.json'));
     check('main index keeps minimal permissions literal for hardening check', mainSource.includes('permissions: ["storage", "activeTab"]'));
     check('main index adds contextMenus permission', mainSource.includes('manifest.permissions.push("contextMenus")'));
+    check('main index adds clipboardRead permission', mainSource.includes('manifest.permissions.push("clipboardRead")'));
     check('guard DNR rules file stays removed', !fs.existsSync(path.join(GUARD_DIR, 'loopback-port-block-rules.json')));
     const addedMainLines = [
         "import guardHumanTypingContent from './guard/content-human-typing.js?raw';",
         "nextSettings.humanTypingSpeed = ['fast', 'normal', 'slow'].includes(nextSettings.humanTypingSpeed)",
         "manifest.permissions.push(\"contextMenus\");",
+        "manifest.permissions.push(\"clipboardRead\");",
         "js: [\"content-human-typing.js\"],"
     ];
     for (const line of addedMainLines) {
@@ -231,10 +233,11 @@ function verifyManifestAndConfig() {
         await generateExtension(path.join(os.tmpdir(), 'profile-1'), {}, 'Test', 'off', 'profile-1');
         const manifest = JSON.parse(written.get('manifest.json'));
         const config = JSON.parse(written.get('guard-config.json'));
-        check('generated manifest has exactly three permissions', Array.isArray(manifest.permissions) && manifest.permissions.length === 3,
+        check('generated manifest has exactly four permissions', Array.isArray(manifest.permissions) && manifest.permissions.length === 4,
             JSON.stringify(manifest.permissions));
         check('generated manifest keeps storage and activeTab', manifest.permissions.includes('storage') && manifest.permissions.includes('activeTab'));
         check('generated manifest adds contextMenus', manifest.permissions.includes('contextMenus'));
+        check('generated manifest adds clipboardRead', manifest.permissions.includes('clipboardRead'));
         check('generated manifest has no declarativeNetRequest', !JSON.stringify(manifest).includes('declarativeNetRequest'));
         check('generated manifest has no static rule resources', !JSON.stringify(manifest).includes('declarative_net_request') &&
             !JSON.stringify(manifest).includes('loopback-port-block-rules.json'));
@@ -858,6 +861,7 @@ function createTestPageHtml() {
 <textarea id="area"></textarea>
 <div id="rich" contenteditable="true"></div>
 <input id="controlled" type="text">
+<input id="ungranted" type="text">
 <script>
 window.__logs = {};
 function attachLog(name, element) {
@@ -888,6 +892,7 @@ Object.defineProperty(controlled, 'value', {
 });
 window.__logs.controlledModel = [];
 attachLog('controlled', controlled);
+attachLog('ungranted', document.getElementById('ungranted'));
 controlled.addEventListener('input', () => {
     if (trackedControlledValue !== controlled.value) {
         trackedControlledValue = controlled.value;
@@ -1058,7 +1063,7 @@ async function verifyRealKernelDom() {
             manifest_version: 3,
             name: 'Human Typing E2E',
             version: '1.0.0',
-            permissions: ['storage', 'activeTab', 'contextMenus'],
+            permissions: ['storage', 'activeTab', 'contextMenus', 'clipboardRead'],
             background: { service_worker: 'background.js' },
             content_scripts: [{
                 matches: ['<all_urls>'],
@@ -1133,16 +1138,7 @@ async function verifyRealKernelDom() {
         check('real kernel pre-trigger CSS unchanged', baselineCheck.styleSheetsSame === true);
         check('real kernel pre-trigger no toast or overlay node', baselineCheck.hasStatusNode === false);
 
-        const sendTyping = async (targetId, text, speed = 'fast') => {
-            const clipboardWrite = await evaluate(cdp, pageSession, `(async () => {
-                try {
-                    await navigator.clipboard.writeText(${JSON.stringify(text)});
-                    return 'ok';
-                } catch (error) {
-                    return String(error && error.name ? error.name : error);
-                }
-            })()`);
-            if (clipboardWrite !== 'ok') throw new Error(`clipboard write failed: ${clipboardWrite}`);
+        const triggerExtensionTyping = async (targetId, speed = 'fast') => {
             await evaluate(cdp, pageSession, `document.getElementById(${JSON.stringify(targetId)}).focus()`);
             const expression = `(async () => {
                 const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -1155,6 +1151,58 @@ async function verifyRealKernelDom() {
                 }, { frameId: 0 });
             })()`;
             return await evaluate(cdp, workerSession, expression);
+        };
+
+        const ungrantedText = 'DefaultPrompt_42!';
+        const copySeedResult = await cdp.send('Runtime.evaluate', {
+            expression: `(() => {
+                const box = document.createElement('textarea');
+                box.value = ${JSON.stringify(ungrantedText)};
+                document.body.appendChild(box);
+                box.focus();
+                box.select();
+                const ok = document.execCommand('copy');
+                box.remove();
+                return ok ? 'ok' : 'copy-failed';
+            })()`,
+            userGesture: true,
+            returnByValue: true
+        }, pageSession);
+        equalValue('ungranted test seeds clipboard via user gesture copy without grantPermissions', copySeedResult?.result?.value, 'ok');
+        const defaultPermState = await evaluate(cdp, pageSession, `(async () => {
+            const status = await navigator.permissions.query({ name: 'clipboard-read' });
+            let pageReadBlocked = false;
+            try {
+                await navigator.clipboard.readText();
+            } catch (error) {
+                pageReadBlocked = true;
+            }
+            return { state: status.state, pageReadBlocked };
+        })()`);
+        check('ungranted page does not hold granted clipboard-read permission',
+            defaultPermState.state === 'prompt' || defaultPermState.state === 'denied',
+            `state=${defaultPermState.state}`);
+        check('ungranted page direct navigator.clipboard.readText is blocked', defaultPermState.pageReadBlocked === true);
+        const ungrantedResult = await triggerExtensionTyping('ungranted', 'fast');
+        const ungrantedValue = await evaluate(cdp, pageSession, 'document.getElementById("ungranted").value');
+        const ungrantedLog = await evaluate(cdp, pageSession, 'window.__logs.ungranted');
+        check('real kernel ungranted default-permission typing succeeds via extension clipboardRead',
+            ungrantedResult && ungrantedResult.success === true && ungrantedResult.typed === ungrantedText.length,
+            JSON.stringify(ungrantedResult));
+        equalValue('real kernel ungranted final value matches clipboard', ungrantedValue, ungrantedText);
+        equalValue('real kernel ungranted keydown count matches characters', ungrantedLog.keydown.length, ungrantedText.length);
+
+        const sendTyping = async (targetId, text, speed = 'fast') => {
+            const clipboardWrite = await evaluate(cdp, pageSession, `(async () => {
+                try {
+                    await navigator.clipboard.writeText(${JSON.stringify(text)});
+                    return 'ok';
+                } catch (error) {
+                    return String(error && error.name ? error.name : error);
+                }
+            })()`);
+            if (clipboardWrite !== 'ok') throw new Error(`clipboard write failed: ${clipboardWrite}`);
+            return await triggerExtensionTyping(targetId, speed);
         };
 
         await cdp.send('Browser.grantPermissions', {

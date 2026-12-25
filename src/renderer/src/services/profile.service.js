@@ -105,9 +105,11 @@ export const profileService = {
         }
     },
 
-    async deleteProfile(id) {
+    async deleteProfile(id, options = undefined) {
         try {
-            const result = await ipcService.invoke('delete-profile', id);
+            const result = options && typeof options === 'object'
+                ? await ipcService.invoke('delete-profile', id, options)
+                : await ipcService.invoke('delete-profile', id);
             if (result && typeof result === 'object') return result;
             if (result === false) return { success: false, message: 'Delete failed' };
             return { success: true };

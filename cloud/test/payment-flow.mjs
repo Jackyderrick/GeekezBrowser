@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import workerApp from '../src/index.js'
 import { buildEpaySignature, md5Hex } from '../src/epay-crypto.js'
+import { buildPublicOffers } from '../src/payment-routes.js'
 
 const BASE_URL = 'https://browser-api.ddda.dpdns.org'
 const JWT_SECRET = 'test-jwt-secret-key-for-payment-flow-suite-2026'
@@ -387,6 +388,21 @@ const main = async () => {
     .prepare("SELECT COUNT(*) AS paid_count FROM payment_orders WHERE status = 'paid'")
     .get()
   expectValue('0005 reapply keeps paid order history unchanged', Number(paidOrderCountAfterReapply?.paid_count), 4)
+
+  const disabledBaselineOffers = buildPublicOffers([
+    { id: 'pro_monthly_legacy', plan_id: 'pro', name: 'Legacy Monthly', days: 30, amount_cents: 10000, currency: 'CNY', enabled: 0, sort_order: 1, plan_name: 'Pro', max_profiles: 50, max_devices: 5, allow_platform_r2: 1, storage_quota_mb: 1024 },
+    { id: 'pro_monthly_active', plan_id: 'pro', name: 'Active Monthly', days: 30, amount_cents: 5000, currency: 'CNY', enabled: 1, sort_order: 2, plan_name: 'Pro', max_profiles: 50, max_devices: 5, allow_platform_r2: 1, storage_quota_mb: 1024 },
+    { id: 'pro_quarterly_active', plan_id: 'pro', name: 'Active Quarterly', days: 90, amount_cents: 12000, currency: 'CNY', enabled: 1, sort_order: 3, plan_name: 'Pro', max_profiles: 50, max_devices: 5, allow_platform_r2: 1, storage_quota_mb: 1024 }
+  ])
+  const activeQuarterly = disabledBaselineOffers.find((offer) => offer.id === 'pro_quarterly_active')
+  expectValue('disabled monthly offer does not distort quarterly discount baseline', activeQuarterly?.discountPercent, 20)
+
+  const onlyDisabledBaselineOffers = buildPublicOffers([
+    { id: 'max_monthly_disabled', plan_id: 'max', name: 'Disabled Monthly', days: 30, amount_cents: 20000, currency: 'CNY', enabled: 0, sort_order: 1, plan_name: 'Max', max_profiles: 200, max_devices: 10, allow_platform_r2: 1, storage_quota_mb: 4096 },
+    { id: 'max_yearly_active', plan_id: 'max', name: 'Active Yearly', days: 365, amount_cents: 120000, currency: 'CNY', enabled: 1, sort_order: 2, plan_name: 'Max', max_profiles: 200, max_devices: 10, allow_platform_r2: 1, storage_quota_mb: 4096 }
+  ])
+  const activeYearlyWithoutMonthly = onlyDisabledBaselineOffers.find((offer) => offer.id === 'max_yearly_active')
+  expectValue('disabled-only monthly offer yields zero discount fallback', activeYearlyWithoutMonthly?.discountPercent, 0)
 
   console.log(`SUMMARY | checks=${checkCount} failures=${failureCount}`)
   if (failureCount > 0) process.exit(1)

@@ -175,6 +175,7 @@ export const buildPublicOffers = (offerRows) => {
   }))
   const monthlyBaselineByPlan = new Map()
   preparedRows.forEach((entry) => {
+    if (Number(entry.row.enabled) !== 1) return
     if (entry.billingCycle !== 'monthly') return
     if (!monthlyBaselineByPlan.has(entry.row.plan_id)) {
       monthlyBaselineByPlan.set(entry.row.plan_id, entry.monthlyEquivalentFen)

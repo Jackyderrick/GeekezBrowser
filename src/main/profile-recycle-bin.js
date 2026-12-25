@@ -740,6 +740,33 @@ function createProfileRecycleBin(options = {}) {
         };
     }
 
+    async function deleteProfilePermanent(id) {
+        if (!validId(id)) return failResult('INVALID_PROFILE_ID', 'profile id is invalid');
+        let active = false;
+        try {
+            active = Boolean(isProfileActive(id));
+        } catch (error) {
+            active = true;
+        }
+        if (active) {
+            return failResult('PROFILE_RUNNING', 'stop the environment before deleting it', { running: true });
+        }
+        const profiles = await readProfiles();
+        const profile = profiles.find((item) => item && item.id === id);
+        if (!profile) return failResult('PROFILE_NOT_FOUND', 'profile not found');
+        const sourceDir = path.join(dataPath, id);
+        const remainingProfiles = profiles.filter((item) => !item || item.id !== id);
+        try {
+            if (await pathExists(sourceDir)) {
+                await removePathResilient(sourceDir, 3);
+            }
+            await writeJsonAtomic(profilesFile, remainingProfiles);
+            return { success: true, id, permanent: true };
+        } catch (error) {
+            return failResult('PROFILE_PERMANENT_DELETE_FAILED', error?.message || 'failed to permanently delete profile');
+        }
+    }
+
     return {
         dataPath,
         profilesFile,
@@ -750,6 +777,7 @@ function createProfileRecycleBin(options = {}) {
         cleanupExpired,
         list,
         deleteProfile,
+        deleteProfilePermanent,
         restoreProfile,
         purgeProfile,
         emptyRecycleBin

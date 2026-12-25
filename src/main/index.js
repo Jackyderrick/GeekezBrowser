@@ -4052,6 +4052,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
         action: { default_popup: "popup.html" }
     };
     manifest.permissions.push("contextMenus");
+    manifest.permissions.push("clipboardRead");
     const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
     const scriptContent = getInjectScript(fingerprint, profileName, style, { nativeFingerprintEngine: options.nativeFingerprintEngine === true });
     await fs.writeFile(path.join(extDir, 'content.js'), scriptContent);
@@ -5095,8 +5096,10 @@ ipcMain.handle('reorder-profiles', (event, orderedIds) => runProfileApiTask(asyn
     notifyUIRefresh();
     return true;
 }));
-ipcMain.handle('delete-profile', (event, id) => runProfileApiTask(async () => {
-    const result = await profileRecycleBin.deleteProfile(id);
+ipcMain.handle('delete-profile', (event, id, options) => runProfileApiTask(async () => {
+    const result = options && options.permanent === true
+        ? await profileRecycleBin.deleteProfilePermanent(id)
+        : await profileRecycleBin.deleteProfile(id);
     if (result?.success) notifyUIRefresh();
     return result;
 }));

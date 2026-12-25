@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveProfile: (data) => ipcRenderer.invoke('save-profile', data),
     refreshProxyIp: (changeIpUrl) => ipcRenderer.invoke('refresh-proxy-ip', changeIpUrl),
     updateProfile: (data) => ipcRenderer.invoke('update-profile', data),
-    deleteProfile: (id) => ipcRenderer.invoke('delete-profile', id),
+    deleteProfile: (id, options) => ipcRenderer.invoke('delete-profile', id, options),
     listRecycleBin: () => ipcRenderer.invoke('list-recycle-bin'),
     restoreRecycledProfile: (id) => ipcRenderer.invoke('restore-recycled-profile', id),
     purgeRecycledProfile: (id) => ipcRenderer.invoke('purge-recycled-profile', id),
