@@ -18,7 +18,6 @@
                     @clear="profileStore.clearSelection()"
                     @launch="handleBatchLaunch"
                     @stop="handleBatchStop"
-                    @export-cookies="handleBatchExportCookies"
                     @delete="handleBatchDelete"
                 />
             </main>
@@ -202,6 +201,13 @@ async function executeBatchLaunch(rawIds, previousReport = null) {
     try {
         const results = await profileService.launchBatch(targetIds);
         const nextReport = mergeBatchLaunchReport(previousReport, targetIds, results, nameById);
+        nextReport.succeededIds.forEach(id => profileStore.clearLaunchFailure(id));
+        nextReport.failedItems.forEach(item => {
+            profileStore.recordLaunchFailure(item.id, {
+                rawMessage: item.rawMessage,
+                diagnostic: item.diagnostic || null
+            });
+        });
         await profileStore.loadProfiles();
         if (nextReport.failedItems.length === 0) {
             if (previousReport) {
@@ -236,36 +242,6 @@ async function handleBatchStop() {
         uiStore.showAlert(`${translate('batchStop')} OK: ${result?.stoppedCount || 0}`);
     } catch (error) {
         uiStore.showAlert(`${translate('msgUpdateFailed')} ${error.message || error}`);
-    } finally {
-        batchBusy.value = false;
-    }
-}
-
-async function handleBatchExportCookies() {
-    if (batchBusy.value) return;
-    const ids = [...profileStore.selectedIds];
-    if (ids.length === 0) return;
-
-    batchBusy.value = true;
-    try {
-        const bundle = {};
-        for (const id of ids) {
-            const result = await profileService.exportCookies(id, 'json');
-            const parsed = JSON.parse(result?.content || '[]');
-            bundle[id] = Array.isArray(parsed) ? parsed : [];
-        }
-        const content = JSON.stringify(bundle, null, 2);
-        const blobUrl = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = `waimao-cookies-${Date.now()}.json`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-        uiStore.showAlert(translate('cookieExportSuccess'));
-    } catch (error) {
-        uiStore.showAlert(`${translate('cookieExportFailed')} ${error.message || error}`);
     } finally {
         batchBusy.value = false;
     }

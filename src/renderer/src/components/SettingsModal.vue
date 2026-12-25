@@ -1,103 +1,101 @@
 <template>
-    <!-- Settings Modal -->
     <div id="settingsModal" class="modal-overlay" :class="{ active: uiStore.settingsModalVisible }">
-        <div class="modal-content">
+        <div class="modal-content settings-modal-content ui-modal-shell">
             <div class="modal-header">
                 <span data-i18n="settingsTitle">{{ $t('settingsTitle') }}</span>
-                <span style="cursor:pointer" @click="uiStore.closeSettings()">✕</span>
+                <button type="button" class="ui-modal-close" :aria-label="$t('btnClose')" @click="uiStore.closeSettings()">✕</button>
             </div>
 
-            <div class="tab-header">
-                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'extensions' }" 
+            <div class="tab-header settings-tab-header">
+                <div class="tab-btn settings-tab" :class="{ active: settingsStore.activeTab === 'extensions' }"
                     @click="settingsStore.setTab('extensions')" data-i18n="settingsTabExtensions">
                     {{ $t('settingsTabExtensions') }}
                 </div>
-                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'advanced' }" 
+                <div class="tab-btn settings-tab" :class="{ active: settingsStore.activeTab === 'advanced' }"
                     @click="settingsStore.setTab('advanced')" data-i18n="settingsTabAdvanced">
                     {{ $t('settingsTabAdvanced') }}
                 </div>
-                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'cloud-sync' }"
+                <div class="tab-btn settings-tab" :class="{ active: settingsStore.activeTab === 'cloud-sync' }"
                     @click="settingsStore.setTab('cloud-sync')" data-i18n="settingsTabCloudSync">
                     {{ $t('settingsTabCloudSync') }}
                 </div>
-                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'default-bookmarks' }"
+                <div class="tab-btn settings-tab" :class="{ active: settingsStore.activeTab === 'default-bookmarks' }"
                     @click="settingsStore.setTab('default-bookmarks')" data-i18n="settingsTabDefaultBookmarks">
                     {{ $t('settingsTabDefaultBookmarks') }}
                 </div>
-                <div class="tab-btn" :class="{ active: settingsStore.activeTab === 'default-passwords' }"
+                <div class="tab-btn settings-tab" :class="{ active: settingsStore.activeTab === 'default-passwords' }"
                     @click="settingsStore.setTab('default-passwords')" data-i18n="settingsTabDefaultPasswords">
                     {{ $t('settingsTabDefaultPasswords') }}
                 </div>
             </div>
 
-            <div id="settingsContent" style="flex:1; overflow-y:auto; padding:10px;">
-                <!-- Extensions Tab -->
+            <div id="settingsContent" class="settings-content">
                 <div v-if="settingsStore.activeTab === 'extensions'" class="settings-section">
-                    <h3 style="margin-bottom:15px; color:var(--accent);" data-i18n="settingsExtTitle">{{ $t('settingsExtTitle') }}</h3>
-                    <p style="font-size:12px; opacity:0.7; margin-bottom:15px;" data-i18n="settingsExtDesc">
+                    <h3 class="settings-section-title" data-i18n="settingsExtTitle">{{ $t('settingsExtTitle') }}</h3>
+                    <p class="settings-section-desc" data-i18n="settingsExtDesc">
                         {{ $t('settingsExtDesc') }}
                     </p>
                     <div class="ext-install-toolbar">
-                        <button class="outline ext-toolbar-btn" @click="showStoreSearch = !showStoreSearch" :disabled="installingExtension">应用商店搜索安装</button>
-                        <button class="outline ext-toolbar-btn" @click="handleSelectCrx" :disabled="installingExtension">通过 CRX 安装</button>
+                        <button class="outline ext-toolbar-btn" @click="showStoreSearch = !showStoreSearch" :disabled="installingExtension">{{ $t('settingsUxSearchStore') }}</button>
+                        <button class="outline ext-toolbar-btn" @click="handleSelectCrx" :disabled="installingExtension">{{ $t('settingsUxInstallCrx') }}</button>
                         <button class="ext-toolbar-btn" @click="handleSelectExtension" :disabled="installingExtension" data-i18n="settingsExtAddBtn">
                             {{ $t('settingsExtAddBtn') }}
                         </button>
                     </div>
 
-                    <div v-if="installingExtension" style="margin-bottom:12px; padding:10px; border:1px solid var(--border); border-radius:8px; background:rgba(0,0,0,0.12);">
-                        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
-                            <span>{{ installProgressMessage || '正在安装扩展...' }}</span>
+                    <div v-if="installingExtension" class="ext-install-progress">
+                        <div class="ext-install-progress-head">
+                            <span>{{ installProgressMessage || $t('settingsUxInstallingDefault') }}</span>
                             <span>{{ installProgressPercent }}%</span>
                         </div>
-                        <div style="height:8px; border-radius:6px; background:rgba(255,255,255,0.12); overflow:hidden;">
-                            <div :style="{ width: installProgressPercent + '%', height: '100%', background: 'var(--accent)', transition: 'width 0.2s ease' }"></div>
+                        <div class="ext-install-progress-track">
+                            <div class="ext-install-progress-fill" :style="{ width: installProgressPercent + '%' }"></div>
                         </div>
                     </div>
 
-                    <div v-if="showStoreSearch" style="margin-bottom:14px; border:1px solid var(--border); border-radius:8px; padding:10px;">
+                    <div v-if="showStoreSearch" class="ext-store-search-panel">
                         <div class="ext-search-row">
-                            <input v-model="storeSearchQuery" type="text" placeholder="输入扩展名、商店ID或完整商店链接" style="margin:0;">
+                            <input v-model="storeSearchQuery" type="text" class="ext-search-input" :placeholder="$t('settingsUxSearchPlaceholder')">
                             <button class="outline ext-search-btn" @click="handleSearchStore" :disabled="storeSearching || installingExtension">
-                                {{ storeSearching ? '搜索中...' : '搜索' }}
+                                {{ storeSearching ? $t('settingsUxSearching') : $t('settingsUxSearch') }}
                             </button>
                         </div>
-                        <div v-if="storeSearchResults.length === 0" style="font-size:12px; opacity:0.6; padding:4px 0;">
-                            暂无结果，可尝试更换关键词。
+                        <div v-if="storeSearchResults.length === 0" class="ext-search-empty">
+                            {{ $t('settingsUxNoSearchResults') }}
                         </div>
-                        <div v-else style="display:flex; flex-direction:column; gap:8px;">
-                            <div v-for="item in storeSearchResults" :key="item.id" class="ext-item" style="margin-bottom:0;">
-                                <div style="min-width:0;">
-                                    <div style="font-weight:bold;">{{ item.name }}</div>
-                                    <div style="font-size:11px; opacity:0.65; word-break:break-all;">{{ item.id }}</div>
-                                    <div style="font-size:11px; opacity:0.75;">{{ item.description }}</div>
+                        <div v-else class="ext-search-results">
+                            <div v-for="item in storeSearchResults" :key="item.id" class="ext-item ext-search-item">
+                                <div class="ext-search-info">
+                                    <div class="ext-search-name">{{ item.name }}</div>
+                                    <div class="ext-search-id">{{ item.id }}</div>
+                                    <div class="ext-search-desc">{{ item.description }}</div>
                                 </div>
                                 <button class="primary outline ext-install-btn" @click="handleInstallStore(item)" :disabled="installingExtension || installingStoreId === item.id">
-                                    {{ installingStoreId === item.id ? '安装中...' : '安装' }}
+                                    {{ installingStoreId === item.id ? $t('settingsUxInstalling') : $t('settingsUxInstall') }}
                                 </button>
                             </div>
                         </div>
                     </div>
 
-                    <div id="userExtensionList" style="margin-top:10px;">
-                        <div v-if="settingsStore.userExtensions.length === 0" 
-                            style="opacity:0.5; text-align:center; padding:20px;" data-i18n="settingsExtNoExt">
+                    <div id="userExtensionList" class="ext-user-list">
+                        <div v-if="settingsStore.userExtensions.length === 0"
+                            class="ext-empty" data-i18n="settingsExtNoExt">
                             {{ $t('settingsExtNoExt') }}
                         </div>
-                        <div v-else v-for="ext in settingsStore.userExtensions" :key="ext.id || ext.path" class="ext-item">
-                            <div style="min-width:0; flex:1;">
-                                <div style="font-weight:bold;">{{ ext.name || ext.path.split(/[\\/]/).pop() }}</div>
-                                <div style="font-size:11px; opacity:0.6; word-break:break-all;">{{ ext.path }}</div>
-                                <div style="font-size:11px; opacity:0.65; margin-top:4px;">
-                                    来源：{{ ext.source || 'folder' }} <span v-if="ext.version"> · v{{ ext.version }}</span>
+                        <div v-else v-for="ext in settingsStore.userExtensions" :key="ext.id || ext.path" class="ext-item ext-user-item">
+                            <div class="ext-main">
+                                <div class="ext-name">{{ ext.name || ext.path.split(/[\\/]/).pop() }}</div>
+                                <div class="ext-path">{{ ext.path }}</div>
+                                <div class="ext-meta">
+                                    {{ formatExtensionSource(ext.source) }}<span v-if="ext.version"> · v{{ ext.version }}</span>
                                 </div>
 
-                                <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
-                                    <label style="font-size:11px; opacity:0.8;">应用范围</label>
-                                    <select :value="ext.applyMode || 'all'" style="width:84px; margin:0; font-size:12px; padding:6px 8px;"
+                                <div class="ext-scope-row">
+                                    <label class="ext-scope-label">{{ $t('settingsUxApplyScope') }}</label>
+                                    <select :value="ext.applyMode || 'all'" class="ext-scope-select"
                                         @change="(e) => handleExtensionScopeChange(ext, e.target.value)">
-                                        <option value="all">全部环境</option>
-                                        <option value="selected">指定环境</option>
+                                        <option value="all">{{ $t('settingsUxScopeAll') }}</option>
+                                        <option value="selected">{{ $t('settingsUxScopeSelected') }}</option>
                                     </select>
                                 </div>
 
@@ -118,38 +116,36 @@
                                             <div class="scope-profile-header">
                                                 <span class="scope-group-name">{{ getActiveScopeGroupLabel(ext) }}</span>
                                                 <button class="outline scope-group-select-btn" @click="toggleSelectGroup(ext, getActiveScopeGroup(ext))">
-                                                    {{ isGroupFullySelected(ext, getActiveScopeGroup(ext)) ? '取消全选' : '全选当前分组' }}
+                                                    {{ isGroupFullySelected(ext, getActiveScopeGroup(ext)) ? $t('settingsUxUnselectAllGroup') : $t('settingsUxSelectAllGroup') }}
                                                 </button>
                                             </div>
                                             <div class="scope-profile-col">
-                                            <button
-                                                v-for="profile in getActiveScopeProfiles(ext)"
-                                                :key="profile.id"
-                                                class="outline scope-profile-chip"
-                                                :class="{ selected: (ext.profileIds || []).includes(profile.id) }"
-                                                @click="toggleProfileCard(ext, profile.id)">
-                                                {{ profile.name }}
-                                            </button>
-                                                <span v-if="getActiveScopeProfiles(ext).length === 0" class="scope-empty-inline">暂无环境</span>
+                                                <button
+                                                    v-for="profile in getActiveScopeProfiles(ext)"
+                                                    :key="profile.id"
+                                                    class="outline scope-profile-chip"
+                                                    :class="{ selected: (ext.profileIds || []).includes(profile.id) }"
+                                                    @click="toggleProfileCard(ext, profile.id)">
+                                                    {{ profile.name }}
+                                                </button>
+                                                <span v-if="getActiveScopeProfiles(ext).length === 0" class="scope-empty-inline">{{ $t('settingsUxNoProfiles') }}</span>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
                             </div>
-                            <button class="danger outline" @click="settingsStore.removeExtension(ext)" 
-                                style="padding:4px 12px; font-size:11px;" data-i18n="settingsExtRemove">
+                            <button class="danger outline ext-remove-btn" @click="settingsStore.removeExtension(ext)" data-i18n="settingsExtRemove">
                                 {{ $t('settingsExtRemove') }}
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Default Bookmarks Tab -->
                 <div v-if="settingsStore.activeTab === 'cloud-sync'" class="settings-section">
                     <WebDavSettings />
                 </div>
                 <div v-if="settingsStore.activeTab === 'default-bookmarks'" class="settings-section">
-                    <h3 style="margin-bottom:10px; color:var(--accent);">{{ $t('defaultBookmarkTitle') }}</h3>
+                    <h3 class="settings-section-title">{{ $t('defaultBookmarkTitle') }}</h3>
                     <p class="default-bookmark-desc">{{ $t('defaultBookmarkDesc') }}</p>
 
                     <div class="default-bookmark-list">
@@ -159,7 +155,7 @@
                         <div v-for="(bookmark, index) in settingsStore.defaultBookmarks" :key="bookmark.id || index" class="default-bookmark-item">
                             <div class="default-bookmark-fields">
                                 <input v-model="bookmark.name" type="text" :placeholder="$t('defaultBookmarkNamePlaceholder')" maxlength="200">
-                                <input v-model="bookmark.url" type="url" placeholder="https://example.com" spellcheck="false">
+                                <input v-model="bookmark.url" type="url" :placeholder="$t('settingsUxUrlPlaceholder')" spellcheck="false">
                             </div>
                             <button class="danger outline default-bookmark-remove" type="button" @click="removeDefaultBookmark(index)" :title="$t('defaultBookmarkRemove')">×</button>
                         </div>
@@ -200,16 +196,10 @@
                             </label>
                         </div>
                     </div>
-
-                    <div class="default-bookmark-actions">
-                        <span class="default-bookmark-hint">{{ $t('defaultBookmarkHint') }}</span>
-                        <button class="primary" type="button" @click="handleSaveDefaultBookmarks">{{ $t('defaultBookmarkSave') }}</button>
-                    </div>
                 </div>
 
-                <!-- Default Passwords Tab -->
                 <div v-if="settingsStore.activeTab === 'default-passwords'" class="settings-section">
-                    <h3 style="margin-bottom:10px; color:var(--accent);">{{ $t('defaultPasswordTitle') }}</h3>
+                    <h3 class="settings-section-title">{{ $t('defaultPasswordTitle') }}</h3>
                     <p class="default-bookmark-desc">{{ $t('defaultPasswordDesc') }}</p>
 
                     <div class="default-password-list">
@@ -223,7 +213,7 @@
                             </div>
                             <div class="default-password-fields">
                                 <input v-model="entry.name" type="text" :placeholder="$t('defaultPasswordNamePlaceholder')" maxlength="200">
-                                <input v-model="entry.url" type="url" placeholder="https://example.com" spellcheck="false">
+                                <input v-model="entry.url" type="url" :placeholder="$t('settingsUxUrlPlaceholder')" spellcheck="false">
                                 <input v-model="entry.username" type="text" :placeholder="$t('defaultPasswordUsernamePlaceholder')" autocomplete="off">
                                 <input v-model="entry.password" type="password" :placeholder="$t('defaultPasswordPasswordPlaceholder')" autocomplete="new-password">
                             </div>
@@ -271,18 +261,19 @@
                             </label>
                         </div>
                     </div>
-
-                    <div class="default-bookmark-actions">
-                        <span class="default-bookmark-hint">{{ $t('defaultPasswordHint') }}</span>
-                        <button class="primary" type="button" @click="handleSaveDefaultPasswords">{{ $t('defaultPasswordSave') }}</button>
-                    </div>
                 </div>
 
                 <AdvancedSettings v-if="uiStore.settingsModalVisible && settingsStore.activeTab === 'advanced'" />
             </div>
 
-            <div class="modal-footer">
-                <button @click="uiStore.closeSettings()" data-i18n="btnClose">{{ $t('btnClose') }}</button>
+            <div class="modal-footer settings-footer">
+                <span class="settings-footer-hint">{{ settingsFooterHint }}</span>
+                <div class="settings-footer-actions">
+                    <button class="outline settings-footer-btn" @click="uiStore.closeSettings()" data-i18n="btnClose">{{ $t('btnClose') }}</button>
+                    <button v-if="settingsStore.activeTab === 'default-bookmarks'" class="primary settings-footer-btn" @click="handleSaveDefaultBookmarks">{{ $t('defaultBookmarkSave') }}</button>
+                    <button v-else-if="settingsStore.activeTab === 'default-passwords'" class="primary settings-footer-btn" @click="handleSaveDefaultPasswords">{{ $t('defaultPasswordSave') }}</button>
+                    <span v-else class="settings-footer-slot"></span>
+                </div>
             </div>
         </div>
     </div>
@@ -313,6 +304,30 @@ const installProgressMessage = ref('');
 const scopeGroupState = ref({});
 const bookmarkTagDraft = ref('');
 const passwordTagDraft = ref('');
+
+const translate = (key) => (typeof window !== 'undefined' && window.t ? window.t(key) : key);
+
+const translateWithParams = (key, params) => {
+    let text = translate(key);
+    Object.entries(params || {}).forEach(([name, value]) => {
+        text = text.split(`{${name}}`).join(String(value));
+    });
+    return text;
+};
+
+const settingsFooterHint = computed(() => {
+    if (settingsStore.activeTab === 'default-bookmarks') return translate('defaultBookmarkHint');
+    if (settingsStore.activeTab === 'default-passwords') return translate('defaultPasswordHint');
+    return '';
+});
+
+const formatExtensionSource = (source) => {
+    const normalized = String(source || 'folder').trim().toLowerCase();
+    const sourceKey = normalized === 'crx'
+        ? 'settingsUxSourceCrx'
+        : (normalized === 'store' ? 'settingsUxSourceStore' : 'settingsUxSourceFolder');
+    return translateWithParams('settingsUxSource', { source: translate(sourceKey) });
+};
 
 const bookmarkTagOptions = computed(() => {
     const tags = new Set();
@@ -366,9 +381,9 @@ const handleSelectExtension = async () => {
         try {
             installingExtension.value = true;
             installProgressPercent.value = 0;
-            installProgressMessage.value = '准备安装扩展...';
+            installProgressMessage.value = translate('settingsUxPreparingFolderInstall');
             await settingsStore.addExtension(path);
-            uiStore.showAlert(window.t('settingsExtAdded'));
+            uiStore.showAlert(translate('settingsExtAdded'));
         } finally {
             installingExtension.value = false;
         }
@@ -381,9 +396,9 @@ const handleSelectCrx = async () => {
         try {
             installingExtension.value = true;
             installProgressPercent.value = 0;
-            installProgressMessage.value = '准备安装 CRX...';
+            installProgressMessage.value = translate('settingsUxPreparingCrxInstall');
             await settingsStore.addCrxExtension(path);
-            uiStore.showAlert('CRX 扩展安装成功');
+            uiStore.showAlert(translate('settingsUxCrxInstalled'));
         } finally {
             installingExtension.value = false;
         }
@@ -396,7 +411,7 @@ const handleSearchStore = async () => {
         storeSearchResults.value = await settingService.searchExtensionStore(storeSearchQuery.value);
     } catch (e) {
         storeSearchResults.value = [];
-        uiStore.showAlert(`商店搜索失败: ${e.message}`);
+        uiStore.showAlert(translateWithParams('settingsUxStoreSearchFailed', { message: e.message }));
     } finally {
         storeSearching.value = false;
     }
@@ -407,11 +422,11 @@ const handleInstallStore = async (item) => {
         installingExtension.value = true;
         installingStoreId.value = item?.id || '';
         installProgressPercent.value = 0;
-        installProgressMessage.value = '准备从商店安装...';
+        installProgressMessage.value = translate('settingsUxPreparingStoreInstall');
         await settingsStore.addStoreExtension(item);
-        uiStore.showAlert(`已安装: ${item.name}`);
+        uiStore.showAlert(translateWithParams('settingsUxStoreInstalled', { name: item.name }));
     } catch (e) {
-        uiStore.showAlert(`安装失败: ${e.message}`);
+        uiStore.showAlert(translateWithParams('settingsUxInstallFailed', { message: e.message }));
     } finally {
         installingStoreId.value = '';
         installingExtension.value = false;
@@ -426,7 +441,7 @@ const handleExtensionScopeChange = async (ext, mode) => {
     try {
         await settingsStore.updateExtensionScope(ext.id, applyMode, profileIds);
     } catch (e) {
-        uiStore.showAlert(`保存范围失败: ${e.message}`);
+        uiStore.showAlert(translateWithParams('settingsUxSaveScopeFailed', { message: e.message }));
     }
 };
 
@@ -452,7 +467,7 @@ const toggleBookmarkTag = (tag, event) => {
 
 const addBookmarkTag = () => {
     const values = String(bookmarkTagDraft.value || '')
-        .split(/[,，]/)
+        .split(/[,\uFF0C]/)
         .map(tag => tag.trim())
         .filter(Boolean);
     if (values.length === 0) return;
@@ -494,7 +509,7 @@ const togglePasswordTag = (tag, event) => {
 
 const addPasswordTag = () => {
     const values = String(passwordTagDraft.value || '')
-        .split(/[,，]/)
+        .split(/[,\uFF0C]/)
         .map(tag => tag.trim())
         .filter(Boolean);
     if (values.length === 0) return;
@@ -515,19 +530,19 @@ const handleSaveDefaultPasswords = async () => {
         try {
             url = new URL(urlText);
         } catch (error) {
-            uiStore.showAlert(window.t('defaultPasswordUrlInvalid'));
+            uiStore.showAlert(translate('defaultPasswordUrlInvalid'));
             return;
         }
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-            uiStore.showAlert(window.t('defaultPasswordUrlInvalid'));
+            uiStore.showAlert(translate('defaultPasswordUrlInvalid'));
             return;
         }
         if (!String(entry?.username || '').trim() || !String(entry?.password || '')) {
-            uiStore.showAlert(window.t('defaultPasswordCredentialsRequired'));
+            uiStore.showAlert(translate('defaultPasswordCredentialsRequired'));
             return;
         }
         if (entry.twoFactorEnabled && !String(entry?.twoFactorSecret || '').trim()) {
-            uiStore.showAlert(window.t('defaultPasswordSecretRequired'));
+            uiStore.showAlert(translate('defaultPasswordSecretRequired'));
             return;
         }
         passwords.push({
@@ -544,9 +559,9 @@ const handleSaveDefaultPasswords = async () => {
 
     try {
         await settingsStore.saveDefaultPasswords(passwords, settingsStore.defaultPasswordScope);
-        uiStore.showAlert(window.t('defaultPasswordSaved'));
+        uiStore.showAlert(translate('defaultPasswordSaved'));
     } catch (error) {
-        uiStore.showAlert(`${window.t('defaultPasswordSaveFailed')}${error.message || ''}`);
+        uiStore.showAlert(`${translate('defaultPasswordSaveFailed')}${error.message || ''}`);
     }
 };
 
@@ -555,18 +570,18 @@ const handleSaveDefaultBookmarks = async () => {
     for (const bookmark of settingsStore.defaultBookmarks) {
         const url = String(bookmark?.url || '').trim();
         if (!url) {
-            uiStore.showAlert(window.t('defaultBookmarkUrlRequired'));
+            uiStore.showAlert(translate('defaultBookmarkUrlRequired'));
             return;
         }
         let parsed;
         try {
             parsed = new URL(url);
         } catch (error) {
-            uiStore.showAlert(window.t('defaultBookmarkUrlInvalid'));
+            uiStore.showAlert(translate('defaultBookmarkUrlInvalid'));
             return;
         }
         if (!['http:', 'https:'].includes(parsed.protocol)) {
-            uiStore.showAlert(window.t('defaultBookmarkUrlInvalid'));
+            uiStore.showAlert(translate('defaultBookmarkUrlInvalid'));
             return;
         }
         bookmarks.push({
@@ -578,9 +593,9 @@ const handleSaveDefaultBookmarks = async () => {
 
     try {
         await settingsStore.saveDefaultBookmarks(bookmarks, settingsStore.defaultBookmarkScope);
-        uiStore.showAlert(window.t('defaultBookmarkSaved'));
+        uiStore.showAlert(translate('defaultBookmarkSaved'));
     } catch (error) {
-        uiStore.showAlert(`${window.t('defaultBookmarkSaveFailed')}${error.message || ''}`);
+        uiStore.showAlert(`${translate('defaultBookmarkSaveFailed')}${error.message || ''}`);
     }
 };
 
@@ -588,7 +603,7 @@ const getScopeGroups = (ext) => {
     const allProfiles = Array.isArray(profileOptions.value) ? profileOptions.value : [];
     const groups = [{
         key: '__all__',
-        label: '全部',
+        label: translate('settingsUxGroupAll'),
         profiles: allProfiles
     }];
     const tagMap = new Map();
@@ -630,7 +645,7 @@ const setActiveScopeGroup = (ext, groupKey) => {
 const getActiveScopeGroup = (ext) => {
     const key = getActiveScopeGroupKey(ext);
     const groups = getScopeGroups(ext);
-    return groups.find(group => group.key === key) || groups[0] || { key: '__all__', label: '全部', profiles: [] };
+    return groups.find(group => group.key === key) || groups[0] || { key: '__all__', label: translate('settingsUxGroupAll'), profiles: [] };
 };
 
 const getActiveScopeProfiles = (ext) => {
@@ -640,7 +655,7 @@ const getActiveScopeProfiles = (ext) => {
 
 const getActiveScopeGroupLabel = (ext) => {
     const group = getActiveScopeGroup(ext);
-    return String(group?.label || '全部');
+    return String(group?.label || translate('settingsUxGroupAll'));
 };
 
 const isGroupFullySelected = (ext, group) => {
@@ -667,7 +682,7 @@ const toggleSelectGroup = async (ext, group) => {
     try {
         await settingsStore.updateExtensionScope(ext.id, 'selected', selected);
     } catch (e) {
-        uiStore.showAlert(`保存环境列表失败: ${e.message}`);
+        uiStore.showAlert(translateWithParams('settingsUxSaveProfileListFailed', { message: e.message }));
     }
 };
 
@@ -681,25 +696,196 @@ const toggleProfileCard = async (ext, profileId) => {
     try {
         await settingsStore.updateExtensionScope(ext.id, 'selected', selected);
     } catch (e) {
-        uiStore.showAlert(`保存环境列表失败: ${e.message}`);
+        uiStore.showAlert(translateWithParams('settingsUxSaveProfileListFailed', { message: e.message }));
     }
 };
-
 </script>
 
 <style scoped>
-#settingsModal .modal-content { width: 660px; max-width: calc(100vw - 32px); }
-#settingsModal .tab-header { flex-wrap: wrap; flex-shrink: 0; }
-#settingsModal .tab-btn { font-size: 12px; padding: 12px 10px; white-space: normal; text-align: center; }
+#settingsModal .modal-content.settings-modal-content {
+    width: 680px;
+    max-width: calc(100vw - 32px);
+}
+
+#settingsModal .settings-tab-header {
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-bottom: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+#settingsModal .settings-tab-header::-webkit-scrollbar {
+    display: none;
+}
+
+#settingsModal .settings-tab {
+    flex: 0 0 auto;
+    font-size: 12px;
+    padding: 9px 10px;
+    white-space: nowrap;
+}
+
+.settings-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 4px 4px 2px;
+}
+
+.settings-section-title {
+    margin: 0 0 10px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.settings-section-desc {
+    margin: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.ext-install-progress {
+    margin-bottom: 12px;
+    padding: 10px;
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+}
+
+.ext-install-progress-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+
+.ext-install-progress-track {
+    height: 8px;
+    overflow: hidden;
+    background: var(--tag-bg);
+    border-radius: 6px;
+}
+
+.ext-install-progress-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+}
+
+.ext-store-search-panel {
+    margin-bottom: 14px;
+    padding: 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+}
+
+.ext-search-input {
+    min-width: 0;
+    margin: 0;
+}
+
+.ext-search-empty {
+    padding: 4px 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.ext-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .ext-item {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    background: var(--bg-color);
     padding: 10px;
+    margin-bottom: 8px;
+    background: var(--bg-color);
     border: 1px solid var(--border);
     border-radius: 6px;
-    margin-bottom: 8px;
+}
+
+.ext-search-item {
+    margin-bottom: 0;
+}
+
+.ext-search-info {
+    min-width: 0;
+}
+
+.ext-search-name {
+    font-weight: 600;
+}
+
+.ext-search-id,
+.ext-search-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    word-break: break-all;
+}
+
+.ext-user-list {
+    margin-top: 10px;
+}
+
+.ext-empty {
+    padding: 20px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.ext-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.ext-name {
+    font-weight: 600;
+}
+
+.ext-path {
+    font-size: 11px;
+    color: var(--text-secondary);
+    word-break: break-all;
+}
+
+.ext-meta {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.ext-scope-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.ext-scope-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.ext-scope-select {
+    width: 84px;
+    margin: 0;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
+.ext-remove-btn {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    font-size: 11px;
 }
 
 .ext-install-toolbar {
@@ -714,7 +900,7 @@ const toggleProfileCard = async (ext, profileId) => {
 .ext-install-btn {
     text-transform: none;
     white-space: nowrap;
-    font-family: 'Segoe UI', 'Roboto Mono', monospace;
+    font-family: var(--font-sans);
     font-size: clamp(12px, 1.1vw, 16px);
     line-height: 1;
     min-height: 36px;
@@ -755,7 +941,7 @@ const toggleProfileCard = async (ext, profileId) => {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 8px;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--canvas);
 }
 
 .scope-layout {
@@ -771,7 +957,7 @@ const toggleProfileCard = async (ext, profileId) => {
     padding: 6px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: rgba(0, 0, 0, 0.1);
+    background: var(--input-bg);
 }
 
 .scope-group-btn {
@@ -786,7 +972,7 @@ const toggleProfileCard = async (ext, profileId) => {
 }
 
 .scope-group-btn.active {
-    background: rgba(0, 224, 255, 0.18);
+    background: var(--accent-soft);
     border-color: var(--accent);
 }
 
@@ -806,7 +992,7 @@ const toggleProfileCard = async (ext, profileId) => {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 8px;
-    background: rgba(0, 0, 0, 0.06);
+    background: var(--input-bg);
 }
 
 .scope-profile-header {
@@ -858,7 +1044,7 @@ const toggleProfileCard = async (ext, profileId) => {
 }
 
 .scope-profile-chip.selected {
-    background: rgba(0, 224, 255, 0.18);
+    background: var(--accent-soft);
     border-color: var(--accent);
     opacity: 1;
 }
@@ -869,8 +1055,7 @@ const toggleProfileCard = async (ext, profileId) => {
     line-height: 1;
 }
 
-.default-bookmark-desc,
-.default-bookmark-hint {
+.default-bookmark-desc {
     font-size: 12px;
     opacity: 0.7;
     line-height: 1.5;
@@ -889,7 +1074,7 @@ const toggleProfileCard = async (ext, profileId) => {
     padding: 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--canvas);
 }
 
 .default-bookmark-fields {
@@ -929,7 +1114,7 @@ const toggleProfileCard = async (ext, profileId) => {
     padding: 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--canvas);
 }
 
 .default-password-header {
@@ -985,7 +1170,7 @@ const toggleProfileCard = async (ext, profileId) => {
     padding: 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--canvas);
 }
 
 .default-bookmark-label {
@@ -1053,16 +1238,42 @@ const toggleProfileCard = async (ext, profileId) => {
     border-radius: 6px;
 }
 
-.default-bookmark-actions {
+.settings-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-top: 18px;
+    gap: 12px;
+    min-height: 46px;
+    margin-top: 12px;
+    padding-top: 12px;
+    text-align: left;
 }
 
-.default-bookmark-actions button {
+.settings-footer-hint {
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.settings-footer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(92px, auto));
+    gap: 8px;
+    align-items: center;
     flex-shrink: 0;
+}
+
+.settings-footer-btn {
+    min-width: 92px;
+    white-space: nowrap;
+}
+
+.settings-footer-slot {
+    display: block;
+    min-width: 92px;
+    height: 30px;
 }
 
 @media (max-width: 540px) {
@@ -1074,10 +1285,8 @@ const toggleProfileCard = async (ext, profileId) => {
         grid-template-columns: 1fr;
     }
 
-    .default-bookmark-actions {
-        align-items: flex-start;
-        flex-direction: column;
+    .settings-footer {
+        flex-wrap: wrap;
     }
 }
-
 </style>

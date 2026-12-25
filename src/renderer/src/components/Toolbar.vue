@@ -21,6 +21,12 @@
                         <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
                     </span>
                 </div>
+                <button v-if="profileStore.runningIds.length > 0" class="outline stop-all-button" type="button" data-action="stop-all-running" @click="handleStopAllRunning">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                    <span>{{ $t('listUxStopAllRunning') }}</span>
+                </button>
                 <button class="primary create-cta" data-action="create-profile" @click="requestCreateProfile">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
                         <path d="M12 5v14M5 12h14" />
@@ -63,8 +69,11 @@
                     v-model="searchText"
                     type="text"
                     class="search-input"
-                    :placeholder="$t('searchPlaceholder')"
+                    :placeholder="$t('listUxSearchPlaceholder')"
                     @input="handleSearch"
+                    @focus="searchFocused = true"
+                    @blur="searchFocused = false"
+                    @keydown.enter.prevent="handleSearchEnter"
                 >
                 <button v-if="searchText" class="search-clear" type="button" data-action="clear-search" :title="$t('clearSearchAction')" @click="clearSearch">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -74,6 +83,30 @@
                 </button>
                 <span v-else class="search-kbd" aria-hidden="true">Ctrl K</span>
             </div>
+
+            <div class="status-pills" role="group" :aria-label="$t('listUxStatusFilterLabel')">
+                <button
+                    v-for="option in statusOptions"
+                    :key="option.value"
+                    class="status-pill"
+                    :class="{ active: profileStore.statusFilter === option.value }"
+                    :data-status-filter="option.value"
+                    type="button"
+                    @click="profileStore.setStatusFilter(option.value)"
+                >
+                    <span class="status-pill-name">{{ option.label }}</span>
+                    <span class="status-pill-count">{{ option.count }}</span>
+                </button>
+            </div>
+
+            <label class="sort-field">
+                <span class="sort-label">{{ $t('listUxSortLabel') }}</span>
+                <select class="sort-select" data-action="sort-profiles" :value="profileStore.sortMode" @change="profileStore.setSortMode($event.target.value)">
+                    <option v-for="option in sortOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                </select>
+            </label>
+
+            <span v-if="searchEnterHint" class="search-enter-hint" :class="{ empty: !searchEnterTarget }" data-hint="search-enter-launch">{{ searchEnterHint }}</span>
 
             <div class="filter-actions">
                 <div class="view-switch">
@@ -150,6 +183,7 @@ const translate = (key) => (window.t ? window.t(key) : key);
 
 const searchText = ref(profileStore.searchText);
 const searchInputRef = ref(null);
+const searchFocused = ref(false);
 const transferMenuVisible = ref(false);
 const refreshingProfiles = ref(false);
 
@@ -177,6 +211,38 @@ const tagSummary = computed(() => {
 
 const quotaLimit = computed(() => cloudAuthStore.maxProfiles || 0);
 
+const statusOptions = computed(() => {
+    const total = profileStore.profiles.length;
+    const running = profileStore.runningIds.length;
+    const unbound = profileStore.profiles.filter(profile => !String(profile.proxyStr || '').trim()).length;
+    return [
+        { value: 'all', label: translate('listUxStatusAll'), count: total },
+        { value: 'running', label: translate('listUxStatusRunning'), count: running },
+        { value: 'idle', label: translate('listUxStatusIdle'), count: Math.max(0, total - running) },
+        { value: 'unbound-proxy', label: translate('listUxStatusUnboundProxy'), count: unbound }
+    ];
+});
+
+const sortOptions = computed(() => [
+    { value: 'default', label: translate('listUxSortDefault') },
+    { value: 'name', label: translate('listUxSortName') },
+    { value: 'recent', label: translate('listUxSortRecent') },
+    { value: 'running-first', label: translate('listUxSortRunningFirst') }
+]);
+
+const searchEnterTarget = computed(() => {
+    if (!String(profileStore.searchText || '').trim()) return null;
+    return profileStore.filteredProfiles[0] || null;
+});
+
+const searchEnterHint = computed(() => {
+    if (!searchFocused.value) return '';
+    if (!String(profileStore.searchText || '').trim()) return '';
+    const target = searchEnterTarget.value;
+    if (!target) return translate('listUxSearchEnterEmpty');
+    return translate('listUxSearchEnterLaunch').replace('{name}', target.name || `#${String(target.id).slice(0, 8)}`);
+});
+
 function handleSearch() {
     profileStore.setSearchText(searchText.value);
 }
@@ -185,6 +251,39 @@ function clearSearch() {
     searchText.value = '';
     profileStore.setSearchText('');
     searchInputRef.value?.focus();
+}
+
+async function handleSearchEnter(event) {
+    if (event?.isComposing) return;
+    if (!String(profileStore.searchText || '').trim()) return;
+    const target = searchEnterTarget.value;
+    if (!target) return;
+    if (!requireLogin()) return;
+    const result = await profileStore.launchProfile(target);
+    if (result.success) return;
+    uiStore.openSingleLaunchFailure(target, {
+        rawMessage: result.message,
+        diagnostic: result.diagnostic || null
+    });
+}
+
+function handleStopAllRunning() {
+    const runningTotal = profileStore.runningIds.length;
+    if (runningTotal === 0) return;
+    uiStore.showConfirm(translate('listUxStopAllConfirm').replace('{count}', String(runningTotal)), async () => {
+        try {
+            const result = await profileStore.stopAllRunningProfiles();
+            uiStore.showAlert({
+                message: translate('listUxStopAllDone').replace('{count}', String(result?.stoppedCount || 0)),
+                kind: 'success'
+            });
+        } catch (error) {
+            uiStore.showAlert({
+                message: translate('listUxStopAllFailed').replace('{reason}', error?.message || String(error)),
+                kind: 'error'
+            });
+        }
+    });
 }
 
 async function refreshProfiles() {
@@ -449,6 +548,15 @@ onUnmounted(() => {
     white-space: nowrap;
 }
 
+.stop-all-button {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    gap: 5px;
+    white-space: nowrap;
+}
+
 .tag-tabs-row {
     display: flex;
     align-items: center;
@@ -516,7 +624,121 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+}
+
+.status-pills {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.status-pills::-webkit-scrollbar {
+    display: none;
+}
+
+.status-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+    transition: background-color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth);
+}
+
+.status-pill:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+}
+
+.status-pill.active {
+    color: var(--accent);
+    font-weight: 600;
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
+.status-pill-count {
+    min-width: 16px;
+    height: 15px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 600;
+    background: rgba(15, 23, 42, 0.05);
+    border-radius: 8px;
+}
+
+.sort-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    height: 28px;
+    padding: 0 4px 0 9px;
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.sort-label {
+    white-space: nowrap;
+}
+
+.sort-select {
+    height: 22px;
+    padding: 0 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: transparent;
+    border: none;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+}
+
+.search-enter-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.search-enter-hint.empty {
+    color: var(--text-muted);
+    background: #F3F5F8;
+    border-color: var(--border);
 }
 
 .search-field {

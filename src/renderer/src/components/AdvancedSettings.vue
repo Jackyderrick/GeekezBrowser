@@ -333,13 +333,13 @@ function resetDirectory() {
 .advanced-settings input.setting-switch { appearance: none; position: relative; flex: 0 0 36px; width: 36px; height: 21px; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--input-bg); cursor: pointer; box-shadow: none; }
 .advanced-settings input.setting-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: var(--text-secondary); transition: transform .15s ease; }
 .advanced-settings input.setting-switch:checked { background: var(--accent); border-color: var(--accent); }
-.advanced-settings input.setting-switch:checked::after { transform: translateX(15px); background: #fff; }
+.advanced-settings input.setting-switch:checked::after { transform: translateX(15px); background: var(--card-bg); }
 .advanced-settings input:focus-visible, .advanced-settings button:focus-visible, .advanced-settings select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .advanced-settings input:disabled, .advanced-settings button:disabled { opacity: .5; cursor: not-allowed; }
 .advanced-settings .setting-row select { width: auto; max-width: 65%; font-size: 12px; margin: 0; padding: 8px; }
 .segmented-options { display: flex; padding: 3px; gap: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); }
 .segmented-options label { position: relative; display: flex; align-items: center; justify-content: center; min-height: 28px; padding: 0 10px; color: var(--text-secondary); border-radius: 4px; cursor: pointer; font-size: 12px; }
-.segmented-options label.selected { background: var(--card-bg); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.segmented-options label.selected { background: var(--card-bg); color: var(--accent); box-shadow: var(--shadow-card); }
 .segmented-options input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .segmented-options label:has(input:focus-visible) { outline: 2px solid var(--accent); }
 .advanced-settings button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 12px; text-transform: none; border-radius: 6px; white-space: normal; line-height: 1.4; }
@@ -348,19 +348,19 @@ function resetDirectory() {
 .setting-actions > .setting-muted { margin-right: auto; }
 .setting-muted { color: var(--text-secondary); font-size: 12px; }
 .setting-notice, .setting-error, .setting-message { margin: 10px 0 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.setting-notice { color: var(--warning, #b7791f); }
-.setting-error { color: var(--danger, #dc4157); }
+.setting-notice { color: var(--warning); }
+.setting-error { color: var(--danger); }
 .setting-message { color: var(--text-secondary); }
-.connection-status { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--success, #319978); }
-.directory-value { padding: 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 monospace; overflow-wrap: anywhere; }
+.connection-status { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--success); }
+.directory-value { padding: 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 var(--font-mono); overflow-wrap: anywhere; }
 .api-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .advanced-settings .api-controls input { width: 90px; margin: 0; font-size: 12px; padding: 8px; }
 .api-controls code { width: 100%; margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
 .kernel-path-row { align-items: flex-start; flex-direction: column; gap: 6px; }
-.kernel-path { width: 100%; box-sizing: border-box; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 monospace; overflow-wrap: anywhere; }
+.kernel-path { width: 100%; box-sizing: border-box; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 var(--font-mono); overflow-wrap: anywhere; }
 .kernel-progress { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .kernel-progress-bar { height: 6px; border-radius: 3px; background: var(--input-bg); border: 1px solid var(--border); overflow: hidden; }
 .kernel-progress-bar span { display: block; height: 100%; background: var(--accent); transition: width .2s ease; }
 .kernel-hint { margin: 10px 0 0; line-height: 1.6; }
-@media (max-width: 520px) { .advanced-settings { padding: 0 2px 8px; } .watermark-row { flex-wrap: wrap; } .advanced-settings .setting-row select { max-width: 60%; } }
+@media (max-width: 540px) { .advanced-settings { padding: 0 2px 8px; } .watermark-row { flex-wrap: wrap; } .advanced-settings .setting-row select { max-width: 60%; } }
 </style>

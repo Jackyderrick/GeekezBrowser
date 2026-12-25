@@ -37,57 +37,83 @@
             <div ref="tableViewport" class="table-scroll" @scroll.passive="scrollOffset = $event.target.scrollTop">
                 <table class="profile-table" :aria-rowcount="profiles.length + 1">
                 <colgroup>
-                    <col style="width: 34px">
-                    <col style="width: 40px">
-                    <col style="width: 204px">
-                    <col style="width: 88px">
-                    <col style="width: 104px">
-                    <col style="width: 110px">
-                    <col style="width: 138px">
-                    <col>
-                    <col style="width: 190px">
+                    <col class="col-select">
+                    <col class="col-profile">
+                    <col class="col-status">
+                    <col class="col-proxy">
+                    <col class="col-tags">
+                    <col class="col-cookie">
+                    <col class="col-actions">
                 </colgroup>
                 <thead>
                     <tr>
-                        <th class="cell-select">
+                        <th class="cell-select col-select">
                             <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll">
                         </th>
-                        <th class="cell-index">#</th>
-                        <th>{{ $t('columnProfile') }}</th>
-                        <th>{{ $t('columnStatus') }}</th>
-                        <th>{{ $t('columnCookie') }}</th>
-                        <th>{{ $t('columnTags') }}</th>
-                        <th>{{ $t('columnProxy') }}</th>
-                        <th>{{ $t('columnNotes') }}</th>
-                        <th class="cell-actions">{{ $t('columnActions') }}</th>
+                        <th class="col-profile">{{ $t('columnProfile') }}</th>
+                        <th class="col-status">{{ $t('columnStatus') }}</th>
+                        <th class="col-proxy">{{ $t('columnProxy') }}</th>
+                        <th class="cell-tags col-tags">{{ $t('columnTags') }}</th>
+                        <th class="col-cookie">{{ $t('columnCookie') }}</th>
+                        <th class="cell-actions col-actions">{{ $t('columnActions') }}</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-if="firstRow" aria-hidden="true"><td colspan="9" :style="{ height: firstRow * rowHeight + 'px', border: 0 }"></td></tr>
+                    <tr v-if="firstRow" aria-hidden="true"><td colspan="7" :style="{ height: firstRow * rowHeight + 'px', border: 0 }"></td></tr>
                     <tr v-for="(profile, index) in visibleRows" :aria-rowindex="firstRow + index + 2" :key="profile.id" :class="{ selected: profileStore.isSelected(profile.id) }">
-                        <td class="cell-select">
+                        <td class="cell-select col-select">
                             <input type="checkbox" :checked="profileStore.isSelected(profile.id)" @change="profileStore.toggleSelected(profile.id)">
                         </td>
-                        <td class="cell-index">{{ String(firstRow + index + 1).padStart(2, '0') }}</td>
-                        <td class="cell-profile">
+                        <td class="cell-profile col-profile">
                             <div class="profile-name-row">
                                 <span class="profile-avatar" :class="{ accent: profileStore.isRunning(profile.id) || profileStore.isSelected(profile.id) }">{{ avatarLetter(profile) }}</span>
                                 <div class="profile-name-text">
-                                    <span class="profile-name" :title="profile.name">{{ profile.name }}</span>
-                                    <span class="profile-id" :title="`${profile.id} · ${kernelLabel}`">#{{ shortId(profile.id) }} · {{ kernelLabel }}</span>
+                                    <div class="profile-name-line">
+                                        <span class="profile-name" :title="profile.name">{{ profile.name }}</span>
+                                        <span class="kernel-chip" :title="$t('listUxKernelChipTitle')">{{ kernelLabel }}</span>
+                                    </div>
+                                    <div class="profile-sub-line">
+                                        <span class="profile-id">#{{ shortId(profile.id) }}</span>
+                                        <span v-if="notesSummary(profile)" class="profile-notes-summary" :title="profile.notes">{{ notesSummary(profile) }}</span>
+                                    </div>
                                 </div>
                             </div>
                         </td>
-                        <td>
+                        <td class="col-status">
+                            <div class="status-cell">
                             <span v-if="profileStore.isLaunching(profile.id)" class="status-chip launching">{{ $t('launchingStatus') }}</span>
-                            <span v-else-if="profileStore.isRunning(profile.id)" class="status-chip running">
+                            <button v-else-if="profileStore.isRunning(profile.id)" class="status-chip running" type="button" :title="runningStatusTitle(profile)" @click="handleBringToFront(profile)">
                                 <span class="status-dot"></span>{{ $t('runningStatus') }}
-                            </span>
+                                <span v-if="profileStore.windowSlotOf(profile.id)" class="window-slot-badge">{{ $t('listUxWindowSlotShort').replace('{slot}', String(profileStore.windowSlotOf(profile.id))) }}</span>
+                            </button>
+                            <template v-else-if="failureOf(profile)">
+                                <div class="failure-stack">
+                                    <button class="status-chip failed" type="button" data-action="recent-launch-failure" :title="failureOf(profile).summary" @click="handleOpenRecentFailure(profile)">
+                                        <span class="status-dot"></span>{{ $t('listUxRecentLaunchFailed') }}
+                                    </button>
+                                    <button class="retry-link" type="button" data-action="retry-launch-failure" :title="$t('listUxRetryLaunchTitle')" @click="handleOpenRecentFailure(profile)">{{ $t('listUxRetryLaunch') }}</button>
+                                </div>
+                            </template>
                             <span v-else class="status-chip idle">
                                 <span class="status-dot"></span>{{ $t('statusReady') }}
                             </span>
+                            </div>
                         </td>
-                        <td>
+                        <td class="cell-proxy col-proxy">
+                            <div class="proxy-cell" :title="proxyView(profile).title">
+                                <span class="proxy-proto">{{ proxyView(profile).proto }}</span>
+                                <span v-if="!proxyView(profile).direct" class="proxy-host">{{ proxyView(profile).host }}</span>
+                                <span v-if="proxyView(profile).matched" class="latency-chip" :class="proxyView(profile).latencyState">{{ proxyView(profile).latencyText }}</span>
+                            </div>
+                        </td>
+                        <td class="cell-tags col-tags">
+                            <div class="tag-list">
+                                <span v-for="tag in visibleTags(profile)" :key="tag" class="tag-chip">{{ tag }}</span>
+                                <span v-if="hiddenTagCount(profile) > 0" class="tag-more">+{{ hiddenTagCount(profile) }}</span>
+                                <span v-if="(profile.tags || []).length === 0" class="tag-empty">—</span>
+                            </div>
+                        </td>
+                        <td class="cell-cookie col-cookie">
                             <span v-if="cookieCountOf(profile) > 0" class="cookie-chip ready">
                                 <svg class="cookie-check" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                     <circle cx="12" cy="12" r="9" />
@@ -97,30 +123,10 @@
                             </span>
                             <span v-else class="cookie-chip empty">{{ $t('cookieNone') }}</span>
                         </td>
-                        <td class="cell-tags">
-                            <div class="tag-list">
-                                <span v-for="tag in visibleTags(profile)" :key="tag" class="tag-chip">{{ tag }}</span>
-                                <span v-if="hiddenTagCount(profile) > 0" class="tag-more">+{{ hiddenTagCount(profile) }}</span>
-                                <span v-if="(profile.tags || []).length === 0" class="tag-empty">—</span>
-                            </div>
-                        </td>
-                        <td class="cell-proxy">
-                            <div class="proxy-cell" :title="proxyLabel(profile)">
-                                <span class="proxy-proto">{{ proxyProto(profile) }}</span>
-                                <span v-if="!isDirectProxy(profile)" class="proxy-host">{{ proxyHost(profile) }}</span>
-                            </div>
-                        </td>
-                        <td class="cell-notes" :title="profile.notes || ''">{{ profile.notes || '—' }}</td>
-                        <td class="cell-actions">
+                        <td class="cell-actions col-actions">
                             <div class="row-actions">
-                                <button v-if="profileStore.isRunning(profile.id)" class="row-button soft-danger" @click="handleClose(profile)">{{ $t('closeAction') }}</button>
+                                <button v-if="profileStore.isRunning(profile.id)" class="row-button primary" data-action="bring-to-front" :title="runningStatusTitle(profile)" @click="handleBringToFront(profile)">{{ bringToFrontLabel(profile) }}</button>
                                 <button v-else class="row-button primary" :disabled="profileStore.isLaunching(profile.id)" @click="handleOpen(profile)">{{ $t('openAction') }}</button>
-                                <button v-if="profileStore.isRunning(profile.id)" class="icon-action" :title="$t('bringToFront')" @click="handleBringToFront(profile)">
-                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <rect x="3" y="3" width="13" height="13" rx="2" />
-                                        <path d="M8 21h11a2 2 0 0 0 2-2V8" />
-                                    </svg>
-                                </button>
                                 <button class="row-button outline" @click="handleEdit(profile)">{{ $t('editAction') }}</button>
                                 <button class="icon-action" :title="$t('moreActions')" @click.stop="openMenu($event, profile)">
                                     <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -132,7 +138,7 @@
                             </div>
                         </td>
                     </tr>
-                    <tr v-if="lastRow < profiles.length" aria-hidden="true"><td colspan="9" :style="{ height: (profiles.length - lastRow) * rowHeight + 'px', border: 0 }"></td></tr>
+                    <tr v-if="lastRow < profiles.length" aria-hidden="true"><td colspan="7" :style="{ height: (profiles.length - lastRow) * rowHeight + 'px', border: 0 }"></td></tr>
                 </tbody>
                 </table>
             </div>
@@ -145,6 +151,9 @@
 
         <teleport to="body">
             <div v-if="menuProfile" class="context-menu" :style="menuStyle" @click.stop>
+                <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleClose(menuProfile)">{{ $t('closeAction') }}</button>
+                <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleBringToFront(menuProfile)">{{ $t('bringToFront') }}</button>
+                <div v-if="profileStore.isRunning(menuProfile.id)" class="context-divider"></div>
                 <button class="context-item" @click="handleImportCookies(menuProfile)">{{ $t('menuImportCookies') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'json')">{{ $t('menuExportCookieJson') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'netscape')">{{ $t('menuExportCookieNetscape') }}</button>
@@ -161,7 +170,8 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
-import { useProfileStore } from '../store/useProfileStore';
+import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
+import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { profileService } from '../services/profile.service';
@@ -169,6 +179,7 @@ import ProfileCard from './ProfileCard.vue';
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
+const proxyStore = useProxyStore();
 const cloudAuthStore = useCloudAuthStore();
 const settingsStore = useSettingsStore();
 
@@ -183,7 +194,7 @@ const viewportHeight = ref(0);
 const scrollOffset = ref(0);
 const viewportRows = computed(() => Math.ceil(viewportHeight.value / rowHeight));
 const virtualTable = computed(() => profiles.value.length >= 100);
-const firstRow = computed(() => virtualTable.value ? Math.max(0, Math.min(profiles.value.length - viewportRows.value, Math.floor((scrollOffset.value - 36) / rowHeight) - 6)) : 0);
+const firstRow = computed(() => virtualTable.value ? Math.max(0, Math.min(profiles.value.length, Math.floor((scrollOffset.value - 36) / rowHeight) - 6)) : 0);
 const lastRow = computed(() => virtualTable.value ? Math.min(profiles.value.length, firstRow.value + viewportRows.value + 14) : profiles.value.length);
 const visibleRows = computed(() => profiles.value.slice(firstRow.value, lastRow.value));
 
@@ -196,7 +207,7 @@ watch(tableViewport, (viewport, previous, onCleanup) => {
     onCleanup(() => observer.disconnect());
 }, { flush: 'post' });
 
-watch(() => [profileStore.searchText, profileStore.selectedTag], () => {
+watch(() => [profileStore.searchText, profileStore.selectedTag, profileStore.statusFilter, profileStore.sortMode], () => {
     if (tableViewport.value) tableViewport.value.scrollTop = 0;
     scrollOffset.value = 0;
 });
@@ -244,6 +255,10 @@ function shortId(profileId) {
     return String(profileId || '').slice(0, 8);
 }
 
+function notesSummary(profile) {
+    return String(profile.notes || '').replace(/\s+/g, ' ').trim();
+}
+
 function formatKernelLabel(snapshot) {
     if (!snapshot) return '';
     if (snapshot.engine === 'fingerprint-chromium') {
@@ -280,25 +295,62 @@ function parseProxy(profile) {
     return { proto, host, direct: false };
 }
 
-function isDirectProxy(profile) {
-    return parseProxy(profile).direct;
-}
-
-function proxyProto(profile) {
+function proxyView(profile) {
     const parsed = parseProxy(profile);
-    return parsed.direct ? translate('proxyDirectTag') : parsed.proto;
-}
-
-function proxyHost(profile) {
-    const parsed = parseProxy(profile);
-    if (parsed.direct) return translate('proxyDirect');
+    if (parsed.direct) {
+        return {
+            direct: true,
+            proto: translate('proxyDirectTag'),
+            host: translate('proxyDirect'),
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: translate('proxyDirect')
+        };
+    }
     const remark = String(profile.preProxyRemark || '').trim();
-    return remark || parsed.host || '—';
+    const host = remark || parsed.host || '—';
+    const node = matchProxyNodeForProfile(profile, proxyStore.settings.preProxies || []);
+    if (!node) {
+        return {
+            direct: false,
+            proto: parsed.proto,
+            host,
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: `${parsed.proto} ${parsed.host}`
+        };
+    }
+    const state = resolveProxyLatencyState(node);
+    const latency = Number(node.latency);
+    const latencyText = state === 'ok'
+        ? translate('listUxProxyLatencyOk').replace('{latency}', String(Math.round(latency)))
+        : state === 'failed' ? translate('listUxProxyLatencyFailed') : translate('listUxProxyLatencyUntested');
+    const nodeRemark = String(node.remark || '').trim() || host;
+    return {
+        direct: false,
+        proto: parsed.proto,
+        host: nodeRemark,
+        matched: true,
+        latencyState: state,
+        latencyText,
+        title: `${translate('listUxProxyMatchedTitle').replace('{remark}', nodeRemark)} · ${parsed.proto} ${parsed.host}`
+    };
 }
 
-function proxyLabel(profile) {
-    const parsed = parseProxy(profile);
-    return parsed.direct ? translate('proxyDirect') : `${parsed.proto} ${parsed.host}`;
+function failureOf(profile) {
+    return profileStore.launchFailureOf(profile.id);
+}
+
+function runningStatusTitle(profile) {
+    const slot = profileStore.windowSlotOf(profile.id);
+    return slot ? translate('listUxWindowSlotTitle').replace('{slot}', String(slot)) : translate('bringToFront');
+}
+
+function bringToFrontLabel(profile) {
+    const slot = profileStore.windowSlotOf(profile.id);
+    return slot ? translate('listUxBringToFrontWithSlot').replace('{slot}', String(slot)) : translate('bringToFront');
 }
 
 function requireLogin() {
@@ -309,7 +361,7 @@ function requireLogin() {
 
 async function handleOpen(profile, allowIpDrift = false) {
     if (!requireLogin()) return;
-    const result = await profileService.launch(profile.id, { allowIpDrift });
+    const result = await profileStore.launchProfile(profile, { allowIpDrift });
     if (result.success) return;
     uiStore.openSingleLaunchFailure(profile, {
         rawMessage: result.message,
@@ -318,16 +370,21 @@ async function handleOpen(profile, allowIpDrift = false) {
 }
 
 async function handleClose(profile) {
+    closeMenu();
     try {
-        const stopped = await profileService.stop(profile.id);
-        if (!stopped) await profileStore.syncRuntimeState();
+        await profileStore.stopProfile(profile);
     } catch (error) {
         uiStore.showAlert(error.message || String(error));
     }
 }
 
 async function handleBringToFront(profile) {
-    await profileService.launch(profile.id);
+    if (!requireLogin()) return;
+    await profileStore.launchProfile(profile);
+}
+
+function handleOpenRecentFailure(profile) {
+    profileStore.openRecentLaunchFailure(profile);
 }
 
 function handleEdit(profile) {
@@ -348,7 +405,7 @@ function openMenu(trigger, profile) {
     const rect = resolveAnchorRect(trigger);
     if (!rect) return;
     const menuWidth = 188;
-    const menuHeight = 304;
+    const menuHeight = 344;
     const margin = 12;
     const anchorRight = Number(rect.right) || margin + menuWidth;
     const anchorBottom = Number(rect.bottom) || margin;
@@ -538,6 +595,34 @@ onUnmounted(() => {
     table-layout: fixed;
 }
 
+col.col-select {
+    width: 32px;
+}
+
+col.col-profile {
+    width: 166px;
+}
+
+col.col-status {
+    width: 104px;
+}
+
+col.col-proxy {
+    width: 132px;
+}
+
+col.col-tags {
+    width: 84px;
+}
+
+col.col-cookie {
+    width: 82px;
+}
+
+col.col-actions {
+    width: 150px;
+}
+
 .profile-table thead th {
     position: sticky;
     top: 0;
@@ -586,13 +671,6 @@ onUnmounted(() => {
     cursor: pointer;
 }
 
-.cell-index {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    color: var(--text-muted);
-}
-
 .cell-profile {
     min-width: 0;
 }
@@ -630,6 +708,14 @@ onUnmounted(() => {
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+    flex: 1 1 auto;
+}
+
+.profile-name-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
 }
 
 .profile-name {
@@ -638,29 +724,68 @@ onUnmounted(() => {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.kernel-chip {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #475467;
+    background: #F3F5F8;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.profile-sub-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 10.5px;
+    color: var(--text-muted);
 }
 
 .profile-id {
+    flex: 0 0 auto;
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 10.5px;
     color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.profile-notes-summary {
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+    color: var(--text-muted);
 }
 
 .status-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     height: 22px;
-    padding: 0 9px;
-    font-size: 11px;
+    padding: 0 6px;
+    font-size: 10.5px;
     font-weight: 500;
     border: 1px solid var(--border);
     border-radius: 999px;
     white-space: nowrap;
+    max-width: 100%;
+}
+
+button.status-chip {
+    cursor: pointer;
 }
 
 .status-chip.idle {
@@ -681,18 +806,45 @@ onUnmounted(() => {
     border-color: #FFE0B2;
 }
 
+.status-chip.failed {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: #FECDCA;
+}
+
+.window-slot-badge {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    color: #067647;
+    background: #FFFFFF;
+    border: 1px solid #ABEFC6;
+    border-radius: 999px;
+}
+
 .status-dot {
     width: 5px;
     height: 5px;
     border-radius: 50%;
     background: #86909C;
+    flex: 0 0 5px;
 }
 
 .status-chip.running .status-dot {
     width: 6px;
     height: 6px;
+    flex: 0 0 6px;
     background: #12B76A;
     animation: status-dot-pulse 2s ease-in-out infinite;
+}
+
+.status-chip.failed .status-dot {
+    background: var(--danger);
 }
 
 @keyframes status-dot-pulse {
@@ -706,13 +858,64 @@ onUnmounted(() => {
     }
 }
 
+.status-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.status-cell .status-chip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.retry-link {
+    flex: 0 0 auto;
+    height: 20px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.retry-link:hover:not(:disabled) {
+    background: var(--accent-soft);
+}
+
+.failure-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+}
+
+.failure-stack .status-chip {
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+}
+
+.failure-stack .retry-link {
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+}
+
 .cookie-chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 22px;
-    padding: 0 8px;
-    font-size: 11px;
+    padding: 0 6px;
+    font-size: 10.5px;
     border: 1px solid var(--border);
     border-radius: 5px;
     white-space: nowrap;
@@ -787,7 +990,7 @@ onUnmounted(() => {
 .proxy-cell {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
 }
 
@@ -805,7 +1008,9 @@ onUnmounted(() => {
 }
 
 .proxy-host {
-    font-size: 11.5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
     overflow: hidden;
@@ -813,38 +1018,72 @@ onUnmounted(() => {
     text-overflow: ellipsis;
 }
 
-.cell-notes {
-    font-size: 11.5px;
-    color: var(--text-muted);
-    overflow: hidden;
+.latency-chip {
+    flex: 0 0 auto;
+    padding: 1px 5px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    border-radius: 999px;
     white-space: nowrap;
-    text-overflow: ellipsis;
+}
+
+.latency-chip.ok {
+    color: #067647;
+    background: #ECFDF3;
+    border-color: #ABEFC6;
+}
+
+.latency-chip.failed {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: #FECDCA;
+}
+
+.latency-chip.untested {
+    color: #4E5969;
+    background: #F3F5F8;
+    border-color: #E5E8EF;
 }
 
 .cell-actions {
     text-align: right;
-    padding-right: 12px !important;
+    padding-right: 10px !important;
 }
 
 .row-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 3px;
 }
 
 .row-button {
     height: 26px;
-    padding: 0 12px;
-    font-size: 11.5px;
+    padding: 0 5px;
+    font-size: 11px;
     flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.row-button.primary {
+    min-width: 54px;
+    max-width: 68px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.row-button.outline {
+    min-width: 30px;
 }
 
 .icon-action {
-    width: 26px;
+    width: 24px;
     height: 26px;
     padding: 0;
-    flex: 0 0 26px;
+    flex: 0 0 24px;
     color: var(--text-muted);
     background: transparent;
     border: 1px solid var(--border);
@@ -975,5 +1214,27 @@ onUnmounted(() => {
     height: 1px;
     margin: 4px 6px;
     background: var(--border);
+}
+
+@media (max-width: 1180px) {
+    .profile-table col.col-tags,
+    .profile-table th.col-tags,
+    .profile-table td.col-tags {
+        display: none;
+    }
+}
+
+@media (max-width: 1080px) {
+    .profile-notes-summary {
+        display: none;
+    }
+}
+
+@media (max-width: 980px) {
+    .profile-table col.col-cookie,
+    .profile-table th.col-cookie,
+    .profile-table td.col-cookie {
+        display: none;
+    }
 }
 </style>

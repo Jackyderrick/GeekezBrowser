@@ -7,147 +7,74 @@
             </div>
 
             <div class="modal-body" ref="modalBody">
-                <section class="form-group">
-                    <div class="group-title"><span class="group-index">1</span>{{ $t('createGroupBasic') }}</div>
-                    <div class="form-grid two-cols">
-                        <div class="form-field">
+                <section class="form-group" data-section="environment-network">
+                    <div class="group-title"><span class="group-index">1</span>{{ $t('formUxSectionEnvironment') }}</div>
+
+                    <div class="form-field" data-field="profile-name">
+                        <div class="field-label-row">
                             <label class="field-label">{{ $t('profileName') }}</label>
-                            <input v-model="form.name" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('createNamePlaceholder')">
+                            <button
+                                type="button"
+                                class="supplement-toggle"
+                                :aria-expanded="supplementExpanded"
+                                data-toggle="supplementary"
+                                @click="supplementExpanded = !supplementExpanded"
+                            >
+                                <span>{{ $t('formUxSupplementary') }}</span>
+                                <span class="toggle-caret" :class="{ expanded: supplementExpanded }">▾</span>
+                            </button>
                         </div>
-                        <div class="form-field">
-                            <label class="field-label">{{ $t('tagsLabel') }}</label>
-                            <input v-model="form.tags" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('createTagsPlaceholder')">
-                        </div>
-                    </div>
-                    <div class="form-field">
-                        <label class="field-label">{{ $t('profileNotesLabel') }}</label>
-                        <textarea v-model="form.notes" rows="2" class="compact-textarea" :placeholder="$t('profileNotesPlaceholder')" spellcheck="false" autocomplete="off"></textarea>
-                    </div>
-                </section>
-
-                <section class="form-group">
-                    <div class="group-title"><span class="group-index">2</span>{{ $t('createGroupLogin') }}</div>
-                    <div class="form-field">
-                        <label class="field-label">{{ $t('startupUrlsLabel') }}</label>
-                        <textarea v-model="startupUrlsText" rows="2" class="compact-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('startupUrlsPlaceholder')"></textarea>
-                        <p class="field-hint">{{ $t('startupUrlsHint') }}</p>
-                    </div>
-                    <div class="form-field">
-                        <label class="field-label">{{ $t('initialCookieLabel') }}</label>
-                        <textarea v-model="initialCookieText" rows="3" class="cookie-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('cookieInputPlaceholder')"></textarea>
-                        <div class="cookie-toolbar">
-                            <button class="outline" @click="openCookieFilePicker">{{ $t('cookiePickFile') }}</button>
-                            <input ref="cookieFileInput" class="hidden-file-input" type="file" accept=".json,.txt,.cookies" @change="loadInitialCookieFile">
-                            <span class="cookie-toolbar-hint">{{ $t('initialCookieHint') }}</span>
-                        </div>
-                    </div>
-                    <div class="form-field">
-                        <label class="field-label">{{ $t('cookieDefaultUrl') }}</label>
-                        <input v-model="initialCookieDefaultUrl" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('cookieDefaultUrlPlaceholder')">
-                        <p class="field-hint">{{ $t('cookieDefaultUrlHint') }}</p>
-                    </div>
-                </section>
-
-                <section class="form-group">
-                    <div class="group-title"><span class="group-index">3</span>{{ $t('createGroupProxy') }}</div>
-                    <div class="segment-control">
-                        <button
-                            v-for="mode in proxyModes"
-                            :key="mode.value"
-                            class="segment-button"
-                            :class="{ active: proxyMode === mode.value }"
-                            @click="proxyMode = mode.value"
-                        >{{ $t(mode.labelKey) }}</button>
-                    </div>
-
-                    <div v-if="proxyMode === 'direct'" class="proxy-direct-note">{{ $t('proxyDirectHint') }}</div>
-
-                    <div v-if="proxyMode === 'custom'" class="form-field">
-                        <textarea v-model="customProxyText" rows="3" class="compact-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('customProxyPlaceholder')"></textarea>
-                        <p class="field-hint">{{ customProxyLines.length > 1 ? `${$t('batchWillCreatePrefix')}${customProxyLines.length}${$t('batchWillCreateSuffix')}` : $t('batchHint') }}</p>
-                    </div>
-
-                    <div v-if="proxyMode === 'existing'" class="form-field">
-                        <select v-model="selectedProxyNodeId">
-                            <option value="">{{ $t('selectProxyNodePlaceholder') }}</option>
-                            <option v-for="node in availableProxyNodes" :key="node.id" :value="node.id">
-                                {{ node.remark || node.url }}
-                            </option>
-                        </select>
-                        <p v-if="!availableProxyNodes.length" class="field-hint">{{ $t('noProxyNodesHint') }}</p>
-                    </div>
-
-                    <div class="proxy-test-row">
-                        <button
-                            type="button"
-                            class="outline proxy-test-button"
-                            :disabled="proxyTestState.testing || proxyMode === 'direct'"
-                            data-action="test-proxy-connectivity"
-                            @click="handleTestProxyConnectivity"
-                        >{{ proxyTestState.testing ? $t('proxyUxTesting') : $t('proxyUxTestConnection') }}</button>
-                        <span v-if="proxyMode === 'direct'" class="proxy-test-hint">{{ $t('proxyUxTestDirectSkipped') }}</span>
-                    </div>
-                    <div
-                        v-if="proxyTestState.summary || proxyTestState.lines.length"
-                        class="proxy-test-result"
-                        :class="proxyTestState.tone"
-                        data-proxy-test-result="true"
-                    >
-                        <div v-if="proxyTestState.summary" class="proxy-test-summary">{{ proxyTestState.summary }}</div>
-                        <div
-                            v-for="row in proxyTestState.lines"
-                            :key="row.line"
-                            class="proxy-test-line"
-                            :class="row.ok ? 'ok' : 'failed'"
-                        >{{ row.text }}</div>
-                    </div>
-                </section>
-
-                <section class="form-group advanced-group">
-                    <button class="group-toggle" @click="advancedExpanded = !advancedExpanded">
-                        <span class="group-title inline-title"><span class="group-index">4</span>{{ $t('createGroupAdvanced') }}</span>
-                        <span class="toggle-caret" :class="{ expanded: advancedExpanded }">▾</span>
-                    </button>
-                    <div v-if="advancedExpanded" class="advanced-body">
-                        <div class="form-field">
-                            <label class="field-label">{{ $t('timezoneLabel') }}</label>
-                            <div class="timezone-wrapper">
-                                <input v-model="timezoneSearch" type="text" autocomplete="off" @focus="showTimezoneList = true">
-                                <div v-if="showTimezoneList" class="timezone-dropdown active">
-                                    <div v-for="tz in filteredTimezones" :key="tz" class="timezone-item" @click="selectTimezone(tz)">{{ tz }}</div>
+                        <input v-model="form.name" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('createNamePlaceholder')">
+                        <div v-if="supplementExpanded" class="supplement-panel" data-panel="supplementary">
+                            <div class="form-grid two-cols">
+                                <div class="form-field">
+                                    <label class="field-label">{{ $t('tagsLabel') }}</label>
+                                    <input v-model="form.tags" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('createTagsPlaceholder')">
+                                </div>
+                                <div class="form-field">
+                                    <label class="field-label">{{ $t('profileNotesLabel') }}</label>
+                                    <textarea v-model="form.notes" rows="2" class="compact-textarea" :placeholder="$t('profileNotesPlaceholder')" spellcheck="false" autocomplete="off"></textarea>
                                 </div>
                             </div>
                         </div>
+                    </div>
 
-                        <div class="form-field">
-                            <label class="field-label">{{ $t('locationLabel') }}</label>
-                            <div class="timezone-wrapper">
-                                <input v-model="citySearch" type="text" autocomplete="off" @focus="showCityList = true">
-                                <div v-if="showCityList" class="timezone-dropdown active">
-                                    <div v-for="city in filteredCities" :key="city.name" class="timezone-item" @click="selectCity(city)">{{ city.name }}</div>
-                                </div>
-                            </div>
+                    <div class="form-field" data-field="proxy-config">
+                        <label class="field-label">{{ $t('formUxProxyConfig') }}</label>
+                        <div class="segment-control">
+                            <button
+                                v-for="mode in proxyModes"
+                                :key="mode.value"
+                                type="button"
+                                class="segment-button"
+                                :class="{ active: proxyMode === mode.value }"
+                                @click="proxyMode = mode.value"
+                            >{{ $t(mode.labelKey) }}</button>
                         </div>
 
-                        <div class="form-field">
-                            <label class="field-label">{{ $t('languageLabel') }}</label>
-                            <div class="timezone-wrapper">
-                                <input v-model="languageSearch" type="text" autocomplete="off" @focus="showLanguageList = true">
-                                <div v-if="showLanguageList" class="timezone-dropdown active">
-                                    <div v-for="lang in filteredLanguages" :key="lang.code" class="timezone-item" @click="selectLanguage(lang)">{{ lang.name }} ({{ lang.code }})</div>
-                                </div>
-                            </div>
+                        <div v-if="proxyMode === 'direct'" class="proxy-direct-note">{{ $t('proxyDirectHint') }}</div>
+
+                        <div v-if="proxyMode === 'custom'" class="form-field">
+                            <textarea v-model="customProxyText" rows="3" class="compact-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('customProxyPlaceholder')"></textarea>
+                            <p class="field-hint" data-batch-count="true">
+                                {{ customProxyLines.length > 1
+                                    ? translateWithParams('formUxBatchCountTemplate', { count: customProxyLines.length })
+                                    : $t('batchHint') }}
+                            </p>
                         </div>
 
-                        <div class="form-grid two-cols">
-                            <div class="form-field">
-                                <label class="field-label">{{ $t('screenRes') }}</label>
-                                <div class="form-grid two-cols tight">
-                                    <input v-model.number="form.resW" type="number" placeholder="W">
-                                    <input v-model.number="form.resH" type="number" placeholder="H">
-                                </div>
-                            </div>
-                            <div class="form-field">
+                        <div v-if="proxyMode === 'existing'" class="form-field">
+                            <SearchableSelect
+                                v-model="selectedProxyNodeId"
+                                :options="proxyNodeOptions"
+                                :placeholder="$t('selectProxyNodePlaceholder')"
+                                :search-placeholder="$t('selectProxyNodePlaceholder')"
+                            />
+                            <p v-if="!availableProxyNodes.length" class="field-hint">{{ $t('noProxyNodesHint') }}</p>
+                        </div>
+
+                        <div class="proxy-aux-row">
+                            <div class="form-field" data-field="pre-proxy">
                                 <label class="field-label">{{ $t('preProxySetting') }}</label>
                                 <select v-model="form.preProxyOverride">
                                     <option value="default">{{ $t('optDefault') }}</option>
@@ -155,49 +82,158 @@
                                     <option value="off">{{ $t('optOff') }}</option>
                                 </select>
                             </div>
+                            <div class="form-field proxy-test-field">
+                                <label class="field-label">{{ $t('formUxProxyTestLabel') }}</label>
+                                <div class="proxy-test-row">
+                                    <button
+                                        type="button"
+                                        class="outline proxy-test-button"
+                                        :disabled="proxyTestState.testing || proxyMode === 'direct'"
+                                        data-action="test-proxy-connectivity"
+                                        @click="handleTestProxyConnectivity"
+                                    >{{ proxyTestState.testing ? $t('proxyUxTesting') : $t('proxyUxTestConnection') }}</button>
+                                    <span v-if="proxyMode === 'direct'" class="proxy-test-hint">{{ $t('proxyUxTestDirectSkipped') }}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div
+                            v-if="proxyTestState.summary || proxyTestState.lines.length"
+                            class="proxy-test-result"
+                            :class="proxyTestState.tone"
+                            data-proxy-test-result="true"
+                        >
+                            <div v-if="proxyTestState.summary" class="proxy-test-summary">{{ proxyTestState.summary }}</div>
+                            <div
+                                v-for="row in proxyTestState.lines"
+                                :key="row.line"
+                                class="proxy-test-line"
+                                :class="row.ok ? 'ok' : 'failed'"
+                            >{{ row.text }}</div>
+                        </div>
+                    </div>
+
+                    <div class="form-field" data-field="startup-urls">
+                        <label class="field-label">{{ $t('startupUrlsLabel') }}</label>
+                        <textarea v-model="startupUrlsText" rows="1" class="compact-textarea single-line-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('startupUrlsPlaceholder')"></textarea>
+                        <p class="field-hint">{{ $t('startupUrlsHint') }}</p>
+                    </div>
+                </section>
+
+                <section class="form-group advanced-group" data-section="login-cookie">
+                    <button
+                        type="button"
+                        class="group-toggle"
+                        :aria-expanded="loginCookieExpanded"
+                        data-toggle="login-cookie"
+                        @click="loginCookieExpanded = !loginCookieExpanded"
+                    >
+                        <span class="group-title inline-title"><span class="group-index">2</span>{{ $t('formUxSectionLoginCookie') }}</span>
+                        <span class="toggle-caret" :class="{ expanded: loginCookieExpanded }">▾</span>
+                    </button>
+                    <div v-if="loginCookieExpanded" class="advanced-body" data-panel="login-cookie">
+                        <div class="form-field">
+                            <label class="field-label">{{ $t('initialCookieLabel') }}</label>
+                            <textarea v-model="initialCookieText" rows="3" class="cookie-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('cookieInputPlaceholder')"></textarea>
+                            <div class="cookie-toolbar">
+                                <button type="button" class="outline" @click="openCookieFilePicker">{{ $t('cookiePickFile') }}</button>
+                                <input ref="cookieFileInput" class="hidden-file-input" type="file" accept=".json,.txt,.cookies" @change="loadInitialCookieFile">
+                                <span class="cookie-toolbar-hint">{{ $t('initialCookieHint') }}</span>
+                            </div>
+                        </div>
+                        <div class="form-field" data-field="cookie-default-url">
+                            <label class="field-label">{{ $t('cookieDefaultUrl') }}</label>
+                            <input v-model="initialCookieDefaultUrl" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('cookieDefaultUrlPlaceholder')">
+                            <p class="field-hint">{{ $t('cookieDefaultUrlHint') }}</p>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="form-group advanced-group" data-section="fingerprint-advanced">
+                    <button
+                        type="button"
+                        class="group-toggle"
+                        :aria-expanded="advancedExpanded"
+                        data-toggle="fingerprint-advanced"
+                        @click="advancedExpanded = !advancedExpanded"
+                    >
+                        <span class="group-title inline-title"><span class="group-index">3</span>{{ $t('formUxSectionFingerprint') }}</span>
+                        <span class="group-toggle-right">
+                            <span class="group-summary" data-fingerprint-summary="true">{{ fingerprintSummary }}</span>
+                            <span class="toggle-caret" :class="{ expanded: advancedExpanded }">▾</span>
+                        </span>
+                    </button>
+                    <div v-if="advancedExpanded" class="advanced-body" data-panel="fingerprint-advanced">
+                        <div class="subgroup" data-subgroup="identity-region">
+                            <div class="subgroup-title">{{ $t('formUxSubgroupIdentity') }}</div>
+                            <div class="form-grid three-cols">
+                                <div class="form-field" data-field="timezone">
+                                    <label class="field-label">{{ $t('timezoneLabel') }}</label>
+                                    <SearchableSelect v-model="form.timezone" :options="timezoneOptions" />
+                                </div>
+                                <div class="form-field" data-field="location">
+                                    <label class="field-label">{{ $t('locationLabel') }}</label>
+                                    <SearchableSelect v-model="citySelectValue" :options="cityOptions" />
+                                </div>
+                                <div class="form-field" data-field="language">
+                                    <label class="field-label">{{ $t('languageLabel') }}</label>
+                                    <SearchableSelect v-model="form.language" :options="languageOptions" />
+                                </div>
+                            </div>
                         </div>
 
-                        <template v-if="showUaWebglModify">
-                            <div class="form-field">
-                                <label class="field-label">{{ $t('browserVersionPresetLabel') }}</label>
-                                <select v-model="form.browserVersionPreset">
-                                    <option v-for="opt in browserVersionPresetOptions" :key="opt.value" :value="opt.value">{{ getOptionLabel(opt) }}</option>
-                                </select>
+                        <div class="subgroup" data-subgroup="display-kernel">
+                            <div class="subgroup-title">{{ $t('formUxSubgroupDisplay') }}</div>
+                            <div class="form-grid two-cols">
+                                <div class="form-field" data-field="resolution">
+                                    <label class="field-label">{{ $t('screenRes') }}</label>
+                                    <div class="form-grid two-cols tight">
+                                        <input v-model.number="form.resW" type="number" placeholder="W">
+                                        <input v-model.number="form.resH" type="number" placeholder="H">
+                                    </div>
+                                </div>
                             </div>
-                            <div class="form-field">
-                                <label class="field-label">{{ $t('webglProfileLabel') }}</label>
-                                <select v-model="form.webglProfile">
-                                    <option v-for="opt in webglProfileOptions" :key="opt.value" :value="opt.value">{{ getOptionLabel(opt) }}</option>
-                                </select>
+                            <template v-if="showUaWebglModify">
+                                <div class="form-field" data-field="browser-preset">
+                                    <label class="field-label">{{ $t('browserVersionPresetLabel') }}</label>
+                                    <select v-model="form.browserVersionPreset">
+                                        <option v-for="opt in browserVersionPresetOptions" :key="opt.value" :value="opt.value">{{ getOptionLabel(opt) }}</option>
+                                    </select>
+                                </div>
+                                <div class="form-field" data-field="webgl-profile">
+                                    <label class="field-label">{{ $t('webglProfileLabel') }}</label>
+                                    <select v-model="form.webglProfile">
+                                        <option v-for="opt in webglProfileOptions" :key="opt.value" :value="opt.value">{{ getOptionLabel(opt) }}</option>
+                                    </select>
+                                </div>
+                            </template>
+                            <div v-if="customLaunchArgsEnabled" class="form-field" data-field="custom-args">
+                                <label class="field-label" for="create-profile-launch-args">{{ $t('customArgsLabel') }}</label>
+                                <textarea id="create-profile-launch-args" v-model="launchArgumentsText" rows="2" class="compact-textarea" placeholder="--start-maximized" spellcheck="false" autocomplete="off"></textarea>
+                                <p class="field-hint">{{ $t('customArgsHint') }}</p>
                             </div>
-                        </template>
-
-                        <div v-if="customLaunchArgsEnabled" class="form-field">
-                            <label class="field-label" for="create-profile-launch-args">{{ $t('customArgsLabel') }}</label>
-                            <textarea id="create-profile-launch-args" v-model="launchArgumentsText" rows="2" class="compact-textarea" placeholder="--start-maximized" spellcheck="false" autocomplete="off"></textarea>
-                            <p class="field-hint">{{ $t('customArgsHint') }}</p>
+                            <p class="field-hint">{{ $t('autoFingerprint') }}</p>
                         </div>
-                        <p class="field-hint">{{ $t('autoFingerprint') }}</p>
                     </div>
                 </section>
             </div>
 
             <div v-if="formNotice.text" class="form-notice" :class="formNotice.kind" role="alert">
                 <span>{{ formNotice.text }}</span>
-                <button v-if="formNotice.upgrade" class="outline notice-action" @click="openUpgradeFromNotice">{{ $t('upgradePlan') }}</button>
+                <button v-if="formNotice.upgrade" type="button" class="outline notice-action" @click="openUpgradeFromNotice">{{ $t('upgradePlan') }}</button>
             </div>
 
             <div class="modal-footer">
-                <button class="outline" @click="uiStore.closeAddModal">{{ $t('cancel') }}</button>
-                <button v-if="!isBatchCreateMode" class="outline" :disabled="isSaving" data-action="save-only" @click="handleSave({ launchAfterCreate: false })">{{ $t('onboardSaveOnly') }}</button>
-                <button class="primary" :disabled="isSaving" data-action="create-primary" @click="handleSave({ launchAfterCreate: !isBatchCreateMode })">{{ isSaving ? '...' : primaryCreateLabel }}</button>
+                <button type="button" class="outline" @click="uiStore.closeAddModal">{{ $t('cancel') }}</button>
+                <button v-if="!isBatchCreateMode" type="button" class="outline" :disabled="isSaving" data-action="save-only" @click="handleSave({ launchAfterCreate: false })">{{ $t('onboardSaveOnly') }}</button>
+                <button type="button" class="primary" :disabled="isSaving" data-action="create-primary" @click="handleSave({ launchAfterCreate: !isBatchCreateMode })">{{ isSaving ? '...' : primaryCreateLabel }}</button>
             </div>
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, reactive, computed, watch, nextTick } from 'vue';
+import SearchableSelect from './SearchableSelect.vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
@@ -222,6 +258,8 @@ const profileSettings = ref({});
 const showUaWebglModify = ref(false);
 const customLaunchArgsEnabled = computed(() => !!profileSettings.value?.enableCustomArgs);
 const advancedExpanded = ref(false);
+const loginCookieExpanded = ref(false);
+const supplementExpanded = ref(false);
 
 const proxyModes = [
     { value: 'direct', labelKey: 'proxyModeDirect' },
@@ -247,7 +285,7 @@ const form = reactive({
     tags: '',
     notes: '',
     timezone: 'Auto',
-    city: 'Auto (IP Based)',
+    city: null,
     language: 'auto',
     preProxyOverride: 'default',
     resW: null,
@@ -257,16 +295,8 @@ const form = reactive({
     webglProfile: 'none'
 });
 
-const customProxyLines = computed(() => String(customProxyText.value || '')
-    .split('\n')
-    .map(line => line.trim())
-    .filter(Boolean));
-
-const availableProxyNodes = computed(() => (proxyStore.settings.preProxies || [])
-    .filter(node => node && node.id && String(node.url || '').trim()));
-
-const batchCount = computed(() => proxyMode.value === 'custom' ? customProxyLines.value.length : 1);
-const isBatchCreateMode = computed(() => proxyMode.value === 'custom' && customProxyLines.value.length > 1);
+const CITY_AUTO_VALUE = 'auto';
+const NO_OVERRIDE_VALUE = 'none';
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
@@ -277,6 +307,124 @@ function translateWithParams(key, params) {
     });
     return text;
 }
+
+const timezoneOptions = computed(() => {
+    const rawTimezones = window.TIMEZONES || [];
+    const seenValues = new Set();
+    const regionOptions = [];
+    rawTimezones.forEach((timezone) => {
+        if (typeof timezone !== 'string' || !timezone.includes('/') || seenValues.has(timezone)) return;
+        seenValues.add(timezone);
+        regionOptions.push({
+            value: timezone,
+            label: timezone,
+            group: timezone.split('/')[0]
+        });
+    });
+    const defaultGroup = translate('formUxGroupDefault');
+    return [
+        { value: 'Auto', labelKey: 'formUxDefaultAutoIp', group: defaultGroup },
+        { value: NO_OVERRIDE_VALUE, labelKey: 'formUxDefaultNoChange', group: defaultGroup },
+        ...regionOptions
+    ];
+});
+
+const cityData = window.CITY_DATA || [];
+
+const cityOptions = computed(() => {
+    const defaultGroup = translate('formUxGroupDefault');
+    const cityChoices = cityData.map((city) => ({
+        value: city.name,
+        label: city.name,
+        group: city.name.split('/')[0],
+        subtitle: `${city.lat}, ${city.lng}`
+    }));
+    return [
+        { value: CITY_AUTO_VALUE, labelKey: 'formUxDefaultAutoIp', group: defaultGroup },
+        { value: NO_OVERRIDE_VALUE, labelKey: 'formUxDefaultNoChange', group: defaultGroup },
+        ...cityChoices
+    ];
+});
+
+const citySelectValue = computed({
+    get() {
+        if (form.city === NO_OVERRIDE_VALUE) return NO_OVERRIDE_VALUE;
+        if (!form.city) return CITY_AUTO_VALUE;
+        return form.city;
+    },
+    set(value) {
+        if (value === CITY_AUTO_VALUE) {
+            form.city = null;
+            form.geolocation = null;
+            return;
+        }
+        if (value === NO_OVERRIDE_VALUE) {
+            form.city = NO_OVERRIDE_VALUE;
+            form.geolocation = null;
+            return;
+        }
+        const matchedCity = cityData.find((city) => city.name === value);
+        form.city = value;
+        form.geolocation = matchedCity
+            ? { latitude: matchedCity.lat, longitude: matchedCity.lng, accuracy: 100 }
+            : form.geolocation;
+    }
+});
+
+const languageOptions = computed(() => {
+    const rawLanguages = window.LANGUAGE_DATA || [];
+    if (!rawLanguages.length) {
+        return [
+            { value: 'auto', labelKey: 'formUxDefaultAutoIp' },
+            { value: NO_OVERRIDE_VALUE, labelKey: 'formUxDefaultNoChange' },
+            { value: 'en-US', label: 'English (US)', subtitle: 'en-US' }
+        ];
+    }
+    return rawLanguages.map((language) => {
+        if (language.code === 'auto') return { value: 'auto', labelKey: 'formUxDefaultAutoIp' };
+        if (language.code === NO_OVERRIDE_VALUE) return { value: NO_OVERRIDE_VALUE, labelKey: 'formUxDefaultNoChange' };
+        return { value: language.code, label: language.name, subtitle: language.code };
+    });
+});
+
+const optionLabel = (options, targetValue) => {
+    const matchedOption = options.find((option) => String(option.value) === String(targetValue));
+    if (!matchedOption) return String(targetValue === null || targetValue === undefined ? '' : targetValue);
+    if (matchedOption.labelKey) {
+        const translatedLabel = translate(matchedOption.labelKey);
+        if (translatedLabel && translatedLabel !== matchedOption.labelKey) return String(translatedLabel);
+    }
+    if (matchedOption.label !== undefined && matchedOption.label !== null) return String(matchedOption.label);
+    return String(matchedOption.value);
+};
+
+const fingerprintSummary = computed(() => {
+    const timezoneAuto = !form.timezone || form.timezone === 'Auto';
+    const cityAuto = citySelectValue.value === CITY_AUTO_VALUE;
+    const languageAuto = !form.language || form.language === 'auto';
+    if (timezoneAuto && cityAuto && languageAuto) return translate('formUxSummaryAuto');
+    const summaryParts = [optionLabel(timezoneOptions.value, timezoneAuto ? 'Auto' : form.timezone)];
+    if (!cityAuto) summaryParts.push(optionLabel(cityOptions.value, citySelectValue.value));
+    summaryParts.push(optionLabel(languageOptions.value, form.language || 'auto'));
+    return summaryParts.join(' · ');
+});
+
+const customProxyLines = computed(() => String(customProxyText.value || '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean));
+
+const availableProxyNodes = computed(() => (proxyStore.settings.preProxies || [])
+    .filter(node => node && node.id && String(node.url || '').trim()));
+
+const proxyNodeOptions = computed(() => availableProxyNodes.value.map((node) => ({
+    value: node.id,
+    label: node.remark || node.url,
+    subtitle: node.remark ? node.url : ''
+})));
+
+const batchCount = computed(() => proxyMode.value === 'custom' ? customProxyLines.value.length : 1);
+const isBatchCreateMode = computed(() => proxyMode.value === 'custom' && customProxyLines.value.length > 1);
 
 const primaryCreateLabel = computed(() => {
     if (isBatchCreateMode.value) {
@@ -298,91 +446,6 @@ function parseBrowserVersionPreset(preset) {
     return { uaMode: 'spoof', browserType: 'chrome', browserMajorVersion: major };
 }
 
-const AUTO_TIMEZONE_LABEL = 'Auto (IP Based)';
-const LEGACY_AUTO_TIMEZONE_LABEL = 'Auto (No Change)';
-const AUTO_CITY = { name: 'Auto (IP Based)', lat: null, lng: null };
-const AUTO_LANGUAGE_LABEL = 'Auto (IP Based)';
-const NO_OVERRIDE_VALUE = 'none';
-const NO_OVERRIDE_LABEL = 'Do Not Modify (Browser Default)';
-const NO_OVERRIDE_CITY = { name: NO_OVERRIDE_LABEL, lat: null, lng: null, noOverride: true };
-
-const timezoneSearch = ref(AUTO_TIMEZONE_LABEL);
-const showTimezoneList = ref(false);
-const citySearch = ref('Auto (IP Based)');
-const showCityList = ref(false);
-const languageSearch = ref(AUTO_LANGUAGE_LABEL);
-const showLanguageList = ref(false);
-
-const allTimezones = window.TIMEZONES || [];
-const allCities = [AUTO_CITY, NO_OVERRIDE_CITY, ...(window.CITY_DATA || [])];
-const allLanguages = window.LANGUAGE_DATA || [
-    { name: AUTO_LANGUAGE_LABEL, code: 'auto' },
-    { name: NO_OVERRIDE_LABEL, code: NO_OVERRIDE_VALUE },
-    { name: 'English (US)', code: 'en-US' }
-];
-
-const filteredTimezones = computed(() => {
-    const text = timezoneSearch.value.toLowerCase();
-    return allTimezones.filter(timezone => timezone.toLowerCase().includes(text)).slice(0, 50);
-});
-
-const filteredCities = computed(() => {
-    const text = citySearch.value.toLowerCase();
-    return allCities.filter(city => city.name.toLowerCase().includes(text)).slice(0, 50);
-});
-
-const filteredLanguages = computed(() => allLanguages.filter(language =>
-    language.name.toLowerCase().includes(languageSearch.value.toLowerCase()) ||
-    language.code.toLowerCase().includes(languageSearch.value.toLowerCase()) ||
-    (language.code === 'auto' && 'auto (system default)'.includes(languageSearch.value.toLowerCase()))
-));
-
-function selectTimezone(timezone) {
-    if (timezone === NO_OVERRIDE_LABEL) {
-        form.timezone = NO_OVERRIDE_VALUE;
-        timezoneSearch.value = NO_OVERRIDE_LABEL;
-        showTimezoneList.value = false;
-        return;
-    }
-    const isAuto = timezone === AUTO_TIMEZONE_LABEL || timezone === LEGACY_AUTO_TIMEZONE_LABEL || timezone === 'Auto';
-    form.timezone = isAuto ? 'Auto' : timezone;
-    timezoneSearch.value = isAuto ? AUTO_TIMEZONE_LABEL : timezone;
-    showTimezoneList.value = false;
-}
-
-function selectCity(city) {
-    if (city.noOverride || city.name === NO_OVERRIDE_LABEL) {
-        form.city = NO_OVERRIDE_VALUE;
-        form.geolocation = null;
-        citySearch.value = NO_OVERRIDE_LABEL;
-    } else if (city.name === 'Auto (IP Based)') {
-        form.city = null;
-        form.geolocation = null;
-        citySearch.value = 'Auto (IP Based)';
-    } else {
-        form.city = city.name;
-        form.geolocation = { latitude: city.lat, longitude: city.lng, accuracy: 100 };
-        citySearch.value = city.name;
-    }
-    showCityList.value = false;
-}
-
-function selectLanguage(language) {
-    form.language = language.code;
-    languageSearch.value = language.code === 'auto'
-        ? AUTO_LANGUAGE_LABEL
-        : (language.code === NO_OVERRIDE_VALUE ? NO_OVERRIDE_LABEL : language.name);
-    showLanguageList.value = false;
-}
-
-function handleGlobalClick(event) {
-    if (!event.target.closest('.timezone-wrapper')) {
-        showTimezoneList.value = false;
-        showCityList.value = false;
-        showLanguageList.value = false;
-    }
-}
-
 watch(() => uiStore.addModalVisible, async (visible) => {
     if (!visible) return;
     Object.assign(form, {
@@ -390,7 +453,7 @@ watch(() => uiStore.addModalVisible, async (visible) => {
         tags: '',
         notes: '',
         timezone: 'Auto',
-        city: 'Auto (IP Based)',
+        city: null,
         language: 'auto',
         preProxyOverride: 'default',
         resW: null,
@@ -407,12 +470,11 @@ watch(() => uiStore.addModalVisible, async (visible) => {
     initialCookieDefaultUrl.value = '';
     launchArgumentsText.value = '';
     advancedExpanded.value = false;
+    loginCookieExpanded.value = false;
+    supplementExpanded.value = false;
     recommendedUpgradeOfferId.value = '';
     proxyTestState.value = { testing: false, tone: '', summary: '', lines: [] };
     showNotice('', '');
-    timezoneSearch.value = AUTO_TIMEZONE_LABEL;
-    citySearch.value = 'Auto (IP Based)';
-    languageSearch.value = AUTO_LANGUAGE_LABEL;
     if (cookieFileInput.value) cookieFileInput.value.value = '';
     await nextTick();
     if (modalBody.value) modalBody.value.scrollTop = 0;
@@ -642,14 +704,6 @@ async function launchCreatedProfile(profileId) {
     uiStore.showAlert(result.message);
 }
 
-onMounted(() => {
-    window.addEventListener('mousedown', handleGlobalClick);
-});
-
-onUnmounted(() => {
-    window.removeEventListener('mousedown', handleGlobalClick);
-});
-
 async function handleSave(options = {}) {
     const launchAfterCreate = options?.launchAfterCreate === true;
     showNotice('', '');
@@ -779,6 +833,12 @@ async function handleSave(options = {}) {
     gap: 10px;
 }
 
+.form-grid.three-cols {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
 .form-grid.two-cols.tight {
     gap: 5px;
 }
@@ -787,12 +847,42 @@ async function handleSave(options = {}) {
     margin-bottom: 4px;
 }
 
+.field-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
 .field-label {
     display: block;
     margin-bottom: 5px;
     font-size: 11px;
     font-weight: 600;
     color: var(--text-secondary);
+}
+
+.supplement-toggle {
+    height: 22px;
+    margin-bottom: 5px;
+    padding: 0 8px;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+}
+
+.supplement-toggle:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.supplement-panel {
+    margin-top: 2px;
+    padding: 10px 10px 2px;
+    border-radius: var(--radius-control);
+    background: var(--surface-hover);
 }
 
 .field-hint {
@@ -805,6 +895,11 @@ async function handleSave(options = {}) {
 .compact-textarea {
     min-height: 46px;
     resize: vertical;
+}
+
+.single-line-textarea {
+    min-height: 32px;
+    height: 32px;
 }
 
 .cookie-textarea {
@@ -865,11 +960,19 @@ async function handleSave(options = {}) {
     font-size: 11px;
 }
 
+.proxy-aux-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: end;
+    margin-top: 2px;
+}
+
 .proxy-test-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 4px;
+    min-height: 30px;
 }
 
 .proxy-test-button {
@@ -938,6 +1041,22 @@ async function handleSave(options = {}) {
     margin: 0;
 }
 
+.group-toggle-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.group-summary {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
 .toggle-caret {
     color: var(--text-muted);
     font-size: 12px;
@@ -953,32 +1072,20 @@ async function handleSave(options = {}) {
     border-top: 1px solid var(--border);
 }
 
-.timezone-wrapper {
-    position: relative;
+.subgroup {
+    padding: 10px 0;
 }
 
-.timezone-dropdown {
-    position: absolute;
-    z-index: 20;
-    top: 100%;
-    left: 0;
-    width: 100%;
-    max-height: 168px;
-    overflow-y: auto;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    box-shadow: var(--shadow-pop);
+.subgroup + .subgroup {
+    border-top: 1px solid var(--border);
 }
 
-.timezone-item {
-    padding: 6px 10px;
-    font-size: 11px;
-    cursor: pointer;
-}
-
-.timezone-item:hover {
-    background: var(--surface-hover);
+.subgroup-title {
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-muted);
 }
 
 .form-notice {

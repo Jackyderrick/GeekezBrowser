@@ -315,7 +315,7 @@ async function retrySingle(allowIpDrift = false) {
     if (!single?.id || busy.value) return;
     uiStore.setLaunchFailureBusy(true);
     try {
-        const result = await profileService.launch(single.id, { allowIpDrift });
+        const result = await profileStore.launchProfile(single.id, { allowIpDrift });
         if (result?.success) {
             uiStore.setLaunchFailureBusy(false);
             uiStore.closeLaunchFailureModal(true);
@@ -329,8 +329,10 @@ async function retrySingle(allowIpDrift = false) {
         });
         uiStore.setLaunchFailureBusy(false);
     } catch (error) {
+        const rawMessage = error?.message || String(error);
+        profileStore.recordLaunchFailure(single.id, { rawMessage, diagnostic: null });
         uiStore.updateSingleLaunchFailure({
-            rawMessage: error?.message || String(error),
+            rawMessage,
             diagnostic: null
         });
         uiStore.setLaunchFailureBusy(false);
@@ -347,6 +349,13 @@ async function retryFailed() {
     try {
         const results = await profileService.launchBatch(retryIds);
         const nextReport = mergeBatchLaunchReport(report, retryIds, results, nameById);
+        nextReport.succeededIds.forEach((id) => profileStore.clearLaunchFailure(id));
+        nextReport.failedItems.forEach((item) => {
+            profileStore.recordLaunchFailure(item.id, {
+                rawMessage: item.rawMessage,
+                diagnostic: item.diagnostic || null
+            });
+        });
         await profileStore.loadProfiles();
         if (nextReport.failedItems.length === 0) {
             uiStore.setLaunchFailureBusy(false);

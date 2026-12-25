@@ -1,18 +1,28 @@
 <template>
-    <div class="profile-card" :class="{ selected: isSelected, running: isRunning }">
+    <div class="profile-card" :class="{ selected: isSelected, running: isRunning, failed: Boolean(recentFailure) }">
         <div class="card-head">
             <input type="checkbox" class="card-check" :checked="isSelected" @change="profileStore.toggleSelected(profile.id)">
             <span class="card-avatar" :class="{ accent: isRunning || isSelected }">{{ avatarLetter }}</span>
             <div class="card-title">
-                <span class="card-name" :title="profile.name">{{ profile.name }}</span>
-                <span class="card-sub" :title="identityTitle">#{{ shortId }} · {{ kernelLabel }}</span>
+                <div class="card-name-line">
+                    <span class="card-name" :title="profile.name">{{ profile.name }}</span>
+                    <span class="card-kernel-chip" :title="$t('listUxKernelChipTitle')">{{ kernelLabel }}</span>
+                </div>
+                <span class="card-sub" :title="identityTitle">#{{ shortId }}</span>
             </div>
-            <span v-if="isRunning" class="card-status running">
+            <button v-if="isRunning" class="card-status running" type="button" :title="runningStatusTitle" @click="handleBringToFront">
                 <span class="status-dot"></span>{{ $t('runningStatus') }}
-            </span>
+                <span v-if="windowSlot" class="window-slot-badge">{{ $t('listUxWindowSlot').replace('{slot}', String(windowSlot)) }}</span>
+            </button>
             <span v-else-if="isLaunching" class="card-status launching">
                 <span class="status-dot"></span>{{ $t('launchingStatus') }}
             </span>
+            <template v-else-if="recentFailure">
+                <button class="card-status failed" type="button" data-action="recent-launch-failure" :title="recentFailure.summary" @click="handleOpenRecentFailure">
+                    <span class="status-dot"></span>{{ $t('listUxRecentLaunchFailed') }}
+                </button>
+                <button class="retry-link" type="button" data-action="retry-launch-failure" :title="$t('listUxRetryLaunchTitle')" @click="handleOpenRecentFailure">{{ $t('listUxRetryLaunch') }}</button>
+            </template>
             <span v-else class="card-status idle">
                 <span class="status-dot"></span>{{ $t('statusReady') }}
             </span>
@@ -21,8 +31,9 @@
         <div class="card-panel">
             <div class="panel-row proxy-row">
                 <span class="panel-label">{{ $t('columnProxy') }}</span>
-                <span class="proxy-proto">{{ proxyProto }}</span>
-                <span class="proxy-host" :title="proxyFullLabel">{{ proxyHost }}</span>
+                <span class="proxy-proto">{{ proxyDisplay.proto }}</span>
+                <span class="proxy-host" :title="proxyDisplay.title">{{ proxyDisplay.host }}</span>
+                <span v-if="proxyDisplay.matched" class="latency-chip" :class="proxyDisplay.latencyState">{{ proxyDisplay.latencyText }}</span>
             </div>
             <div class="panel-row meta-row">
                 <span v-if="cookieCount > 0" class="cookie-summary ready" :title="$t('columnCookie')">
@@ -44,7 +55,7 @@
 
         <div class="card-actions">
             <template v-if="isRunning">
-                <button class="outline card-button grow" :title="$t('bringToFront')" @click="handleBringToFront">{{ $t('bringToFront') }}</button>
+                <button class="outline card-button grow" data-action="bring-to-front" :title="runningStatusTitle" @click="handleBringToFront">{{ bringToFrontLabel }}</button>
                 <button class="soft-danger card-button" @click="handleClose">{{ $t('closeAction') }}</button>
             </template>
             <button v-else class="primary card-button grow" :disabled="isLaunching" @click="handleOpen()">{{ $t('openAction') }}</button>
@@ -63,9 +74,9 @@
 <script setup>
 import { computed } from 'vue';
 import { useUIStore } from '../store/useUIStore';
-import { useProfileStore } from '../store/useProfileStore';
+import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
+import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
-import { profileService } from '../services/profile.service';
 
 const props = defineProps({
     profile: { type: Object, required: true },
@@ -79,6 +90,7 @@ const emit = defineEmits(['open-menu', 'bring-to-front']);
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
+const proxyStore = useProxyStore();
 const cloudAuthStore = useCloudAuthStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
@@ -88,21 +100,61 @@ const cookieCount = computed(() => Math.max(0, Number(props.profile.cookieCount)
 const shortId = computed(() => String(props.profile.id || '').slice(0, 8));
 const identityTitle = computed(() => `${props.profile.id} · ${props.kernelLabel}`);
 const notesPreview = computed(() => String(props.profile.notes || '').trim());
+const recentFailure = computed(() => profileStore.launchFailureOf(props.profile.id));
+const windowSlot = computed(() => profileStore.windowSlotOf(props.profile.id));
+const runningStatusTitle = computed(() => {
+    const slot = windowSlot.value;
+    return slot ? translate('listUxWindowSlotTitle').replace('{slot}', String(slot)) : translate('bringToFront');
+});
+const bringToFrontLabel = computed(() => {
+    const slot = windowSlot.value;
+    return slot ? translate('listUxBringToFrontWithSlot').replace('{slot}', String(slot)) : translate('bringToFront');
+});
 
-const proxyParts = computed(() => {
+const proxyDisplay = computed(() => {
     const raw = String(props.profile.proxyStr || '').trim();
-    if (!raw) return { proto: translate('proxyDirectTag'), host: translate('proxyDirect'), direct: true };
+    if (!raw) {
+        return {
+            proto: translate('proxyDirectTag'),
+            host: translate('proxyDirect'),
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: translate('proxyDirect')
+        };
+    }
     const separatorIndex = raw.indexOf('://');
     const proto = separatorIndex >= 0 ? raw.slice(0, separatorIndex).toUpperCase() : 'PROXY';
     const rest = separatorIndex >= 0 ? raw.slice(separatorIndex + 3) : raw;
     const withoutAuth = rest.includes('@') ? rest.slice(rest.lastIndexOf('@') + 1) : rest;
     const host = withoutAuth.split('/')[0].split('?')[0];
-    return { proto, host: String(props.profile.preProxyRemark || '').trim() || host || '—', direct: false };
+    const remark = String(props.profile.preProxyRemark || '').trim();
+    const node = matchProxyNodeForProfile(props.profile, proxyStore.settings.preProxies || []);
+    if (!node) {
+        return {
+            proto,
+            host: remark || host || '—',
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: `${proto} ${host}`
+        };
+    }
+    const state = resolveProxyLatencyState(node);
+    const latency = Number(node.latency);
+    const latencyText = state === 'ok'
+        ? translate('listUxProxyLatencyOk').replace('{latency}', String(Math.round(latency)))
+        : state === 'failed' ? translate('listUxProxyLatencyFailed') : translate('listUxProxyLatencyUntested');
+    const nodeRemark = String(node.remark || '').trim() || remark || host || '—';
+    return {
+        proto,
+        host: nodeRemark,
+        matched: true,
+        latencyState: state,
+        latencyText,
+        title: `${translate('listUxProxyMatchedTitle').replace('{remark}', nodeRemark)} · ${proto} ${host}`
+    };
 });
-
-const proxyProto = computed(() => proxyParts.value.proto);
-const proxyHost = computed(() => proxyParts.value.host);
-const proxyFullLabel = computed(() => (proxyParts.value.direct ? translate('proxyDirect') : `${proxyParts.value.proto} ${proxyParts.value.host}`));
 
 const visibleTags = computed(() => (props.profile.tags || []).filter(Boolean).slice(0, 2));
 const hiddenTagCount = computed(() => Math.max(0, (props.profile.tags || []).filter(Boolean).length - 2));
@@ -115,7 +167,7 @@ function requireLogin() {
 
 async function handleOpen(allowIpDrift = false) {
     if (!requireLogin()) return;
-    const result = await profileService.launch(props.profile.id, { allowIpDrift });
+    const result = await profileStore.launchProfile(props.profile, { allowIpDrift });
     if (result.success) return;
     uiStore.openSingleLaunchFailure(props.profile, {
         rawMessage: result.message,
@@ -125,15 +177,19 @@ async function handleOpen(allowIpDrift = false) {
 
 async function handleClose() {
     try {
-        const stopped = await profileService.stop(props.profile.id);
-        if (!stopped) await profileStore.syncRuntimeState();
+        await profileStore.stopProfile(props.profile);
     } catch (error) {
         uiStore.showAlert(error.message || String(error));
     }
 }
 
 function handleBringToFront() {
+    if (!requireLogin()) return;
     emit('bring-to-front', props.profile);
+}
+
+function handleOpenRecentFailure() {
+    profileStore.openRecentLaunchFailure(props.profile);
 }
 
 function handleEdit() {
@@ -176,6 +232,10 @@ function emitOpenMenu(event) {
 
 .profile-card.running:hover {
     border-color: #75E0A7;
+}
+
+.profile-card.failed {
+    border-color: #FECDCA;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -232,6 +292,13 @@ function emitOpenMenu(event) {
     flex: 1 1 auto;
 }
 
+.card-name-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
 .card-name {
     font-size: 12.5px;
     font-weight: 600;
@@ -239,6 +306,24 @@ function emitOpenMenu(event) {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.card-kernel-chip {
+    flex: 0 0 auto;
+    height: 16px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #475467;
+    background: #F3F5F8;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    white-space: nowrap;
 }
 
 .card-sub {
@@ -254,7 +339,7 @@ function emitOpenMenu(event) {
 .card-status {
     flex: 0 0 auto;
     height: 22px;
-    padding: 0 9px;
+    padding: 0 8px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -263,6 +348,10 @@ function emitOpenMenu(event) {
     border: 1px solid var(--border);
     border-radius: 999px;
     white-space: nowrap;
+}
+
+button.card-status {
+    cursor: pointer;
 }
 
 .card-status.idle {
@@ -281,6 +370,44 @@ function emitOpenMenu(event) {
     color: #A15C00;
     background: #FFF7E8;
     border-color: #FFE0B2;
+}
+
+.card-status.failed {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: #FECDCA;
+}
+
+.window-slot-badge {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    color: #067647;
+    background: #FFFFFF;
+    border: 1px solid #ABEFC6;
+    border-radius: 999px;
+}
+
+.retry-link {
+    flex: 0 0 auto;
+    height: 20px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.retry-link:hover:not(:disabled) {
+    background: var(--accent-soft);
 }
 
 .status-dot {
@@ -302,6 +429,10 @@ function emitOpenMenu(event) {
 .card-status.launching .status-dot {
     background: #F79009;
     animation: cardStatusPulse 1.6s ease-in-out infinite;
+}
+
+.card-status.failed .status-dot {
+    background: var(--danger);
 }
 
 @keyframes cardStatusPulse {
@@ -368,6 +499,39 @@ function emitOpenMenu(event) {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.latency-chip {
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.latency-chip.ok {
+    color: #067647;
+    background: #ECFDF3;
+    border-color: #ABEFC6;
+}
+
+.latency-chip.failed {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: #FECDCA;
+}
+
+.latency-chip.untested {
+    color: #4E5969;
+    background: #F3F5F8;
+    border-color: #E5E8EF;
 }
 
 .meta-row {
@@ -452,13 +616,17 @@ function emitOpenMenu(event) {
 
 .card-button {
     height: 28px;
-    padding: 0 12px;
+    padding: 0 10px;
     font-size: 11.5px;
     flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .card-button.grow {
     flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .icon-btn {

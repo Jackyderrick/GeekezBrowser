@@ -221,6 +221,7 @@ const EXTENSION_STORE_CATALOG = [
 
 let activeProcesses = {};
 let launchingProfiles = new Set();
+const profileWindowSlots = new Map();
 let xrayUpdateInProgress = false;
 const profileResourceWrites = new Set();
 let profileApiQueue = Promise.resolve();
@@ -2068,6 +2069,81 @@ function readPrimaryWorkAreaSize() {
     }
 }
 
+function computeCascadeWindowPosition({ workArea, windowSize, activeCount = 0, step = 36 } = {}) {
+    const rawArea = workArea || {};
+    const areaX = Number.isFinite(Number(rawArea.x)) ? Math.round(Number(rawArea.x)) : 0;
+    const areaY = Number.isFinite(Number(rawArea.y)) ? Math.round(Number(rawArea.y)) : 0;
+    const areaWidth = Number(rawArea.width) > 0 ? Math.floor(Number(rawArea.width)) : 1280;
+    const areaHeight = Number(rawArea.height) > 0 ? Math.floor(Number(rawArea.height)) : 800;
+    const requestedWidth = Math.round(Number(windowSize?.width)) || 1280;
+    const requestedHeight = Math.round(Number(windowSize?.height)) || 800;
+    const width = Math.max(320, Math.min(requestedWidth, areaWidth));
+    const height = Math.max(240, Math.min(requestedHeight, areaHeight));
+    const maxOffsetX = Math.max(0, areaWidth - width);
+    const maxOffsetY = Math.max(0, areaHeight - height);
+    const safeStep = Math.max(24, Math.round(Number(step)) || 36);
+    const columns = Math.max(1, Math.floor(maxOffsetX / safeStep) + 1);
+    const rows = Math.max(1, Math.floor(maxOffsetY / safeStep) + 1);
+    const capacity = columns * rows;
+    const safeActive = Math.max(0, Math.floor(Number(activeCount)) || 0);
+    const slotIndex = capacity > 1 ? safeActive % capacity : 0;
+    const column = slotIndex % columns;
+    const row = Math.floor(slotIndex / columns) % rows;
+    const x = areaX + Math.min(maxOffsetX, column * safeStep);
+    const y = areaY + Math.min(maxOffsetY, row * safeStep);
+    return {
+        x,
+        y,
+        width,
+        height,
+        slot: slotIndex + 1,
+        column: column + 1,
+        row: row + 1,
+        capacity
+    };
+}
+
+function readPrimaryWorkArea() {
+    try {
+        const workArea = screen.getPrimaryDisplay()?.workArea;
+        if (!workArea) return null;
+        const x = Math.round(Number(workArea.x));
+        const y = Math.round(Number(workArea.y));
+        const width = Math.floor(Number(workArea.width));
+        const height = Math.floor(Number(workArea.height));
+        if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null;
+        return { x, y, width, height };
+    } catch (error) {
+        return null;
+    }
+}
+
+function readProfileWindowSlots() {
+    const slots = {};
+    const ids = new Set([...Object.keys(activeProcesses), ...Array.from(launchingProfiles)]);
+    ids.forEach(profileId => {
+        const entry = profileWindowSlots.get(profileId);
+        if (entry) slots[profileId] = { ...entry };
+    });
+    return slots;
+}
+
+function allocateProfileWindowSlot(profileId, windowSize) {
+    const otherRunningCount = Object.keys(activeProcesses).filter(id => id !== profileId).length;
+    const otherLaunchingCount = Array.from(launchingProfiles).filter(id => id !== profileId && !activeProcesses[id]).length;
+    const position = computeCascadeWindowPosition({
+        workArea: readPrimaryWorkArea(),
+        windowSize,
+        activeCount: otherRunningCount + otherLaunchingCount
+    });
+    profileWindowSlots.set(profileId, { slot: position.slot, x: position.x, y: position.y });
+    return position;
+}
+
+function releaseProfileWindowSlot(profileId) {
+    profileWindowSlots.delete(profileId);
+}
+
 function resolveLaunchWindowSize(requestedWindow) {
     const requestedWidth = Math.round(Number(requestedWindow?.width)) || DEFAULT_LAUNCH_WINDOW_WIDTH;
     const requestedHeight = Math.round(Number(requestedWindow?.height)) || DEFAULT_LAUNCH_WINDOW_HEIGHT;
@@ -3489,6 +3565,7 @@ async function stopRunningProfile(profileId, options = {}) {
     }
 
     delete activeProcesses[profileId];
+    releaseProfileWindowSlot(profileId);
     broadcastProfileStopped(profileId, cookieCount);
     if (refreshMenu) {
         refreshTrayMenu().catch(() => { });
@@ -4913,7 +4990,8 @@ ipcMain.handle('download-xray-update', async (e, url) => {
 ipcMain.handle('get-running-ids', () => Object.keys(activeProcesses));
 ipcMain.handle('get-profile-runtime-state', () => ({
     runningIds: Object.keys(activeProcesses),
-    launchingIds: Array.from(launchingProfiles)
+    launchingIds: Array.from(launchingProfiles),
+    windowSlots: readProfileWindowSlots()
 }));
 ipcMain.handle('get-profiles', async () => { if (!fs.existsSync(PROFILES_FILE)) return []; return fs.readJson(PROFILES_FILE); });
 ipcMain.handle('update-profile', (event, updatedProfile) => runProfileApiTask(async () => {
@@ -6496,6 +6574,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
 
         const uaSpoofEnabled = String(profile.fingerprint?.uaMode || 'none').toLowerCase() !== 'none';
         const launchWindow = resolveLaunchWindowSize(profile.fingerprint?.window);
+        const cascadeWindow = allocateProfileWindowSlot(profileId, launchWindow);
 
         const launchArgs = [
             `--user-data-dir=${userDataDir}`,
@@ -6519,6 +6598,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             '--disk-cache-size=52428800',        // 限制磁盘缓存为 50MB
             '--media-cache-size=52428800'        // 限制媒体缓存为 50MB
         ];
+        launchArgs.push(`--window-position=${cascadeWindow.x},${cascadeWindow.y}`);
         if (shouldRestoreSession) {
             launchArgs.push('--restore-last-session');
         }
@@ -6983,6 +7063,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 }
 
                 delete activeProcesses[profileId];
+                releaseProfileWindowSlot(profileId);
                 clearProfileRuntimeLanguageState(profileId);
                 await forceKill(pid);
 
@@ -7024,6 +7105,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
 
         launchingProfiles.delete(profileId);
         delete activeProcesses[profileId];
+        releaseProfileWindowSlot(profileId);
         clearProfileRuntimeLanguageState(profileId);
         if (!sender.isDestroyed()) {
             sender.send('profile-status', { id: profileId, status: 'stopped' });
