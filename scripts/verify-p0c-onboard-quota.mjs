@@ -505,6 +505,10 @@ expectTrue('CreateProfileModal primary action is create and launch', createModal
 expectTrue('CreateProfileModal keeps save-only secondary action', createModalSource.includes('onboardSaveOnly') && createModalSource.includes('data-action="save-only"'));
 expectTrue('CreateProfileModal keeps batch create label', createModalSource.includes('onboardBatchCreate'));
 expectTrue('CreateProfileModal exposes proxy connectivity test', createModalSource.includes('data-action="test-proxy-connectivity"'));
+expectTrue('CreateProfileModal launches created profile via profileStore.launchProfile', createModalSource.includes('profileStore.launchProfile(targetProfile || profileId, launchOptions)'));
+expectTrue('CreateProfileModal opens LaunchFailureModal on launch failure', createModalSource.includes('uiStore.openSingleLaunchFailure(targetProfile || profileId'));
+expectTrue('CreateProfileModal IP drift retry passes allowIpDrift true', createModalSource.includes('launchCreatedProfile(targetProfile || profileId, { allowIpDrift: true })'));
+expectTrue('CreateProfileModal no longer degrades launch failure to plain showAlert', !createModalSource.includes('uiStore.showAlert(result.message)'));
 expectTrue('OnboardingBanner persists skip state', onboardingSource.includes("localStorage.setItem(STORAGE_KEY, value)") && onboardingSource.includes("writeStoredState('skipped')"));
 expectTrue('OnboardingBanner hides while profiles exist', onboardingSource.includes('profileCount.value === 0'));
 expectTrue('OnboardingBanner provides first profile CTA', onboardingSource.includes('onboardCta') && onboardingSource.includes('openAddModal'));

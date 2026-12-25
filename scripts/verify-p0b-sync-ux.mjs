@@ -328,6 +328,46 @@ const main = async () => {
         reportValue('import preview source', importPreview.source, 'file');
         reportValue('import preview status phase', engineA.getStatus().phase, 'idle');
         reportValue('import preview status stage', engineA.getStatus().stage, 'preview');
+
+        const dirF = path.join(tempRoot, 'device-f-offline');
+        const stateF = {
+            records: { settings: buildSettingsRecord(), 'profile:p1': buildProfileRecord('p1', 'Offline Local') },
+            applied: [],
+            busy: [],
+            busyProfiles: []
+        };
+        const engineF = new WebDavSync({
+            directory: dirF,
+            safeStorage: safeStorageStub,
+            cloudAuth: { getState: () => ({ authenticated: false }), getValidAccessToken: async () => '' },
+            readSnapshot: async () => ({
+                records: stateF.records,
+                busy: stateF.busy,
+                busyProfiles: stateF.busyProfiles
+            }),
+            applyRecords: async changes => {
+                for (const change of changes) {
+                    stateF.records[change.key] = change.record;
+                    stateF.applied.push(change.key);
+                }
+            }
+        });
+        await engineF.init();
+        reportValue('offline engine starts unconfigured without credentials', engineF.credentials, null);
+        const offlinePreview = await engineF.previewImport(exportBuffer, PASSPHRASE);
+        const offlineConflictRow = offlinePreview.rows.find(row => row.key === 'profile:p1');
+        reportValue('offline conflict preview detects conflict', offlineConflictRow?.action, 'conflict');
+        const offlineImportResult = await engineF.importFile(offlinePreview.id, { 'profile:p1': 'download' });
+        reportValue('offline conflict import downloads record without syncUnlockRequired', offlineImportResult.downloaded, 1);
+        reportCheck(Boolean(offlineImportResult.localBackup?.file), 'offline conflict import creates local backup');
+        reportValue('offline conflict import overwrites target profile', stateF.records['profile:p1'].profile.name, 'Local A');
+        const offlineBackupPath = path.join(dirF, 'backups', offlineImportResult.localBackup.file);
+        reportCheck(await fsExtraShim.pathExists(offlineBackupPath), 'offline backup file exists on disk', offlineBackupPath);
+        const offlineDecryptedBackup = await decryptSyncData(await fs.readFile(offlineBackupPath), PASSPHRASE);
+        reportValue('offline backup preserves overwritten local profile', offlineDecryptedBackup.data.records['profile:p1'].profile.name, 'Offline Local');
+        reportValue('offline conflict import status phase', engineF.getStatus().phase, 'success');
+        reportValue('offline conflict import status stage', engineF.getStatus().stage, 'imported');
+        reportValue('offline conflict import status lastLocalBackup', engineF.getStatus().lastLocalBackup?.file, offlineImportResult.localBackup.file);
     } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
     }

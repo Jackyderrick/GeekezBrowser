@@ -687,21 +687,29 @@ async function handleTestProxyConnectivity() {
     }
 }
 
-async function launchCreatedProfile(profileId) {
-    const result = await profileService.launch(profileId);
-    if (result.success) return;
-    const ipGuardResult = resolveIpGuardError(result.message);
-    if (promptIpGuard(uiStore, ipGuardResult, () => launchCreatedProfile(profileId))) return;
-    const guardResult = resolveCloudGuardError(result.message);
+async function launchCreatedProfile(profileOrId, launchOptions = {}) {
+    const profileId = String(typeof profileOrId === 'object' ? profileOrId?.id : profileOrId || '').trim();
+    if (!profileId) return false;
+    const targetProfile = profileStore.profiles.find(item => item.id === profileId)
+        || (typeof profileOrId === 'object' ? profileOrId : null);
+    const result = await profileStore.launchProfile(targetProfile || profileId, launchOptions);
+    if (result?.success) return true;
+    const ipGuardResult = resolveIpGuardError(result?.message);
+    if (promptIpGuard(uiStore, ipGuardResult, () => launchCreatedProfile(targetProfile || profileId, { allowIpDrift: true }))) return false;
+    const guardResult = resolveCloudGuardError(result?.message);
     if (guardResult?.code === 'PROFILE_LIMIT_EXCEEDED') {
         const quotaPrompt = resolveQuotaPrompt(buildQuotaPromptContext(1));
         recommendedUpgradeOfferId.value = quotaPrompt.recommendedOffer?.id || '';
         cloudAuthStore.requestAccountModalTab('upgrade', recommendedUpgradeOfferId.value);
         promptCloudGuard(uiStore, guardResult, { message: quotaPrompt.summaryText || guardResult.message });
-        return;
+        return false;
     }
-    if (promptCloudGuard(uiStore, guardResult)) return;
-    uiStore.showAlert(result.message);
+    if (promptCloudGuard(uiStore, guardResult)) return false;
+    uiStore.openSingleLaunchFailure(targetProfile || profileId, {
+        rawMessage: result?.message || '',
+        diagnostic: result?.diagnostic || null
+    });
+    return false;
 }
 
 async function handleSave(options = {}) {
@@ -764,8 +772,8 @@ async function handleSave(options = {}) {
         uiStore.closeAddModal();
         const insecureWarning = getUnsupportedXrayInsecureWarning(proxyStrings.filter(Boolean));
         if (launchAfterCreate && createdCount === 1 && firstCreatedProfile?.id) {
-            await launchCreatedProfile(firstCreatedProfile.id);
-            if (insecureWarning) uiStore.showAlert(insecureWarning);
+            const launched = await launchCreatedProfile(firstCreatedProfile);
+            if (launched && insecureWarning) uiStore.showAlert(insecureWarning);
             return;
         }
         if (createdCount > 1 || insecureWarning) {

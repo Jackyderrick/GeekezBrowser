@@ -168,8 +168,10 @@ class WebDavSync {
         return this.busyProfiles;
     }
 
-    async writeLocalBackup(records) {
-        const passphrase = this.credentials?.passphrase;
+    async writeLocalBackup(records, passphraseOverride = '') {
+        const passphrase = typeof passphraseOverride === 'string' && passphraseOverride.length >= 12
+            ? passphraseOverride
+            : this.credentials?.passphrase;
         if (typeof passphrase !== 'string' || passphrase.length < 12) throw syncError('syncUnlockRequired');
         const secret = await deriveSyncKey(passphrase);
         const createdAt = Date.now();
@@ -536,7 +538,7 @@ class WebDavSync {
             });
             const conflicts = rows.filter(row => row.action === 'conflict').length;
             const deferred = rows.filter(row => row.action === 'deferred').length;
-            this.importPlan = { id: uuid(), rows, records: data.records };
+            this.importPlan = { id: uuid(), rows, records: data.records, passphrase: password };
             this.setStatus({
                 phase: conflicts ? 'conflict' : 'idle', stage: 'preview', error: '', errorDetail: '',
                 conflicts, conflictCount: conflicts, deferred, busyProfiles: this.busyProfiles
@@ -554,7 +556,7 @@ class WebDavSync {
             const current = await this.readSnapshot();
             this.applySnapshotBusy(current);
             const overwritesLocal = plan.rows.some(row => row.action === 'conflict' && choices[row.key] === 'download' && row.hash);
-            const localBackup = overwritesLocal ? await this.writeLocalBackup(current.records) : null;
+            const localBackup = overwritesLocal ? await this.writeLocalBackup(current.records, plan.passphrase) : null;
             await this.applyRecords(changes);
             this.importPlan = null;
             this.setStatus({
