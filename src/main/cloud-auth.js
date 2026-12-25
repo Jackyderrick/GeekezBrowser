@@ -586,6 +586,31 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
             });
         });
 
+        handleChannel('cloud-auth-list-orders', async (payload) => {
+            const rawLimit = payload?.limit;
+            const hasLimitValue = rawLimit !== null && rawLimit !== undefined && String(rawLimit).trim() !== '';
+            const parsedLimit = hasLimitValue ? Number(rawLimit) : Number.NaN;
+            const orderLimit = Number.isFinite(parsedLimit)
+                ? Math.min(50, Math.max(1, Math.trunc(parsedLimit)))
+                : 20;
+            const validToken = await getValidAccessToken();
+            if (!validToken) return respondFailure('AUTH_REQUIRED', '请先登录账号');
+            const ordersResult = await requestApi(`/api/orders?limit=${orderLimit}`, {
+                accessToken: validToken
+            });
+            if (!ordersResult.ok) {
+                if (ordersResult.status === 404 || ordersResult.status === 405 || ordersResult.error?.code === 'NOT_FOUND') {
+                    return respondOk({ orders: [], unsupported: true });
+                }
+                await applyAuthFailure(ordersResult.error.code);
+                emitState();
+                return { ok: false, error: ordersResult.error };
+            }
+            return respondOk({
+                orders: Array.isArray(ordersResult.data?.orders) ? ordersResult.data.orders : []
+            });
+        });
+
         handleChannel('cloud-auth-open-checkout', async (payload) => {
             const rawUrl = String(payload?.url ?? '').trim();
             if (!rawUrl) return respondFailure('INVALID_INPUT', '支付链接无效');

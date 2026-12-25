@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, screen, shell, Tray, Menu, nativeImage, powerMonitor, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, shell, net: electronNet, Tray, Menu, nativeImage, powerMonitor, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs-extra');
 const { spawn, exec, execSync } = require('child_process');
@@ -111,7 +111,14 @@ async function createSocksProxyAgent(proxyUrl) {
 // Hardware acceleration enabled for better UI performance
 // Only disable if GPU compatibility issues occur
 
-import { generateXrayConfig, parseProxyLink, getProxyRemark } from './utils';
+import {
+    generateXrayConfig,
+    parseProxyLink,
+    getProxyRemark,
+    sanitizeXrayDiagnosticText,
+    extractXrayStartupFailureSummary,
+    buildProxyStartupErrorDetail
+} from './utils';
 import { generateFingerprint, getInjectScript } from './fingerprint';
 const { installWorkerFingerprint } = require('./worker-fingerprint');
 const kernelManager = require('./kernel-manager');
@@ -485,7 +492,7 @@ async function streamApiOpenProfile({ req, res, params, settings, profile, resol
         const launchMessage = await launchProfileHandler(
             { sender },
             profile.id,
-            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'off' ? settings.watermarkStyle : 'enhanced',
+            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'enhanced' ? settings.watermarkStyle : 'off',
             lang,
             { launchArgsOverride: launchOverrideArgs }
         );
@@ -1420,6 +1427,9 @@ function normalizeSettingsSnapshot(settings) {
     nextSettings.notify = !!nextSettings.notify;
     nextSettings.userExtensions = normalizeUserExtensions(nextSettings.userExtensions || []);
     nextSettings.closeBehavior = normalizeCloseBehavior(nextSettings.closeBehavior);
+    nextSettings.watermarkStyle = ['off', 'banner', 'enhanced'].includes(nextSettings.watermarkStyle)
+        ? nextSettings.watermarkStyle
+        : 'off';
     nextSettings.kernelEngine = kernelManager.normalizeKernelEngine(nextSettings.kernelEngine);
     nextSettings.defaultBookmarks = normalizeDefaultBookmarks(nextSettings.defaultBookmarks);
     nextSettings.defaultBookmarkScope = normalizeTagScope(nextSettings.defaultBookmarkScope);
@@ -2888,7 +2898,7 @@ async function handleApiRequest(method, pathname, body, params, context = {}) {
         const launchMessage = await launchProfileHandler(
             launchEvent,
             profile.id,
-            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'off' ? settings.watermarkStyle : 'enhanced',
+            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'enhanced' ? settings.watermarkStyle : 'off',
             lang,
             { launchArgsOverride: launchOverrideArgs }
         );
@@ -3538,7 +3548,7 @@ async function launchOrFocusProfileFromTray(profileId) {
                 await launchProfileHandler(
                     launchEvent,
                     profile.id,
-                    settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'off' ? settings.watermarkStyle : 'enhanced'
+                    settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'enhanced' ? settings.watermarkStyle : 'off'
                 );
             } catch (e) { }
         }
@@ -3552,7 +3562,7 @@ async function launchOrFocusProfileFromTray(profileId) {
         await launchProfileHandler(
             launchEvent,
             profile.id,
-            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'off' ? settings.watermarkStyle : 'enhanced'
+            settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'enhanced' ? settings.watermarkStyle : 'off'
         );
     } catch (err) {
         dialog.showErrorBox('启动环境失败', String(err?.message || err || '未知错误'));
@@ -3923,7 +3933,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
         ],
         action: { default_popup: "popup.html" }
     };
-    const style = watermarkStyle === 'banner' || watermarkStyle === 'off' ? watermarkStyle : 'enhanced';
+    const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
     const scriptContent = getInjectScript(fingerprint, profileName, style, { nativeFingerprintEngine: options.nativeFingerprintEngine === true });
     await fs.writeFile(path.join(extDir, 'content.js'), scriptContent);
 
@@ -3944,6 +3954,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
 app.whenReady().then(async () => {
     cloudAuth = createCloudAuth({
         app, safeStorage, ipcMain, shell,
+        fetchImpl: (input, init) => electronNet.fetch(input, init),
         broadcast: (channel, payload) => BrowserWindow.getAllWindows().forEach(win => {
             if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
         })
@@ -4349,21 +4360,27 @@ async function waitForProxyChainReady(socksPort, processRef = null, options = {}
 
 function createProxyStartupError(profileName, reason, xrayLogPath, lang = 'cn') {
     const displayName = profileName || '当前环境';
-    const summary = lang === 'en'
-        ? `${displayName} proxy failed to start. Please check whether the proxy is available or try restarting the profile.`
-        : `${displayName}代理启动失败，请检查代理是否可用或尝试重启环境。`;
-    const logTail = readFileTailSafe(xrayLogPath, 500).trim();
+    const logTail = readFileTailSafe(xrayLogPath, 2000).trim();
     const extraReason = String(reason || '').trim();
+    const diagnostic = buildProxyStartupErrorDetail(extraReason, logTail);
+    const summary = lang === 'en'
+        ? (diagnostic
+            ? `${displayName} proxy failed to start (${diagnostic}). Please check the proxy configuration or restart the profile.`
+            : `${displayName} proxy failed to start. Please check whether the proxy is available or try restarting the profile.`)
+        : (diagnostic
+            ? `${displayName}代理启动失败（${diagnostic}），请检查代理配置或尝试重启环境。`
+            : `${displayName}代理启动失败，请检查代理是否可用或尝试重启环境。`);
 
-    if (logTail) {
-        console.error(`[Xray Launch Failed] ${displayName}: ${extraReason || 'unknown'}\n${logTail}`);
+    const sanitizedLogTail = sanitizeXrayDiagnosticText(logTail);
+    if (sanitizedLogTail) {
+        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizeXrayDiagnosticText(extraReason) || 'unknown'}\n${sanitizedLogTail}`);
     } else {
-        console.error(`[Xray Launch Failed] ${displayName}: ${extraReason || 'unknown'}`);
+        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizeXrayDiagnosticText(extraReason) || 'unknown'}`);
     }
 
     const err = new Error(summary);
     err.code = 'XRAY_STARTUP_FAILED';
-    err.detail = extraReason;
+    err.detail = diagnostic;
     return err;
 }
 
@@ -4513,30 +4530,32 @@ async function measureSocksConnectLatency(socksPort, timeoutMs = 4000, customTar
 
 async function runProxyLatencyTest(proxyStr) {
     const tempPort = await getAvailablePort();
-    const tempConfigPath = path.join(app.getPath('userData'), `test_config_${tempPort}.json`);
+    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const tempConfigPath = path.join(app.getPath('userData'), `test_config_${tempPort}_${uniqueSuffix}.json`);
     let xrayProcess = null;
     try {
         let outbound;
         try {
-            outbound = parseProxyLink(proxyStr, "proxy_test");
+            outbound = parseProxyLink(proxyStr, 'proxy_test');
         } catch (err) {
-            return { success: false, msg: "Format Err" };
+            const cleanFormatMsg = sanitizeXrayDiagnosticText(err?.message);
+            return { success: false, msg: cleanFormatMsg ? `Format Err: ${cleanFormatMsg}` : 'Format Err' };
         }
         const config = {
-            log: { loglevel: "warning" },
+            log: { loglevel: 'warning' },
             inbounds: [{
                 port: tempPort,
-                listen: "127.0.0.1",
-                protocol: "socks",
+                listen: '127.0.0.1',
+                protocol: 'socks',
                 settings: {
-                    auth: "noauth",
+                    auth: 'noauth',
                     udp: false
                 }
             }],
-            outbounds: [outbound, { protocol: "freedom", tag: "direct" }],
+            outbounds: [outbound, { protocol: 'freedom', tag: 'direct' }],
             routing: {
-                domainStrategy: "AsIs",
-                rules: [{ type: "field", outboundTag: "proxy_test", port: "0-65535" }]
+                domainStrategy: 'AsIs',
+                rules: [{ type: 'field', outboundTag: 'proxy_test', port: '0-65535' }]
             }
         };
         await fs.writeJson(tempConfigPath, config);
@@ -4552,21 +4571,27 @@ async function runProxyLatencyTest(proxyStr) {
 
         const ready = await waitForLocalPortReady(tempPort, 1500);
         if (!ready || xrayProcess.exitCode !== null) {
-            return { success: false, msg: `Xray crashed: ${xrayErr.substring(0, 150) || 'unknown'}` };
+            const crashSummary = extractXrayStartupFailureSummary(xrayErr, 150)
+                || sanitizeXrayDiagnosticText(xrayErr).substring(0, 150)
+                || (xrayProcess.exitCode !== null ? `exit code ${xrayProcess.exitCode}` : 'unknown');
+            return { success: false, msg: `Xray crashed: ${crashSummary}` };
         }
 
         const result = await measureSocksConnectLatency(tempPort, 4000);
         if (!result.success && !result.xrayLog && xrayErr) {
-            result.xrayLog = xrayErr.substring(0, 500);
+            result.xrayLog = sanitizeXrayDiagnosticText(xrayErr).substring(0, 500);
         }
-        await forceKill(xrayProcess.pid);
-        xrayProcess = null;
-        try { fs.unlinkSync(tempConfigPath); } catch (e) { }
         return result;
     } catch (err) {
-        if (xrayProcess) try { await forceKill(xrayProcess.pid); } catch (e) { }
-        try { fs.unlinkSync(tempConfigPath); } catch (e) { }
-        return { success: false, msg: err.message };
+        return { success: false, msg: sanitizeXrayDiagnosticText(err?.message) || 'Unknown error' };
+    } finally {
+        if (xrayProcess && xrayProcess.pid && xrayProcess.exitCode === null) {
+            try { await forceKill(xrayProcess.pid); } catch (e) { }
+        }
+        xrayProcess = null;
+        try {
+            if (fs.existsSync(tempConfigPath)) fs.unlinkSync(tempConfigPath);
+        } catch (e) { }
     }
 }
 
@@ -6303,7 +6328,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         // 1. 生成 GeekEZ Guard 扩展（使用传递的水印样式）
-        const style = watermarkStyle === 'banner' || watermarkStyle === 'off' ? watermarkStyle : 'enhanced';
+        const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
         await passkeyRuntimes.get(profileId)?.manager?.flush();
         await passkeyRuntimes.get(profileId)?.manager?.close();
         await readPasskeyStore(profileId);
@@ -6350,7 +6375,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             `--window-size=${launchWindow.width || 1280},${launchWindow.height || 800}`,
             '--no-sandbox',
             '--disable-setuid-sandbox',
-            '--disable-blink-features=AutomationControlled',
+            '--disable-blink-features=AutomationControlled,ScriptedSpeechSynthesis',
             `--disable-features=${disabledFeatures.join(',')}`,
             '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
             `--disable-extensions-except=${extPaths}`,
@@ -6371,7 +6396,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         if (localPort) {
+            const proxyBypassEntries = ['<-loopback>'];
+            if (Number.isInteger(internalApiPort) && internalApiPort > 0) {
+                proxyBypassEntries.push(`127.0.0.1:${internalApiPort}`);
+            }
             launchArgs.unshift(`--proxy-server=socks5://127.0.0.1:${localPort}`);
+            launchArgs.push(`--proxy-bypass-list=${proxyBypassEntries.join(';')}`);
         } else {
             launchArgs.unshift('--no-proxy-server');
         }
@@ -6425,7 +6455,9 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
 
         if (isNativeFingerprintEngine) {
             launchArgs.push(...kernelManager.buildFingerprintChromiumArgs(profile, {
-                hostPlatform: process.platform
+                hostPlatform: process.platform,
+                kernelVersion: resolvedKernel.version,
+                executablePath: resolvedKernel.executablePath
             }));
         }
 

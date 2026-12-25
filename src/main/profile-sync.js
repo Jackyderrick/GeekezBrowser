@@ -77,7 +77,7 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                 version: 1, kind: 'settings', settings: portableSettings({
                     preProxies: [], subscriptions: [], mode: 'single', selectedId: null,
                     enableUaWebglModify: false, enableRemoteDebugging: false, enableCustomArgs: false, closeBehavior: 'tray',
-                    lang: 'auto', theme: 'geek', watermarkStyle: 'enhanced', ...settings
+                    lang: 'auto', theme: 'geek', watermarkStyle: 'off', ...settings
                 }, defaults.passwords)
             };
             for (const profile of profiles) {

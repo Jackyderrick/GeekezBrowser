@@ -6,6 +6,7 @@ import { toPublicUser } from './entity-presenters.js'
 import { loadEntitlement } from './entitlement-resolver.js'
 import { respondError, respondSuccess } from './json-responses.js'
 import { hashPassword } from './password-hash.js'
+import { expireStalePaymentOrders } from './payment-routes.js'
 import {
   isValidEmail,
   isValidPassword,
@@ -29,6 +30,7 @@ adminRoutes.use('/api/admin/codes', requireAuthenticatedUser, requireAdministrat
 adminRoutes.use('/api/admin/offers', requireAuthenticatedUser, requireAdministrator)
 adminRoutes.use('/api/admin/offers/*', requireAuthenticatedUser, requireAdministrator)
 adminRoutes.use('/api/admin/orders', requireAuthenticatedUser, requireAdministrator)
+adminRoutes.use('/api/admin/orders/*', requireAuthenticatedUser, requireAdministrator)
 
 const readJsonBody = async (context) => {
   try {
@@ -305,6 +307,9 @@ const toAdminOrderSummary = (orderRow) => ({
   providerTradeNo: orderRow.provider_trade_no ?? null,
   paidAt: orderRow.paid_at ?? null,
   grantedAt: orderRow.granted_at ?? null,
+  expiresAt: orderRow.expires_at === null || orderRow.expires_at === undefined ? null : Number(orderRow.expires_at),
+  closedAt: orderRow.closed_at === null || orderRow.closed_at === undefined ? null : Number(orderRow.closed_at),
+  closeReason: orderRow.close_reason ?? null,
   createdAt: Number(orderRow.created_at),
   updatedAt: Number(orderRow.updated_at)
 })
@@ -392,6 +397,9 @@ adminRoutes.patch('/api/admin/offers/:id', async (context) => {
 })
 
 adminRoutes.get('/api/admin/orders', async (context) => {
+  const database = context.env.DB
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  await expireStalePaymentOrders(database, nowSeconds)
   const statusFilter = String(context.req.query('status') ?? '').trim().toLowerCase()
   const emailFilter = String(context.req.query('email') ?? '').trim().toLowerCase()
   const conditions = []
@@ -408,13 +416,80 @@ adminRoutes.get('/api/admin/orders', async (context) => {
   const query =
     `SELECT po.order_no, po.user_id, po.offer_id, po.plan_id, po.offer_name, po.days, po.amount_cents,
             po.currency, po.payment_channel, po.status, po.provider_trade_no, po.paid_at, po.granted_at,
+            po.expires_at, po.closed_at, po.close_reason,
             po.created_at, po.updated_at, u.email AS user_email
      FROM payment_orders po LEFT JOIN users u ON u.id = po.user_id
      ${whereClause}
      ORDER BY po.created_at DESC LIMIT 200`
   const orderRows = bindings.length > 0
-    ? await context.env.DB.prepare(query).bind(...bindings).all()
-    : await context.env.DB.prepare(query).all()
+    ? await database.prepare(query).bind(...bindings).all()
+    : await database.prepare(query).all()
 
   return respondSuccess(context, { orders: (orderRows.results || []).map(toAdminOrderSummary) })
+})
+
+adminRoutes.post('/api/admin/orders/:orderNo/close', async (context) => {
+  const orderNo = String(context.req.param('orderNo') ?? '').trim()
+  if (!orderNo) return respondError(context, 'NOT_FOUND', '订单不存在', 404)
+
+  const database = context.env.DB
+  const loadOrderRow = () =>
+    database
+      .prepare(
+        `SELECT po.order_no, po.user_id, po.offer_id, po.plan_id, po.offer_name, po.days, po.amount_cents,
+                po.currency, po.payment_channel, po.status, po.provider_trade_no, po.paid_at, po.granted_at,
+                po.expires_at, po.closed_at, po.close_reason,
+                po.created_at, po.updated_at, u.email AS user_email
+         FROM payment_orders po LEFT JOIN users u ON u.id = po.user_id
+         WHERE po.order_no = ?`
+      )
+      .bind(orderNo)
+      .first()
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  await database
+    .prepare(
+      `UPDATE payment_orders
+       SET status = 'cancelled', closed_at = ?, close_reason = 'expired', updated_at = ?
+       WHERE order_no = ? AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?`
+    )
+    .bind(nowSeconds, nowSeconds, orderNo, nowSeconds)
+    .run()
+
+  const existingOrderRow = await loadOrderRow()
+  if (!existingOrderRow) return respondError(context, 'NOT_FOUND', '订单不存在', 404)
+  if (existingOrderRow.status === 'paid') {
+    return respondError(context, 'ORDER_NOT_PENDING', '已支付订单不可关闭', 409)
+  }
+  if (existingOrderRow.status === 'cancelled') {
+    return respondSuccess(context, { order: toAdminOrderSummary(existingOrderRow) })
+  }
+
+  const closeOrderResult = await database
+    .prepare(
+      `UPDATE payment_orders
+       SET status = 'cancelled', closed_at = ?, close_reason = 'admin_closed', updated_at = ?
+       WHERE order_no = ? AND status = 'pending'`
+    )
+    .bind(nowSeconds, nowSeconds, orderNo)
+    .run()
+
+  if (Number(closeOrderResult?.meta?.changes ?? 0) !== 1) {
+    const currentOrderRow = await loadOrderRow()
+    if (!currentOrderRow) return respondError(context, 'NOT_FOUND', '订单不存在', 404)
+    if (currentOrderRow.status === 'paid') {
+      return respondError(context, 'ORDER_NOT_PENDING', '已支付订单不可关闭', 409)
+    }
+    return respondSuccess(context, { order: toAdminOrderSummary(currentOrderRow) })
+  }
+
+  await writeAuditLog(database, {
+    userId: context.get('currentUser')?.id ?? null,
+    action: 'admin_close_order',
+    ip: readClientIp(context),
+    detail: { orderNo, closeReason: 'admin_closed' }
+  })
+
+  const closedOrderRow = await loadOrderRow()
+  return respondSuccess(context, { order: toAdminOrderSummary(closedOrderRow) })
 })

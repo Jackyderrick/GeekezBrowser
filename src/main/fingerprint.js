@@ -829,7 +829,7 @@ function getInjectScript(fp, profileName, watermarkStyle, options = {}) {
     const stableMediaDeviceSelectorSource = selectStableMediaDevices.toString();
     const stableVoiceSelectorSource = selectStableVoices.toString();
     const safeProfileName = (profileName || 'Profile').replace(/[<>"'&]/g, '');
-    const style = watermarkStyle === 'banner' || watermarkStyle === 'off' ? watermarkStyle : 'enhanced';
+    const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
 
     return `
     (function() {
@@ -1710,7 +1710,7 @@ function getInjectScript(fp, profileName, watermarkStyle, options = {}) {
 
 function getWatermarkScript(profileName, watermarkStyle) {
     const safeProfileName = (profileName || 'Profile').replace(/[<>"'&]/g, '');
-    const style = watermarkStyle === 'banner' || watermarkStyle === 'off' ? watermarkStyle : 'enhanced';
+    const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
 
     if (style === 'off') {
         return `

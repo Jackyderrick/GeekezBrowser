@@ -331,12 +331,48 @@
                                 <span class="cloud-pending-no">{{ t('cloudOrderNoLabel') }}: {{ activeOrder.orderNo }}</span>
                             </div>
                             <div class="cloud-pending-actions">
-                                <button type="button" class="cloud-ghost-button" :disabled="orderBusy" @click="reopenActiveCheckout">
+                                <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="reopenActiveCheckout">
                                     {{ t('cloudReopenCashier') }}
                                 </button>
                                 <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" data-action="verify-paid" @click="verifyOrderNow">
                                     {{ t('cloudPaidCheckNow') }}
                                 </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div v-if="ordersSupported" class="cloud-section">
+                        <div class="cloud-section-head">
+                            <span class="cloud-section-title">{{ t('cloudOrdersTitle') }}</span>
+                            <button class="cloud-ghost-button" type="button" :disabled="ordersLoading" @click="refreshOrdersManually">
+                                {{ t('cloudOrdersRefresh') }}
+                            </button>
+                        </div>
+                        <div class="cloud-order-list" data-orders-list="true">
+                            <div v-if="recentOrders.length === 0" class="cloud-empty">{{ t('cloudOrdersEmpty') }}</div>
+                            <div v-for="order in recentOrders" :key="order.orderNo" class="cloud-order-row" :data-order-no="order.orderNo">
+                                <div class="cloud-order-main">
+                                    <div class="cloud-order-head">
+                                        <span class="cloud-order-name">{{ order.offerName || order.planId }}</span>
+                                        <span class="cloud-order-status" :class="'cloud-order-status-' + orderStatusTone(order)">{{ orderStatusText(order) }}</span>
+                                    </div>
+                                    <div class="cloud-order-meta">
+                                        <span class="cloud-order-no">{{ order.orderNo }}</span>
+                                        <span class="cloud-order-amount">¥{{ formatYuan(order.amountCents) }}</span>
+                                        <span>{{ formatOrderTime(order.createdAt) }}</span>
+                                    </div>
+                                    <div v-if="order.status === 'pending' && order.expiresAt" class="cloud-order-expiry">
+                                        {{ translateWithParams('cloudOrderExpiresAt', { time: formatOrderTime(order.expiresAt) }) }}
+                                    </div>
+                                </div>
+                                <div v-if="order.status === 'pending'" class="cloud-order-actions">
+                                    <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="openOrderCheckoutUrl(order.checkoutUrl)">
+                                        {{ t('cloudOrderReopenCheckout') }}
+                                    </button>
+                                    <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" @click="verifyOrderStatus(order.orderNo)">
+                                        {{ t('cloudOrderVerifyPaid') }}
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -426,6 +462,14 @@ const cloudAuthStore = useCloudAuthStore();
 
 const t = (key) => window.t ? window.t(key) : key;
 
+const translateWithParams = (key, params) => {
+    let text = String(t(key));
+    Object.entries(params || {}).forEach(([name, value]) => {
+        text = text.split(`{${name}}`).join(String(value));
+    });
+    return text;
+};
+
 const authMode = ref('login');
 const email = ref('');
 const password = ref('');
@@ -433,13 +477,18 @@ const passwordVisible = ref(false);
 const redeemCode = ref('');
 const selectedOfferId = ref('');
 const checkingOrder = ref(false);
+const ordersLoading = ref(false);
+const checkoutOpening = ref(false);
 const message = ref('');
 const messageTone = ref('info');
 const messageMeta = ref('');
 let unsubscribeStateChange = null;
 let orderPollTimer = null;
 let orderPollAttempts = 0;
+let orderPollSessionId = 0;
+let orderPollInFlight = false;
 const MAXIMUM_ORDER_POLL_ATTEMPTS = 60;
+const MAXIMUM_VISIBLE_ORDERS = 8;
 
 const busy = computed(() => cloudAuthStore.busy);
 const orderBusy = computed(() => cloudAuthStore.orderBusy);
@@ -447,6 +496,8 @@ const isLoggedIn = computed(() => cloudAuthStore.isLoggedIn);
 const offers = computed(() => cloudAuthStore.offers);
 const paymentConfigured = computed(() => cloudAuthStore.paymentConfigured);
 const activeOrder = computed(() => cloudAuthStore.activeOrder);
+const ordersSupported = computed(() => cloudAuthStore.ordersSupported);
+const recentOrders = computed(() => cloudAuthStore.orders.slice(0, MAXIMUM_VISIBLE_ORDERS));
 const planName = computed(() => cloudAuthStore.planName);
 const planId = computed(() => cloudAuthStore.state.entitlement?.planId || '');
 const maxProfiles = computed(() => cloudAuthStore.maxProfiles);
@@ -485,38 +536,113 @@ function formatYuan(amountCents) {
     return (Number(amountCents || 0) / 100).toFixed(2);
 }
 
+function formatOrderTime(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const textValue = String(value).trim();
+    const numericValue = Number(value);
+    const dateValue = Number.isFinite(numericValue) && /^\d+(?:\.\d+)?$/.test(textValue)
+        ? new Date(numericValue < 1e12 ? numericValue * 1000 : numericValue)
+        : new Date(textValue);
+    if (Number.isNaN(dateValue.getTime())) return textValue;
+    return dateValue.toLocaleString();
+}
+
+function orderStatusTone(order) {
+    if (order?.status === 'paid') return 'paid';
+    if (order?.status === 'cancelled') return order?.closeReason === 'expired' ? 'expired' : 'cancelled';
+    return 'pending';
+}
+
+function orderStatusText(order) {
+    return t({
+        paid: 'cloudOrderStatusPaid',
+        expired: 'cloudOrderStatusExpired',
+        cancelled: 'cloudOrderStatusCancelled',
+        pending: 'cloudOrderStatusPending'
+    }[orderStatusTone(order)]);
+}
+
+function orderCloseMessage(order) {
+    return order?.closeReason === 'expired'
+        ? t('cloudOrderCloseReasonExpired')
+        : t('cloudOrderCloseReasonAdmin');
+}
+
 function selectOffer(offerId) {
     selectedOfferId.value = offerId;
 }
 
 function stopOrderPolling() {
+    orderPollSessionId += 1;
     if (orderPollTimer) {
         clearInterval(orderPollTimer);
         orderPollTimer = null;
     }
     orderPollAttempts = 0;
+    orderPollInFlight = false;
 }
 
 function startOrderPolling(orderNo) {
     stopOrderPolling();
     if (!orderNo) return;
+    const pollSessionId = orderPollSessionId;
     orderPollTimer = setInterval(async () => {
+        if (pollSessionId !== orderPollSessionId) return;
         if (!uiStore.cloudAccountModalVisible || !isLoggedIn.value) {
             stopOrderPolling();
             return;
         }
+        if (orderPollInFlight) return;
+        orderPollInFlight = true;
         orderPollAttempts += 1;
-        if (orderPollAttempts > MAXIMUM_ORDER_POLL_ATTEMPTS) {
+        let pollResult;
+        try {
+            pollResult = await cloudAuthStore.getOrder(orderNo);
+        } finally {
+            if (pollSessionId === orderPollSessionId) orderPollInFlight = false;
+        }
+        if (pollSessionId !== orderPollSessionId) return;
+        if (pollResult.ok) {
+            const latestOrder = pollResult.data?.order;
+            if (latestOrder?.status === 'paid') {
+                stopOrderPolling();
+                const ordersRefresh = await cloudAuthStore.loadOrders();
+                if (!isLoggedIn.value || ordersRefresh.error?.code === 'SESSION_CHANGED') return;
+                await cloudAuthStore.loadDevices();
+                if (!isLoggedIn.value) return;
+                setMessage(t('cloudOrderPaidSuccess'), 'success');
+                resumeOrderPollingIfNeeded();
+                return;
+            }
+            if (latestOrder?.status === 'cancelled') {
+                stopOrderPolling();
+                const ordersRefresh = await cloudAuthStore.loadOrders();
+                if (!isLoggedIn.value || ordersRefresh.error?.code === 'SESSION_CHANGED') return;
+                setMessage(orderCloseMessage(latestOrder), 'error');
+                resumeOrderPollingIfNeeded();
+                return;
+            }
+        } else if (pollResult.error?.code === 'NOT_FOUND') {
             stopOrderPolling();
             return;
         }
-        const pollResult = await cloudAuthStore.getOrder(orderNo);
-        if (pollResult.ok && pollResult.data?.order?.status === 'paid') {
+        if (orderPollAttempts >= MAXIMUM_ORDER_POLL_ATTEMPTS) {
             stopOrderPolling();
-            await cloudAuthStore.loadDevices();
-            setMessage(t('cloudOrderPaidSuccess'), 'success');
+            setMessage(t('cloudOrderPollTimeout'), 'info');
         }
     }, 3000);
+}
+
+function resumeOrderPollingIfNeeded() {
+    if (!uiStore.cloudAccountModalVisible || !isLoggedIn.value) {
+        stopOrderPolling();
+        return;
+    }
+    if (activeOrder.value?.status === 'pending' && activeOrder.value.orderNo) {
+        startOrderPolling(activeOrder.value.orderNo);
+        return;
+    }
+    stopOrderPolling();
 }
 
 async function loadAvailableOffers() {
@@ -531,50 +657,100 @@ async function loadAvailableOffers() {
 async function startCheckout() {
     if (!selectedOfferId.value || orderBusy.value) return;
     const createResult = await cloudAuthStore.createOrder(selectedOfferId.value);
+    if (!isLoggedIn.value || createResult.error?.code === 'SESSION_CHANGED') return;
     if (!createResult.ok || !createResult.data?.order) {
         setMessage(createResult.error?.message || '创建订单失败', 'error');
         return;
     }
     const order = createResult.data.order;
     const openResult = await cloudAuthStore.openCheckoutUrl(order.checkoutUrl);
+    if (!isLoggedIn.value) return;
     if (!openResult.ok) {
         setMessage(openResult.error?.message || '打开收银台失败', 'error');
     } else {
         setMessage(t('cloudCheckoutOpened'), 'info');
     }
-    startOrderPolling(order.orderNo);
+    if (uiStore.cloudAccountModalVisible) startOrderPolling(order.orderNo);
+}
+
+async function openOrderCheckoutUrl(url) {
+    if (checkoutOpening.value || !url) return;
+    checkoutOpening.value = true;
+    try {
+        const openResult = await cloudAuthStore.openCheckoutUrl(url);
+        if (!openResult.ok) {
+            setMessage(openResult.error?.message || '打开收银台失败', 'error');
+            return;
+        }
+        setMessage(t('cloudCheckoutOpened'), 'info');
+    } finally {
+        checkoutOpening.value = false;
+    }
 }
 
 async function reopenActiveCheckout() {
-    const url = activeOrder.value?.checkoutUrl;
-    if (!url) return;
-    const openResult = await cloudAuthStore.openCheckoutUrl(url);
-    if (!openResult.ok) {
-        setMessage(openResult.error?.message || '打开收银台失败', 'error');
-        return;
-    }
-    setMessage(t('cloudCheckoutOpened'), 'info');
+    await openOrderCheckoutUrl(activeOrder.value?.checkoutUrl);
 }
 
-async function verifyOrderNow() {
-    const orderNo = activeOrder.value?.orderNo;
+async function verifyOrderStatus(orderNo) {
     if (!orderNo || checkingOrder.value) return;
     checkingOrder.value = true;
     try {
         const result = await cloudAuthStore.getOrder(orderNo);
+        if (!isLoggedIn.value) return;
         if (!result.ok) {
-            setMessage(result.error?.message || '查询订单失败', 'error');
+            if (result.error?.code !== 'SESSION_CHANGED') {
+                setMessage(result.error?.message || '查询订单失败', 'error');
+            }
             return;
         }
-        if (result.data?.order?.status === 'paid') {
+        const latestOrder = result.data?.order;
+        if (latestOrder?.status === 'paid' || latestOrder?.status === 'cancelled') {
             stopOrderPolling();
+        }
+        const ordersResult = await cloudAuthStore.loadOrders();
+        if (!isLoggedIn.value || ordersResult.error?.code === 'SESSION_CHANGED') return;
+        if (latestOrder?.status === 'paid') {
             await cloudAuthStore.loadDevices();
+            if (!isLoggedIn.value) return;
             setMessage(t('cloudOrderPaidSuccess'), 'success');
+            resumeOrderPollingIfNeeded();
             return;
         }
+        if (latestOrder?.status === 'cancelled') {
+            setMessage(orderCloseMessage(latestOrder), 'error');
+            resumeOrderPollingIfNeeded();
+            return;
+        }
+        if (!ordersResult.ok) {
+            setMessage(ordersResult.error?.message || '获取订单失败', 'error');
+            resumeOrderPollingIfNeeded();
+            return;
+        }
+        resumeOrderPollingIfNeeded();
         setMessage(t('cloudOrderStillPending'), 'info');
     } finally {
         checkingOrder.value = false;
+    }
+}
+
+async function verifyOrderNow() {
+    await verifyOrderStatus(activeOrder.value?.orderNo);
+}
+
+async function refreshOrdersManually() {
+    if (ordersLoading.value) return;
+    ordersLoading.value = true;
+    try {
+        const result = await cloudAuthStore.loadOrders();
+        if (!isLoggedIn.value || result.error?.code === 'SESSION_CHANGED') return;
+        if (!result.ok) {
+            setMessage(result.error?.message || '获取订单失败', 'error');
+            return;
+        }
+        resumeOrderPollingIfNeeded();
+    } finally {
+        ordersLoading.value = false;
     }
 }
 
@@ -588,7 +764,12 @@ async function submitAuth() {
     }
     password.value = '';
     setMessage(authMode.value === 'login' ? t('cloudLoginSuccess') : t('cloudRegisterSuccess'), 'success');
-    await Promise.all([cloudAuthStore.loadDevices(), loadAvailableOffers()]);
+    await Promise.all([
+        cloudAuthStore.loadDevices(),
+        loadAvailableOffers(),
+        cloudAuthStore.loadOrders()
+    ]);
+    resumeOrderPollingIfNeeded();
 }
 
 async function submitRedeem() {
@@ -633,13 +814,25 @@ function confirmRevoke(device) {
 }
 
 async function syncFromStore() {
-    if (isLoggedIn.value) {
-        await Promise.all([cloudAuthStore.loadDevices(), loadAvailableOffers()]);
-        if (activeOrder.value?.status === 'pending') {
-            startOrderPolling(activeOrder.value.orderNo);
-        }
+    if (!isLoggedIn.value) {
+        stopOrderPolling();
+        return;
     }
+    await Promise.all([
+        cloudAuthStore.loadDevices(),
+        loadAvailableOffers(),
+        cloudAuthStore.loadOrders()
+    ]);
+    if (!uiStore.cloudAccountModalVisible || !isLoggedIn.value) {
+        stopOrderPolling();
+        return;
+    }
+    resumeOrderPollingIfNeeded();
 }
+
+watch(isLoggedIn, (loggedIn) => {
+    if (!loggedIn) stopOrderPolling();
+});
 
 watch(() => uiStore.cloudAccountModalVisible, async (visible) => {
     if (!visible) {
@@ -1714,6 +1907,117 @@ onUnmounted(() => {
     gap: 7px;
 }
 
+.cloud-order-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-height: 232px;
+    overflow-y: auto;
+}
+
+.cloud-order-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px 9px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #E5E8EF;
+    background: #FFFFFF;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.cloud-order-row:hover {
+    border-color: #CBD5E1;
+    background: #FCFDFE;
+}
+
+.cloud-order-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.cloud-order-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.cloud-order-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #0F172A;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cloud-order-status {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.cloud-order-status-pending {
+    background: #EFF6FF;
+    color: #2468F2;
+}
+
+.cloud-order-status-paid {
+    background: #ECFDF5;
+    color: #059669;
+}
+
+.cloud-order-status-cancelled {
+    background: #F1F5F9;
+    color: #64748B;
+}
+
+.cloud-order-status-expired {
+    background: #FEF2F2;
+    color: #DC2626;
+}
+
+.cloud-order-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 8px;
+    font-size: 10px;
+    color: #94A3B8;
+}
+
+.cloud-order-no {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    color: #475569;
+}
+
+.cloud-order-amount {
+    font-weight: 600;
+    color: #2468F2;
+    font-variant-numeric: tabular-nums;
+}
+
+.cloud-order-expiry {
+    font-size: 10px;
+    color: #B45309;
+}
+
+.cloud-order-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
 .cloud-section-tools {
     display: flex;
     flex-wrap: wrap;
@@ -1794,13 +2098,15 @@ onUnmounted(() => {
 
 .cloud-auth-pane::-webkit-scrollbar,
 .cloud-manage-pane::-webkit-scrollbar,
-.cloud-device-list::-webkit-scrollbar {
+.cloud-device-list::-webkit-scrollbar,
+.cloud-order-list::-webkit-scrollbar {
     width: 6px;
 }
 
 .cloud-auth-pane::-webkit-scrollbar-thumb,
 .cloud-manage-pane::-webkit-scrollbar-thumb,
-.cloud-device-list::-webkit-scrollbar-thumb {
+.cloud-device-list::-webkit-scrollbar-thumb,
+.cloud-order-list::-webkit-scrollbar-thumb {
     background: #E2E8F0;
     border-radius: 3px;
 }

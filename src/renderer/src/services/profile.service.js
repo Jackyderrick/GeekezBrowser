@@ -20,8 +20,8 @@ export const profileService = {
     async launch(id, launchOptions = {}) {
         try {
             const settings = await ipcService.getSettings().catch(() => null);
-            const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'enhanced';
-            const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'off' ? rawWatermarkStyle : 'enhanced';
+            const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'off';
+            const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'enhanced' ? rawWatermarkStyle : 'off';
             const message = await ipcService.invoke(
                 'launch-profile',
                 id,
@@ -37,8 +37,8 @@ export const profileService = {
 
     async openUrls(profileId, urls = [], options = {}) {
         const settings = await ipcService.getSettings().catch(() => null);
-        const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'enhanced';
-        const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'off' ? rawWatermarkStyle : 'enhanced';
+        const rawWatermarkStyle = settings?.watermarkStyle || localStorage.getItem('geekez_watermark_style') || 'off';
+        const watermarkStyle = rawWatermarkStyle === 'banner' || rawWatermarkStyle === 'enhanced' ? rawWatermarkStyle : 'off';
         return await invokeEnvelopeChannel('open-profile-urls', {
             profileId,
             urls,

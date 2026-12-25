@@ -22,12 +22,23 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     const offers = ref([]);
     const paymentConfigured = ref(false);
     const activeOrder = ref(null);
+    const orders = ref([]);
+    const ordersSupported = ref(true);
     const busy = ref(false);
     const orderBusy = ref(false);
+    let orderSessionEpoch = 0;
+
+    const resetAccountOrderState = () => {
+        orderSessionEpoch += 1;
+        orders.value = [];
+        activeOrder.value = null;
+        ordersSupported.value = true;
+    };
 
     const applyState = (nextState) => {
         if (!nextState || typeof nextState !== 'object') return;
         state.value = { ...EMPTY_CLOUD_AUTH_STATE, ...nextState };
+        if (state.value.authenticated !== true) resetAccountOrderState();
     };
 
     const isLoggedIn = computed(() => state.value.authenticated === true);
@@ -68,14 +79,36 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         }
     };
 
-    const login = (email, password) => callChannel('cloud-auth-login', { email, password });
+    const login = async (email, password) => {
+        const result = await callChannel('cloud-auth-login', { email, password });
+        if (result.ok) resetAccountOrderState();
+        return result;
+    };
 
-    const register = (email, password) => callChannel('cloud-auth-register', { email, password });
+    const register = async (email, password) => {
+        const result = await callChannel('cloud-auth-register', { email, password });
+        if (result.ok) resetAccountOrderState();
+        return result;
+    };
+
+    const syncActiveOrderFromOrders = () => {
+        const currentOrder = activeOrder.value;
+        if (currentOrder?.orderNo) {
+            const matchingOrder = orders.value.find((item) => item.orderNo === currentOrder.orderNo);
+            if (matchingOrder?.status === 'pending') {
+                activeOrder.value = { ...currentOrder, ...matchingOrder };
+                return;
+            }
+        }
+        const pendingOrder = orders.value.find((item) => item.status === 'pending');
+        activeOrder.value = pendingOrder || null;
+    };
 
     const logout = async () => {
+        resetAccountOrderState();
         const result = await callChannel('cloud-auth-logout');
         devices.value = [];
-        activeOrder.value = null;
+        resetAccountOrderState();
         return result;
     };
 
@@ -116,12 +149,44 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         }
     };
 
+    const loadOrders = async (limit = 20) => {
+        const requestEpoch = orderSessionEpoch;
+        try {
+            const result = await ipcService.invoke('cloud-auth-list-orders', { limit });
+            if (requestEpoch !== orderSessionEpoch) {
+                return { ok: false, error: { code: 'SESSION_CHANGED', message: '登录状态已变化' } };
+            }
+            if (result && result.ok) {
+                if (result.data?.unsupported === true) {
+                    ordersSupported.value = false;
+                    return { ok: true, data: { orders: orders.value, unsupported: true } };
+                }
+                ordersSupported.value = true;
+                orders.value = Array.isArray(result.data?.orders) ? result.data.orders : [];
+                syncActiveOrderFromOrders();
+                return { ok: true, data: result.data };
+            }
+            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '获取订单失败' } };
+        } catch (error) {
+            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '获取订单失败' } };
+        }
+    };
+
     const createOrder = async (offerId) => {
+        const requestEpoch = orderSessionEpoch;
         orderBusy.value = true;
         try {
             const result = await ipcService.invoke('cloud-auth-create-order', { offerId });
+            if (requestEpoch !== orderSessionEpoch) {
+                return { ok: false, error: { code: 'SESSION_CHANGED', message: '登录状态已变化' } };
+            }
             if (result && result.ok && result.data?.order) {
-                activeOrder.value = result.data.order;
+                const createdOrder = result.data.order;
+                activeOrder.value = createdOrder;
+                orders.value = [
+                    createdOrder,
+                    ...orders.value.filter((item) => item.orderNo !== createdOrder.orderNo)
+                ];
                 return { ok: true, data: result.data };
             }
             return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '创建订单失败' } };
@@ -133,11 +198,26 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     };
 
     const getOrder = async (orderNo) => {
+        const requestEpoch = orderSessionEpoch;
         try {
             const result = await ipcService.invoke('cloud-auth-get-order', { orderNo });
+            if (requestEpoch !== orderSessionEpoch) {
+                return { ok: false, error: { code: 'SESSION_CHANGED', message: '登录状态已变化' } };
+            }
             if (result && result.ok) {
                 if (result.data?.state?.apiBaseUrl) applyState(result.data.state);
-                if (result.data?.order) activeOrder.value = result.data.order;
+                if (result.data?.order) {
+                    const latestOrder = result.data.order;
+                    activeOrder.value = latestOrder;
+                    const existingIndex = orders.value.findIndex((item) => item.orderNo === latestOrder.orderNo);
+                    if (existingIndex >= 0) {
+                        orders.value = orders.value.map((item, index) => (
+                            index === existingIndex ? { ...item, ...latestOrder } : item
+                        ));
+                    } else {
+                        orders.value = [latestOrder, ...orders.value];
+                    }
+                }
                 return { ok: true, data: result.data };
             }
             return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '查询订单失败' } };
@@ -174,6 +254,8 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         offers,
         paymentConfigured,
         activeOrder,
+        orders,
+        ordersSupported,
         busy,
         orderBusy,
         isLoggedIn,
@@ -192,6 +274,7 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         revokeDevice,
         redeemCode,
         loadPlans,
+        loadOrders,
         createOrder,
         getOrder,
         openCheckoutUrl,

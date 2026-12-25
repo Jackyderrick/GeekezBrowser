@@ -362,12 +362,46 @@ const resolveTimezoneArgument = (profile, runtimeContext) => {
     return profileTimezone;
 };
 
+const resolveKernelMetaFileVersion = (executablePath) => {
+    let currentDir = path.dirname(executablePath);
+    for (let depth = 0; depth < MAX_EXECUTABLE_SCAN_DEPTH; depth += 1) {
+        try {
+            const meta = JSON.parse(fs.readFileSync(path.join(currentDir, KERNEL_META_FILE_NAME), 'utf8'));
+            const version = normalizeTextValue(meta && meta.version);
+            if (version) return version;
+        } catch (error) {
+        }
+        const parentDir = path.dirname(currentDir);
+        if (parentDir === currentDir) break;
+        currentDir = parentDir;
+    }
+    return '';
+};
+
+const resolveFingerprintBrandVersion = (runtimeContext = {}) => {
+    const directVersion = normalizeTextValue(
+        runtimeContext.kernelVersion ||
+        runtimeContext.version ||
+        (runtimeContext.kernelMeta && runtimeContext.kernelMeta.version)
+    );
+    if (directVersion) return directVersion;
+    const executablePath = normalizeTextValue(runtimeContext.executablePath);
+    if (executablePath) {
+        const metaVersion = resolveKernelMetaFileVersion(executablePath);
+        if (metaVersion) return metaVersion;
+    }
+    return BUILT_IN_KERNEL_ENTRY.version;
+};
+
 const buildFingerprintChromiumArgs = (profile, runtimeContext = {}) => {
     const seed = resolveFingerprintSeed(profile);
     const platformToken = resolvePlatformToken(profile, runtimeContext.hostPlatform || process.platform);
+    const brandVersion = resolveFingerprintBrandVersion(runtimeContext);
     const args = [
         `--fingerprint=${seed}`,
+        '--disable-spoofing=canvas,gpu',
         '--fingerprint-brand=Chrome',
+        `--fingerprint-brand-version=${brandVersion}`,
         `--fingerprint-platform=${platformToken}`
     ];
     const hardwareConcurrency = Number(profile && profile.fingerprint ? profile.fingerprint.hardwareConcurrency : NaN);

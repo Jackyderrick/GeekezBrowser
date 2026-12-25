@@ -8,6 +8,35 @@ import { respondError, respondSuccess } from './json-responses.js'
 
 const SECONDS_PER_DAY = 86400
 const ORDER_PREFIX = 'FB'
+export const ORDER_TTL_SECONDS = 1800
+
+const PAYMENT_ORDER_COLUMNS = `order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency,
+              payment_channel, status, provider_trade_no, paid_at, granted_at,
+              expires_at, closed_at, close_reason, created_at, updated_at`
+
+export const expireStalePaymentOrders = async (database, nowSeconds, userId = null) => {
+  const expirationTime = Number(nowSeconds)
+  if (userId !== null && userId !== undefined && String(userId) !== '') {
+    const scopedResult = await database
+      .prepare(
+        `UPDATE payment_orders
+         SET status = 'cancelled', closed_at = ?, close_reason = 'expired', updated_at = ?
+         WHERE user_id = ? AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?`
+      )
+      .bind(expirationTime, expirationTime, userId, expirationTime)
+      .run()
+    return Number(scopedResult?.meta?.changes ?? 0)
+  }
+  const allUsersResult = await database
+    .prepare(
+      `UPDATE payment_orders
+       SET status = 'cancelled', closed_at = ?, close_reason = 'expired', updated_at = ?
+       WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?`
+    )
+    .bind(expirationTime, expirationTime, expirationTime)
+    .run()
+  return Number(allUsersResult?.meta?.changes ?? 0)
+}
 
 export const PLAN_TIER_RANK = Object.freeze({
   free: 0,
@@ -20,8 +49,19 @@ SET status = 'paid',
     provider_trade_no = ?,
     paid_at = COALESCE(paid_at, ?),
     granted_at = ?,
+    closed_at = NULL,
+    close_reason = NULL,
     updated_at = ?
 WHERE order_no = ? AND granted_at IS NULL`
+
+let lastOrderGrantStamp = 0
+
+const createOrderGrantStamp = () => {
+  const randomOffset = crypto.getRandomValues(new Uint16Array(1))[0] % 1000
+  const candidateStamp = Date.now() * 1000 + randomOffset
+  lastOrderGrantStamp = candidateStamp > lastOrderGrantStamp ? candidateStamp : lastOrderGrantStamp + 1
+  return lastOrderGrantStamp
+}
 
 const APPLY_ORDER_SUBSCRIPTION_QUERY = `INSERT INTO subscriptions (user_id, plan_id, status, expires_at, updated_at)
 SELECT ?, ?, 'active', ?, ?
@@ -103,6 +143,9 @@ const toPublicOrder = (request, env, row) => ({
   providerTradeNo: row.provider_trade_no ?? null,
   paidAt: row.paid_at ?? null,
   grantedAt: row.granted_at ?? null,
+  expiresAt: row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at),
+  closedAt: row.closed_at === null || row.closed_at === undefined ? null : Number(row.closed_at),
+  closeReason: row.close_reason ?? null,
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
   checkoutUrl: buildOrderCheckoutUrl(request, env, row.order_no)
@@ -320,7 +363,7 @@ const handlePaymentNotify = async (context) => {
       .prepare(
         `UPDATE payment_orders
          SET status = 'paid', provider_trade_no = COALESCE(?, provider_trade_no),
-             paid_at = COALESCE(paid_at, ?), updated_at = ?
+             paid_at = COALESCE(paid_at, ?), closed_at = NULL, close_reason = NULL, updated_at = ?
          WHERE order_no = ? AND status != 'paid'`
       )
       .bind(providerTradeNo, nowSeconds, nowSeconds, orderRow.order_no)
@@ -339,7 +382,7 @@ const handlePaymentNotify = async (context) => {
     .bind(userRow.id)
     .first()
   const nextGrant = resolveNextSubscriptionGrant(currentSubscription, orderRow.plan_id, orderRow.days, nowSeconds)
-  const grantStamp = Date.now()
+  const grantStamp = createOrderGrantStamp()
 
   const batchResults = await database.batch([
     database
@@ -455,13 +498,22 @@ paymentRoutes.post('/api/orders', async (context) => {
     return respondError(context, 'DOWNGRADE_NOT_ALLOWED', '当前高阶套餐尚未到期，暂不支持购买低阶套餐', 409)
   }
 
+  await expireStalePaymentOrders(database, nowSeconds, currentUser.id)
+
   const orderNo = `${ORDER_PREFIX}${Date.now()}${randomHex(4).toUpperCase()}`
-  await database
+  const expiresAt = nowSeconds + ORDER_TTL_SECONDS
+  const insertResult = await database
     .prepare(
       `INSERT INTO payment_orders (
          order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency,
-         payment_channel, status, provider_trade_no, paid_at, granted_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cashier', 'pending', NULL, NULL, NULL, ?, ?)`
+         payment_channel, status, provider_trade_no, paid_at, granted_at, expires_at, created_at, updated_at
+       )
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'cashier', 'pending', NULL, NULL, NULL, ?, ?, ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM payment_orders
+         WHERE user_id = ? AND offer_id = ? AND status = 'pending'
+           AND expires_at IS NOT NULL AND expires_at > ?
+       )`
     )
     .bind(
       orderNo,
@@ -472,10 +524,32 @@ paymentRoutes.post('/api/orders', async (context) => {
       Number(offerRow.days),
       Number(offerRow.amount_cents),
       offerRow.currency || 'CNY',
+      expiresAt,
       nowSeconds,
+      nowSeconds,
+      currentUser.id,
+      offerRow.id,
       nowSeconds
     )
     .run()
+
+  if (Number(insertResult?.meta?.changes ?? 0) === 0) {
+    const pendingRow = await database
+      .prepare(
+        `SELECT ${PAYMENT_ORDER_COLUMNS}
+         FROM payment_orders
+         WHERE user_id = ? AND offer_id = ? AND status = 'pending'
+           AND expires_at IS NOT NULL AND expires_at > ?
+         ORDER BY created_at DESC, order_no DESC
+         LIMIT 1`
+      )
+      .bind(currentUser.id, offerRow.id, nowSeconds)
+      .first()
+    if (!pendingRow) {
+      return respondError(context, 'ORDER_CONFLICT', '订单状态已变化，请重试', 409)
+    }
+    return respondSuccess(context, { order: toPublicOrder(context.req.raw, context.env, pendingRow) }, 200)
+  }
 
   await writeAuditLog(database, {
     userId: currentUser.id,
@@ -492,8 +566,7 @@ paymentRoutes.post('/api/orders', async (context) => {
 
   const createdRow = await database
     .prepare(
-      `SELECT order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency,
-              payment_channel, status, provider_trade_no, paid_at, granted_at, created_at, updated_at
+      `SELECT ${PAYMENT_ORDER_COLUMNS}
        FROM payment_orders WHERE order_no = ?`
     )
     .bind(orderNo)
@@ -502,16 +575,43 @@ paymentRoutes.post('/api/orders', async (context) => {
   return respondSuccess(context, { order: toPublicOrder(context.req.raw, context.env, createdRow) }, 201)
 })
 
+paymentRoutes.get('/api/orders', async (context) => {
+  const currentUser = context.get('currentUser')
+  const database = context.env.DB
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  await expireStalePaymentOrders(database, nowSeconds, currentUser.id)
+
+  const rawLimit = String(context.req.query('limit') ?? '').trim()
+  const parsedLimit = /^\d+$/.test(rawLimit) ? Number(rawLimit) : Number.NaN
+  const limit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 50) : 20
+  const orderRows = await database
+    .prepare(
+      `SELECT ${PAYMENT_ORDER_COLUMNS}
+       FROM payment_orders
+       WHERE user_id = ?
+       ORDER BY created_at DESC, order_no DESC
+       LIMIT ?`
+    )
+    .bind(currentUser.id, limit)
+    .all()
+
+  return respondSuccess(context, {
+    orders: (orderRows.results || []).map((row) => toPublicOrder(context.req.raw, context.env, row))
+  })
+})
+
 paymentRoutes.get('/api/orders/:orderNo', async (context) => {
   const currentUser = context.get('currentUser')
   const orderNo = String(context.req.param('orderNo') ?? '').trim()
   if (!orderNo) return respondError(context, 'INVALID_INPUT', '订单号无效', 400)
 
   const database = context.env.DB
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  await expireStalePaymentOrders(database, nowSeconds, currentUser.id)
+
   const orderRow = await database
     .prepare(
-      `SELECT order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency,
-              payment_channel, status, provider_trade_no, paid_at, granted_at, created_at, updated_at
+      `SELECT ${PAYMENT_ORDER_COLUMNS}
        FROM payment_orders WHERE order_no = ? AND user_id = ?`
     )
     .bind(orderNo, currentUser.id)
@@ -530,7 +630,8 @@ paymentRoutes.get('/pay/:orderNo', async (context) => {
   const orderRow = orderNo
     ? await context.env.DB
         .prepare(
-          `SELECT order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency, status
+          `SELECT order_no, user_id, offer_id, plan_id, offer_name, days, amount_cents, currency,
+                  status, expires_at, close_reason
            FROM payment_orders WHERE order_no = ?`
         )
         .bind(orderNo)
@@ -543,8 +644,47 @@ paymentRoutes.get('/pay/:orderNo', async (context) => {
   if (!orderRow) {
     return context.body(renderStatusHtml('订单不存在', '订单不存在', '未找到对应订单，请返回外贸指纹浏览器重新发起支付。'), 404)
   }
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (
+    orderRow.status === 'pending' &&
+    orderRow.expires_at !== null &&
+    orderRow.expires_at !== undefined &&
+    Number(orderRow.expires_at) <= nowSeconds
+  ) {
+    const expiryUpdateResult = await context.env.DB
+      .prepare(
+        `UPDATE payment_orders
+         SET status = 'cancelled', closed_at = ?, close_reason = 'expired', updated_at = ?
+         WHERE order_no = ? AND status = 'pending'`
+      )
+      .bind(nowSeconds, nowSeconds, orderRow.order_no)
+      .run()
+    if (Number(expiryUpdateResult?.meta?.changes ?? 0) === 1) {
+      orderRow.status = 'cancelled'
+      orderRow.close_reason = 'expired'
+    } else {
+      const refreshedOrderRow = await context.env.DB
+        .prepare('SELECT status, close_reason FROM payment_orders WHERE order_no = ?')
+        .bind(orderRow.order_no)
+        .first()
+      if (refreshedOrderRow) {
+        orderRow.status = refreshedOrderRow.status
+        orderRow.close_reason = refreshedOrderRow.close_reason
+      }
+    }
+  }
+
   if (orderRow.status === 'paid') {
     return context.body(renderStatusHtml('支付已完成', '支付已完成', '该订单已支付成功，请返回外贸指纹浏览器查看最新套餐权益。'), 200)
+  }
+  if (orderRow.status === 'cancelled') {
+    const isExpired = orderRow.close_reason === 'expired'
+    const title = isExpired ? '订单已过期' : '订单已关闭'
+    const message = isExpired
+      ? '订单已超过支付时限，请返回外贸指纹浏览器重新下单。'
+      : '订单已关闭，请返回外贸指纹浏览器重新下单。'
+    return context.body(renderStatusHtml(title, title, message), 410)
   }
   if (!isPaymentConfigured(context.env)) {
     return context.body(renderStatusHtml('收银通道未配置', '收银通道尚未配置', '管理员尚未配置支付密钥，请稍后再试或使用卡密兑换。'), 503)

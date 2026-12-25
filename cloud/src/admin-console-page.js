@@ -39,6 +39,7 @@ tbody tr:hover { background: #f8fafd; }
 .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid transparent; }
 .tag-active { background: #e7f6ec; color: #1d7a3c; border-color: #bfe6cc; }
 .tag-banned { background: #fdeaea; color: #b52f2f; border-color: #f3c9c9; }
+.tag-cancelled { background: #eef1f5; color: #5c6b80; border-color: #d6dce6; }
 .tag-plan { background: #eaf1ff; color: #2458c4; border-color: #ccdcff; }
 .message { min-height: 18px; margin: 10px 0 0; font-size: 12px; }
 .message-info { color: #2458c4; }
@@ -192,6 +193,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
           <option value="">全部状态</option>
           <option value="paid">已支付</option>
           <option value="pending">待支付</option>
+          <option value="cancelled">已关闭</option>
         </select>
         <input type="search" id="orderEmailFilter" placeholder="按用户邮箱筛选">
         <button type="button" id="searchOrdersButton">查询订单</button>
@@ -205,8 +207,11 @@ code { font-family: ui-monospace, Consolas, monospace; }
             <th>套餐</th>
             <th>金额</th>
             <th>状态</th>
+            <th>支付截止时间</th>
             <th>支付单号</th>
             <th>创建时间</th>
+            <th>关闭信息</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody id="orderTableBody"></tbody>
@@ -252,6 +257,19 @@ code { font-family: ui-monospace, Consolas, monospace; }
     return dateValue.toLocaleString();
   }
 
+  function formatOrderTimestamp(timestampValue) {
+    if (timestampValue === null || timestampValue === undefined || timestampValue === '') return '-';
+    var dateValue = new Date(Number(timestampValue) * 1000);
+    if (isNaN(dateValue.getTime())) return String(timestampValue);
+    return dateValue.toLocaleString();
+  }
+
+  function readCloseReasonLabel(closeReason) {
+    if (closeReason === 'expired') return '已过期';
+    if (closeReason === 'admin_closed') return '管理员关闭';
+    return closeReason || '-';
+  }
+
   function toDateTimeInputValue(expiresAt) {
     if (expiresAt === null || expiresAt === undefined || expiresAt === '') return '';
     var dateValue = new Date(Number(expiresAt) * 1000);
@@ -294,6 +312,8 @@ code { font-family: ui-monospace, Consolas, monospace; }
   function clearSession() {
     accessToken = '';
     currentUsers = [];
+    currentOffers = [];
+    currentOrders = [];
     selectedUserId = '';
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     applySessionState();
@@ -524,24 +544,56 @@ code { font-family: ui-monospace, Consolas, monospace; }
   function renderOrderRows() {
     var tableBody = element('orderTableBody');
     if (currentOrders.length === 0) {
-      tableBody.innerHTML = '<tr><td colspan="7">暂无订单记录。</td></tr>';
+      tableBody.innerHTML = '<tr><td colspan="10">暂无订单记录。</td></tr>';
       return;
     }
     var rowsHtml = currentOrders.map(function (order) {
-      var statusClass = order.status === 'paid' ? 'tag tag-active' : 'tag tag-plan';
-      var statusLabel = order.status === 'paid' ? '已支付' : order.status === 'pending' ? '待支付' : order.status;
+      var statusClass = order.status === 'paid'
+        ? 'tag tag-active'
+        : order.status === 'cancelled'
+          ? 'tag tag-cancelled'
+          : 'tag tag-plan';
+      var statusLabel = order.status === 'paid' ? '已支付' : order.status === 'pending' ? '待支付' : order.status === 'cancelled' ? '已关闭' : order.status;
       var amountText = '¥' + (Number(order.amountCents || 0) / 100).toFixed(2);
+      var closeInfoText = order.status === 'cancelled'
+        ? readCloseReasonLabel(order.closeReason) + ' · ' + formatOrderTimestamp(order.closedAt)
+        : '-';
+      var closeButtonHtml = order.status === 'pending'
+        ? '<button type="button" class="danger" data-action="close-order" data-order-no="' + escapeHtml(order.orderNo) + '">关闭订单</button>'
+        : '-';
       return '<tr>' +
         '<td><code>' + escapeHtml(order.orderNo) + '</code></td>' +
         '<td>' + escapeHtml(order.userEmail || order.userId) + '</td>' +
         '<td>' + escapeHtml(order.offerName) + '</td>' +
         '<td>' + escapeHtml(amountText) + '</td>' +
         '<td><span class="' + statusClass + '">' + escapeHtml(statusLabel) + '</span></td>' +
+        '<td>' + escapeHtml(formatOrderTimestamp(order.expiresAt)) + '</td>' +
         '<td><code>' + escapeHtml(order.providerTradeNo || '-') + '</code></td>' +
         '<td>' + escapeHtml(formatExpiry(order.createdAt)) + '</td>' +
+        '<td>' + escapeHtml(closeInfoText) + '</td>' +
+        '<td>' + closeButtonHtml + '</td>' +
         '</tr>';
     });
     tableBody.innerHTML = rowsHtml.join('');
+  }
+
+  async function closeOrder(orderNo, triggerButton) {
+    if (!orderNo) return;
+    if (triggerButton) {
+      if (triggerButton.disabled) return;
+      triggerButton.disabled = true;
+    }
+    try {
+      var result = await callApi('/api/admin/orders/' + encodeURIComponent(orderNo) + '/close', { method: 'POST' });
+      if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+        setMessage('orderMessage', readErrorMessage(result.payload, '关闭订单失败。'), true);
+        return;
+      }
+      await loadOrders();
+      setMessage('orderMessage', '已关闭订单 ' + orderNo + '。', false);
+    } finally {
+      if (triggerButton && triggerButton.isConnected) triggerButton.disabled = false;
+    }
   }
 
   async function loadOrders() {
@@ -579,6 +631,12 @@ code { font-family: ui-monospace, Consolas, monospace; }
     var offerId = saveButton.getAttribute('data-offer-id') || '';
     var rowElement = saveButton.closest('tr');
     if (offerId && rowElement) saveOfferRow(offerId, rowElement);
+  });
+  element('orderTableBody').addEventListener('click', function (event) {
+    var closeButton = event.target.closest('[data-action="close-order"]');
+    if (!closeButton) return;
+    var orderNo = closeButton.getAttribute('data-order-no') || '';
+    closeOrder(orderNo, closeButton);
   });
   element('searchOrdersButton').addEventListener('click', loadOrders);
   element('refreshOrdersButton').addEventListener('click', loadOrders);

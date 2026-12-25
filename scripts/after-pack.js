@@ -17,7 +17,11 @@ function trimElectronLocales(localesDir) {
             result.kept.push(localePath);
             continue;
         }
-        fs.rmSync(localePath, { force: true });
+        try {
+            fs.unlinkSync(localePath);
+        } catch (err) {
+            if (!err || err.code !== 'ENOENT') throw err;
+        }
         result.removed.push(localePath);
     }
     return result;

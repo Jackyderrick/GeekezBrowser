@@ -751,6 +751,19 @@ const enTranslations = {
     cloudOrderPaidSuccess: "Payment confirmed. Your plan is now active.",
     cloudOrderStillPending: "Payment not confirmed yet. Please retry shortly.",
     cloudCheckoutOpened: "Cashier opened in your browser. Plan updates automatically after payment.",
+    cloudOrdersTitle: "My Orders",
+    cloudOrdersEmpty: "No orders yet",
+    cloudOrdersRefresh: "Refresh Orders",
+    cloudOrderStatusPending: "Pending",
+    cloudOrderStatusPaid: "Paid",
+    cloudOrderStatusCancelled: "Closed",
+    cloudOrderStatusExpired: "Expired",
+    cloudOrderExpiresAt: "Pay before {time}",
+    cloudOrderReopenCheckout: "Continue Payment",
+    cloudOrderVerifyPaid: "I've Paid, Verify Now",
+    cloudOrderPollTimeout: "Payment confirmation timed out. Verify again or refresh later.",
+    cloudOrderCloseReasonExpired: "Order expired",
+    cloudOrderCloseReasonAdmin: "Order closed by admin",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

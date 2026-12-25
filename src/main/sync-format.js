@@ -65,6 +65,7 @@ function portablePasswords(passwords) {
 
 function portableSettings(settings, defaults) {
     const result = { ...pick(settings, SETTING_FIELDS), defaultPasswords: portablePasswords(defaults) };
+    result.watermarkStyle = ['off', 'enhanced', 'banner'].includes(settings.watermarkStyle) ? settings.watermarkStyle : 'off';
     result.preProxies = (settings.preProxies || []).map(node => pick(node, ['id', 'remark', 'url', 'enable', 'groupId']));
     result.subscriptions = (settings.subscriptions || []).map(sub => pick(sub, ['id', 'name', 'url', 'updateInterval']));
     return result;
