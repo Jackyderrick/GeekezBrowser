@@ -4,18 +4,20 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-20（Antigravity：完成 T25 外贸指纹浏览器独立收银闭环、自定义域名 `browser-api.ddda.dpdns.org` 绑定、远端 D1 迁移 `0003` 与线上 Worker 部署）
+- **最后更新**：2026-12-25（CodeBuddy：完成 v1.8.3 结单，`release-1.8.3` 已合并进 `main` 并推送 `origin/main`，旧工作树与分支已清理）
 - **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`）
 - **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 已部署上线（Worker 版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，已绑定自定义域名 `https://browser-api.ddda.dpdns.org` 并保留 `workers.dev` 兼容；远端 D1 已应用 `0003_cashier_orders.sql`，预置 6 档可后台改价套餐并支持易支付聚合收银台订单与幂等回调；待写入 3 个支付 Secret `PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY` 后即刻开通线上收款）。
-- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）、全产品更名「外贸指纹浏览器」（T24）与收银下单升级闭环（T25）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
-- **构建状态**：`npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/cloud-auth.js` 23.00 kB、`out/main/index.js` 460.41 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-DndrTYC3.js` 821.32 kB）。
+- **后端状态**：`cloud/` 已部署上线（Worker 版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，已绑定自定义域名 `https://browser-api.ddda.dpdns.org` 并保留 `workers.dev` 兼容；远端 D1 已应用 `0003_cashier_orders.sql`，预置 6 档可后台改价套餐并支持易支付聚合收银台订单与幂等回调；待写入 3 个支付 Secret `PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY` 后即刻开通线上收款；v1.8.3 新增的 `cloud/migrations/0004_order_lifecycle.sql` 与订单生命周期接口本轮未部署到远端）。
+- **客户端状态**：一期（T4–T8）、二期（T9–T11）、Taste-Design v2（T12）、实时双语（T13）、Phase 3（T14–T16）、Phase 4（T17）、离线包（T18）、UI 精修/重设计（T19–T20）、列表性能优化（`0f57afa`）、批量启动失败分级重试（T21）、浮起白卡工作台/账号弹窗精简（T22）、点击微交互动效（T23）、全产品更名「外贸指纹浏览器」（T24）、收银下单升级闭环（T25）与 v1.8.3 结单（支付订单生命周期、Xray 26.12.22 扁平出站与诊断脱敏/日志清理、5 项指纹加固含 `--disable-spoofing=canvas,gpu` + `ScriptedSpeechSynthesis` + 默认关闭水印 + Xray `0.0.0.0/8` 拦截 + 移除 Guard DNR 规则文件、`package.json` 1.8.3 与 `!dist-*`、`scripts/after-pack.js` `fs.unlinkSync` 修复）已完成；`resources/kernels/` 已置入验证版 `FP Core 148`。
+- **构建状态**：v1.8.3 已打包 `dist/外贸指纹浏览器-1.8.3-x64.exe` 并通过三站实测验收；此前 `npm run build` 三端 0 报错（`out/main/kernel-manager.js` 35.80 kB、`out/main/cloud-auth.js` 23.00 kB、`out/main/index.js` 460.41 kB、`out/preload/index.js` 2.30 kB、`out/renderer/assets/index-DndrTYC3.js` 821.32 kB）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
 - [ ] 在 `cloud/` 写入 3 个易支付商户 Secret（`PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY`），并在 `https://browser-api.ddda.dpdns.org/admin` 调整真实售价后测试首笔真实支付。
-- [ ] 重打并覆盖安装含 T25 收银面板与新默认域名的 `dist/外贸指纹浏览器-1.8.2-x64.exe`（待配置完支付 Secret 与确认定价后执行）。
+- [ ] 在远端 D1 按序应用 `cloud/migrations/0004_order_lifecycle.sql` 并执行 `wrangler deploy`（本轮明确未部署云端；待用户确认后再部署支付订单生命周期接口）。
+- [x] 已完成 v1.8.3 打包安装与三站实测验收（`dist/外贸指纹浏览器-1.8.3-x64.exe`，已备份至 `GeekezBrowser/dist/`，SHA-256 `BF1C6C95C31F2AB8B57C28ED575B6AD1B7C48B52136EDD9FCC1BF4C12B3AF44B`）。
+- [x] 默认 DOM 水印已关闭：`watermarkStyle` 默认 `'off'`，仅显式选择 `'enhanced'`/`'banner'` 时注入 `#geekez-watermark`。
 - [ ] 若后续继续派单 CodeBuddy CLI，需先在本机终端运行 `codebuddy /login` 刷新已过期的登录令牌。
 - [x] 打通外贸指纹浏览器独立收银链路与自定义域名 `browser-api.ddda.dpdns.org`（T25）已验收上线并推送
 - [x] 已完成 `cloud/` Worker 部署（版本 `f2fc55b1-e4db-4218-99de-95079e104772`）并打包安装 `dist/外贸指纹浏览器-1.8.2-x64.exe` 至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`（`userData` 目录 `geekez-browser` 完整保留）。
@@ -31,8 +33,7 @@
 - [x] Phase 4 补充（T18：完整离线包内置 `resources/kernels/` 优先级解析与版本排序，保留 R2 热更新能力）已验收推送
 - [x] UI 精修（T19：修复 Windows 右上角 `titleBarOverlay` 弹窗违和白块、`ProgressModal` 浅色背景透字与左下角 `FP Core 148` 版本显示）已验收推送
 - [x] UI 重设计（T20：`ProfileCard.vue` 方案 A 重构 + `ProfileList.vue` 真实内核标签与 `⋯` 菜单复用）已验收推送并重打完整离线安装包
-- [ ] 在新版实机桌面客户端运行 `外贸指纹浏览器.exe` 验证内置 `FP Core 148` 零下载秒开启动、CreepJS/BrowserScan/Pixelscan 三站得分与新品牌窗口/托盘/Guard 弹窗显示
-- [ ] **水印提醒（用户明确要求后续提醒）**：进入 Facebook 实号商业化上线前，向用户复核并确认关闭/移除默认 DOM 水印注入（`watermarkStyle: 'enhanced'` 注入 `#geekez-watermark` 与 `MutationObserver`，当前按用户指示暂保留未动）
+- [x] 在新版实机桌面客户端完成内置 `FP Core 148` 零下载秒开启动与 CreepJS/BrowserScan/Pixelscan 三站实测验收（随 v1.8.3 收口）。
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
 ## 活跃约束与已知坑
@@ -50,15 +51,23 @@
 - **Chromium 150 WebRTC 实测红线（T15 验证）**：仅靠命令行 `--force-webrtc-ip-handling-policy` 在 Chromium 150 下仍会泄漏 UDP；真正生效的是启动前写入 `Default/Preferences` 的 `webrtc.ip_handling_policy: 'disable_non_proxied_udp'`。严禁再加回篡改 `window.RTCPeerConnection` 的 `iceTransportPolicy: 'relay'` JS 包装。
 - **Worker CDP 注入约束（T15 修复）**：`shared_worker` 与 `service_worker` 仅在 `root` 会话订阅挂载，禁止放入 `childFilter`，且 `prepare()` 只对 `page`/`iframe`/`worker` 下发子 `Target.setAutoAttach`，否则休眠 `service_worker` 会触发 4 秒 `CDP command timeout`；调用 `Network.setUserAgentOverride` 必须传非空 `userAgent`（默认档案从 `browser.userAgent()` 预取）。
 - T14 起主进程与选项层已移除 `Edge` 伪装、`resolveRuntimePlatform()` 严格锁定真实宿主机 OS、`generateFingerprint()` 每次重建 UA/UA-Metadata、`shouldKeepExplicitWebgl()` 不再被旧 `disabled`/跨系统缓存卡死；`open-profile-urls` **严禁外包 `runProfileApiTask`**；`isDirectProxy('')` 返回 `false`，基于 `proxyStr` 判直连时须同时判空串 `!String(proxyStr || '').trim()`。
-- **DOM 水印保留声明**：`watermarkStyle` 默认值（`'enhanced'`）与 `getWatermarkScript` 按用户决策在 T14–T16 均保持原样，未作修改。
+- **DOM 水印默认关闭（v1.8.3）**：`watermarkStyle` 默认值已改为 `'off'`，仅显式选择 `'enhanced'`/`'banner'` 时注入 `#geekez-watermark` 与 `MutationObserver`；`sync-format.js` 与 `profile-sync.js` 同步按 `'off'` 兜底。
 - **IP 一致性与 Fail-Closed 约束（T16）**：`fetchExitIpSnapshot` 通过 `isSnapshotUsable` 谓词校验地理字段完整度（主源缺 timezone/经纬度时自动降级 `ipinfo.io`，两源皆缺且代理开启自动模式时严格抛 `IP_GEO_UNAVAILABLE` 阻断）；坐标空值须经 `parseGeoCoordinateValue` 排除 `null`/空串（防 `Number(null)===0`）；直连离线复用缓存须置 `usedCachedExitSnapshot` 避免二次微扰；页面级所有 CDP 覆写（含 `framenavigated`）统一经 `applyPageOverrides` WeakMap 队列串行。
 - 全局 `index.html` 的 `button` 默认带 `display: inline-flex; align-items: center;`；若把 `<button>` 用作纵向多行卡片容器（`flex-direction: column`），必须显式加 `align-items: stretch; width: 100%;`（T12 修复）。
 - 渲染层国际化由 `src/renderer/src/utils/language.js` 的 `activeLanguage` `ref` 驱动，并在 `main.js` 挂载前包裹 `window.t` 与 `$t`；`i18n.js` 使用 `Object.prototype.hasOwnProperty.call` 判断键存在性（T13 修复）。
 - **Phase 4 双引擎与热下载约束（T17）**：主引擎锁定 `adryfish/fingerprint-chromium 148.0.7778.215`（实测 `150.0.7871.186` 触发 Canvas `SIGSEGV` 崩溃）；`kernel-manager.js` 须在 `electron.vite.config.js` 登记；`download-kernel` 与 `get-kernel-status` 严禁放进 `runProfileApiTask`；`resolveGeolocationPayload` 拒绝 `null`/空串/布尔值防误落 `(0, 0)`；Windows 内置 `tar.exe` 须以 `cwd=stagingDir` 配相对路径解压；`package.json` 必须排除 `!resources/puppeteer` 与 `!scripts` 并通过 `scripts/after-pack.js` 裁剪 Electron 语言包（只留 `en-US.pak` 与 `zh-CN.pak`）。
 
 - 本机 `wrangler` CLI 内的 Node `undici` 默认不读取 Windows 系统代理，执行部署或登录校验证前需先设置 `$env:HTTPS_PROXY='http://127.0.0.1:10808'`、`$env:HTTP_PROXY='http://127.0.0.1:10808'` 与 `$env:WRANGLER_SEND_METRICS='false'`；若从旧版 `GeekEZ Browser` 升级至更名后的 `外贸指纹浏览器`，需先静默卸载旧安装目录下的卸载器（`/currentuser /S`，禁传 `--delete-app-data`），再静默安装新版至 `E:\Users\Administrator\AppData\Local\Programs\外贸指纹浏览器`。
+- **v1.8.3 Xray 26.12.22 扁平配置约束**：`src/main/utils.js` 出站统一为扁平结构（`settings.address` 与 `settings.port`），禁止再写 `settings.vnext`/`settings.servers`，并移除 `h2`/`http`/`quic` 传输；`block_local_loopback` 同时拦截 `127.0.0.0/8`、`0.0.0.0/8` 与 `::1/128`；Xray 诊断日志与报错必须经 `sanitizeXrayDiagnosticText` 脱敏，临时配置文件须带唯一后缀并在 `finally` 中清理。
+- **v1.8.3 FP Core 148 指纹加固约束**：启动参数必须保留 `--disable-spoofing=canvas,gpu`，并把 `ScriptedSpeechSynthesis` 合并进唯一的 `--disable-blink-features=AutomationControlled,ScriptedSpeechSynthesis` 参数；Guard 扩展不得恢复 DNR 规则文件或 `declarativeNetRequest` 权限；水印默认关闭。
+- **v1.8.3 Node 24 中文路径打包约束**：`scripts/after-pack.js` 删除多余语言包使用 `fs.unlinkSync` 并捕获 `ENOENT`，不得回退为在中文路径下会失败的 `fs.rmSync`。
 
 ## 最近交接记录（最多保留 5 条）
+
+### 2026-12-25 | CodeBuddy → 结单（v1.8.3 合并进 main、推送 origin/main 与工作树/历史测试配置清理）
+- **完成内容**：将 `release-1.8.3` 的全部改动（支付订单生命周期、`cloud/migrations/0004_order_lifecycle.sql`、`cloud/test/payment-lifecycle.mjs`、Xray 26.12.22 扁平出站与脱敏/清理、`verify-xray-proxy-compat.mjs`、`verify-fingerprint-hardening.mjs`、5 项指纹加固含 `--disable-spoofing=canvas,gpu` + `ScriptedSpeechSynthesis` + 默认关水印 + Xray `0.0.0.0/8` 拦截 + 删除 Guard DNR 规则文件、`package.json` 1.8.3 与 `!dist-*`、`scripts/after-pack.js` `fs.unlinkSync` 修复）以提交 `451d573` 合并进 `main` 并推送至 `origin/main`；已备份 `dist/外贸指纹浏览器-1.8.3-x64.exe`（SHA-256 `BF1C6C95C31F2AB8B57C28ED575B6AD1B7C48B52136EDD9FCC1BF4C12B3AF44B`）；已移除 9 个旧工作树与分支，仅保留 `main`；已精准清理 `%APPDATA%\geekez-browser` 下全部 `test_config_*.json` 并核对 `BrowserProfiles/profiles.json` 哈希。
+- **验证情况**：22 个变更文件全 `BOM=False`、新增注释 `0`、无真实凭据与二进制产物；`node --check` 全部通过；`cloud/test/payment-lifecycle.mjs` `233/233` 通过；`scripts/verify-xray-proxy-compat.mjs` 输出 `ok: true`（35 有效用例 × installed/packaged 双 Xray 各 35/35、8 拒绝边界、5 脱敏、5 清理）；`scripts/verify-fingerprint-hardening.mjs` 输出 `ok: true`（79 项通过）；`HANDOFF.md` 已同步更新。
+- **交接说明**：本轮未执行远端 D1 `0004` 迁移、未执行 `wrangler deploy`、未向 `upstream` 推送；后续仍需用户提供 3 个易支付 Secret、后台定价、远端按序应用 `0004` 与 Worker 部署、上游商业授权后替换图标，以及首页同步诊断候选。
 
 ### 2026-12-20 | Antigravity → 结单（T25 易支付聚合收银台闭环、自定义域名与后台改价上线）
 - **完成内容**：因 CodeBuddy CLI 返回 `401 Authentication required`，由 Antigravity 按 `WORKORDER.md` 接管执行并验收 `T25`（零改动 `wlbpg-subscription-portal`）：新增 `cloud/migrations/0003_cashier_orders.sql`（`plan_offers` 6 档月/季/年 SKU + `payment_orders`）、`cloud/src/epay-crypto.js`（纯 JS RFC 1321 MD5 与常量时间验签）、`cloud/src/payment-routes.js`（`GET /api/plans`、`POST /api/orders` `FB` 前缀、`GET /api/orders/:orderNo`、`GET /pay/:orderNo` 聚合收银台自动跳转、`GET/POST /api/payment/notify` 原子幂等发权与防降级套利、`GET /api/payment/return` 与可选 VoceChat 通知）、`cloud/test/payment-flow.mjs`；更新 `cloud/wrangler.toml` 绑定自定义域名 `browser-api.ddda.dpdns.org`；`admin-routes.js` 与 `admin-console-page.js` 增加套餐改价与订单记录面板；客户端 `cloud-auth.js` 默认地址切至 `https://browser-api.ddda.dpdns.org`（自动迁移旧 `workers.dev` 配置）并新增 4 个收银 IPC 通道（同源校验后调 `shell.openExternal`）；`useCloudAuthStore.js` 与 `CloudAccountModal.vue` 上线「套餐升级与续费」选档、下单、待付提示、3 秒静默轮询与即时权益刷新，中英文对称新增 17 键（`745 = 745`）。
@@ -79,8 +88,3 @@
 - **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T23`：新增 `src/renderer/src/utils/clickMotion.js` 全局幂等 `pointerdown` 委托（左键/减少动效/禁用态/`data-no-ripple`/极小控件过滤、单目标上限 2 个、`animationend`+460ms 双回收），在 `main.js` 挂载；`index.html` 补充 `--ease-smooth` 等变量、按钮涟漪容器、纯按压缩放（去除主色按钮灰闪）、输入框 3px 柔焦光环、`.modal-overlay.active` 淡入与弹窗面板弹入关键帧及 `prefers-reduced-motion`；`Sidebar.vue` 增加左侧激活强调条、`Toolbar.vue`/`ProfileList.vue`/`ProfileCard.vue` 完善控件按压、焦点光环、菜单/批处理栏弹入与卡片悬停轻盈上浮；虚拟滚动与 `content-visibility: auto` 未动。
 - **验证情况**：Antigravity 独立审计 7 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-ILVQ-4P8.js` 806.54 kB）；无头 Chromium 150 E2E `verify-t23-motion.mjs`（6/6，含涟漪生成/上限/零残留回收、`.search-clear` 绝对定位、弹窗关键帧动画与卡片图 `t23-cards-cn.png` 视觉审查）、`verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全部通过。
 - **交接说明**：T23 已推送 `origin/main`；可立即指挥 CodeBuddy 重新打包并覆盖安装含 `T22 + T23` 最新版客户端。
-
-### 2026-12-04 | Antigravity + CodeBuddy CLI → 结单（T22 移除服务器设置界面与浮起白卡工作台 shell 重设计）
-- **完成内容**：由 Antigravity 派单给 CodeBuddy CLI（`deepseek-v4.1-flash`）完成 `T22`：移除 `CloudAccountModal.vue` 中台节点/服务器设置抽屉及无用状态变量与样式；`src/main/index.js` 仅更新两处 `titleBarOverlay.height` 为 `47`；`index.html`、`App.vue`、`Header.vue`、`Sidebar.vue`、`useProfileStore.js`、`Toolbar.vue`、`ProfileList.vue` 升级为 48px 顶栏（含套餐/同步/语言/账号胶囊与 148px 窗口控制留白）、3 组导航独立白卡侧栏（仅 6 真实入口 + 紧凑配额条 + `FP Core 148`）、工作台标题旁 `+ 新建环境` CTA、横向「全部环境 / 未分组 / 标签」胶囊筛选、搜索清空与刷新按钮；对称新增 8 个中英文键（`725 = 725`）；完整保留 `T21` 批量重试与虚拟列表。
-- **验证情况**：Antigravity 独立审计 11 个允许文件 0 越界、全 `BOM=False`、`src/` 0 新增注释、水印零改动、`725 = 725` 缺失 `0 / 0`；`npm run build` 三端 0 报错（`out/main/index.js` 460.17 kB、`out/renderer/assets/index-twQFsgEx.js` 804.68 kB）；无头 Chromium 150 E2E `verify-t22-ui.mjs`（9/9）与 `verify-batch-launch.mjs`（10/10）全过且三张截图目视审查无遮挡/溢出。
-- **交接说明**：T22 已推送 `origin/main`；可随时覆盖安装新包并在真机窗口目视复核 48px 顶栏与右侧窗口控制按钮对齐。
