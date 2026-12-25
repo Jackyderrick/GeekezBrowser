@@ -8,17 +8,24 @@
                 </svg>
             </span>
             <span class="brand-name">{{ $t('appBrandName') }}</span>
-            <span v-if="appVersion" class="version-pill">v{{ appVersion }}</span>
-            <button v-if="cloudAuthStore.isLoggedIn" class="plan-pill" type="button" @click="uiStore.openCloudAccount()">
+            <button v-if="cloudAuthStore.isLoggedIn" class="plan-pill" type="button" data-plan-anchor="quota" @click="openPlanAccount">
                 <span class="plan-name">{{ planLabel }}</span>
                 <span class="plan-count">{{ profileStore.profiles.length }}/{{ quotaLimit }}</span>
             </button>
         </div>
 
         <div class="titlebar-actions">
-            <button class="sync-pill" :class="{ ready: cloudAuthStore.isLoggedIn }" @click="handleSyncClick">
+            <button
+                class="sync-pill"
+                :class="'state-' + pillState"
+                type="button"
+                :data-sync-state="pillState"
+                :data-conflict-count="conflictCount"
+                :title="syncPillTitle"
+                @click="handleSyncClick"
+            >
                 <span class="sync-dot"></span>
-                <span>{{ syncLabel }}</span>
+                <span class="sync-label">{{ syncPillLabel }}</span>
             </button>
             <button class="lang-button" @click="uiStore.toggleLang()">
                 <span :class="{ active: uiStore.lang === 'cn' }">中文</span>
@@ -46,7 +53,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useProfileStore } from '../store/useProfileStore';
@@ -56,21 +63,94 @@ const uiStore = useUIStore();
 const cloudAuthStore = useCloudAuthStore();
 const profileStore = useProfileStore();
 const settingsStore = useSettingsStore();
-const appVersion = ref('');
+const syncStatus = ref(null);
+let unsubscribeSyncStatus;
+let lastAutoErrorKey = '';
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
-const syncLabel = computed(() => (cloudAuthStore.isLoggedIn
-    ? translate('cloudSyncReady')
-    : translate('cloudSyncSignedOut')));
+const conflictCount = computed(() => {
+    const value = syncStatus.value;
+    const count = Number(value?.conflictCount ?? value?.conflicts ?? 0);
+    return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+});
+
+const pillState = computed(() => {
+    const status = syncStatus.value || {};
+    const phase = status.phase || 'idle';
+    if (phase === 'syncing' || status.busy) return 'syncing';
+    if (phase === 'conflict' || conflictCount.value > 0) return 'conflict';
+    if (phase === 'unauthenticated') return 'unauthenticated';
+    if (phase === 'error' || (status.error && phase !== 'idle')) return 'error';
+    if (!cloudAuthStore.isLoggedIn && !status.configured) return 'unauthenticated';
+    if (phase === 'success') return 'success';
+    return 'idle';
+});
+
+const syncPillLabel = computed(() => {
+    if (pillState.value === 'unauthenticated') return translate('syncUxPillSignedOut');
+    if (pillState.value === 'syncing') return translate('syncUxPillSyncing');
+    if (pillState.value === 'conflict') return translate('syncUxPillConflict').replace('{count}', String(conflictCount.value));
+    if (pillState.value === 'error') return translate('syncUxPillError');
+    if (pillState.value === 'success') return translate('syncUxPillSynced');
+    return translate('syncUxPillIdle');
+});
+
+const syncErrorText = computed(() => {
+    const code = syncStatus.value?.error || '';
+    if (!code) return translate('syncUxPillError');
+    if (code === 'syncQuotaExceeded') return translate('syncUxQuotaError');
+    return translate(code);
+});
+
+const syncPillTitle = computed(() => {
+    if (pillState.value === 'unauthenticated') return translate('syncUxPillHintSignedOut');
+    const status = syncStatus.value || {};
+    if (pillState.value === 'error') {
+        const detail = status.errorDetail ? ` (${status.errorDetail})` : '';
+        return `${syncErrorText.value}${detail} · ${translate('syncUxPillHintOpenSync')}`;
+    }
+    if (pillState.value === 'conflict') return `${translate('syncUxPhaseConflict')} · ${translate('syncUxPillHintOpenSync')}`;
+    return translate('syncUxPillHintOpenSync');
+});
 
 const planLabel = computed(() => cloudAuthStore.planName || 'Free');
 const quotaLimit = computed(() => cloudAuthStore.maxProfiles || 0);
 const accountEmail = computed(() => cloudAuthStore.state.user?.email || cloudAuthStore.state.user?.phone || '');
 const accountInitial = computed(() => (accountEmail.value.trim().charAt(0) || 'W').toUpperCase());
 
+function applySyncStatus(next) {
+    if (!next || typeof next !== 'object') return;
+    syncStatus.value = next;
+    if (next.phase === 'error' && next.origin === 'auto' && next.error) {
+        const autoErrorKey = `${next.error}|${next.errorDetail || ''}`;
+        if (lastAutoErrorKey !== autoErrorKey) {
+            lastAutoErrorKey = autoErrorKey;
+            const message = next.error === 'syncQuotaExceeded' ? translate('syncUxQuotaError') : translate(next.error);
+            const detail = next.errorDetail ? ` (${next.errorDetail})` : '';
+            uiStore.showAlert(translate('syncUxAutoSyncFailed').replace('{message}', `${message}${detail}`));
+        }
+    } else if (next.phase === 'success') {
+        lastAutoErrorKey = '';
+    }
+}
+
+async function loadSyncStatus() {
+    try {
+        const result = await window.electronAPI?.invoke?.('config-sync-status');
+        if (result?.success && result.data) applySyncStatus(result.data);
+    } catch { }
+}
+
+function openPlanAccount() {
+    const requiredProfiles = Math.max(profileStore.profiles.length + 1, quotaLimit.value + 1);
+    const recommendedOffer = cloudAuthStore.findRecommendedOffer(requiredProfiles);
+    cloudAuthStore.requestAccountModalTab('upgrade', recommendedOffer?.id || '');
+    uiStore.openCloudAccount();
+}
+
 function handleSyncClick() {
-    if (!cloudAuthStore.isLoggedIn) {
+    if (pillState.value === 'unauthenticated' && !cloudAuthStore.isLoggedIn) {
         uiStore.openCloudAccount();
         return;
     }
@@ -79,14 +159,19 @@ function handleSyncClick() {
 }
 
 onMounted(() => {
+    unsubscribeSyncStatus = window.electronAPI?.onConfigSyncStatus?.(applySyncStatus);
+    loadSyncStatus();
     window.electronAPI?.invoke?.('get-app-info')
         .then((info) => {
-            if (info?.version) appVersion.value = String(info.version);
             if (info?.platform) document.documentElement.dataset.platform = info.platform;
             if (info?.nativeGlass) document.documentElement.dataset.nativeGlass = 'true';
             else delete document.documentElement.dataset.nativeGlass;
         })
         .catch(() => { });
+});
+
+onUnmounted(() => {
+    unsubscribeSyncStatus?.();
 });
 </script>
 
@@ -131,17 +216,6 @@ onMounted(() => {
     white-space: nowrap;
 }
 
-.version-pill {
-    padding: 1px 6px;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 10px;
-    color: var(--text-muted);
-    background: var(--canvas);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-}
-
 .plan-pill {
     display: inline-flex;
     align-items: center;
@@ -179,6 +253,8 @@ onMounted(() => {
 }
 
 .sync-pill {
+    display: inline-flex;
+    align-items: center;
     height: 26px;
     padding: 0 10px;
     gap: 6px;
@@ -192,10 +268,32 @@ onMounted(() => {
     cursor: pointer;
 }
 
-.sync-pill.ready {
+.sync-label {
+    white-space: nowrap;
+}
+
+.sync-pill.state-success {
     color: #067647;
     background: #ECFDF3;
     border-color: #ABEFC6;
+}
+
+.sync-pill.state-syncing {
+    color: #1B54CC;
+    background: #EEF4FF;
+    border-color: #B7CCFA;
+}
+
+.sync-pill.state-conflict {
+    color: #A15C00;
+    background: #FFF7E8;
+    border-color: #F6D9A8;
+}
+
+.sync-pill.state-error {
+    color: #B42318;
+    background: #FEF3F2;
+    border-color: #F9C6C0;
 }
 
 .sync-dot {
@@ -205,9 +303,26 @@ onMounted(() => {
     background: #C9CDD4;
 }
 
-.sync-pill.ready .sync-dot {
+.sync-pill.state-success .sync-dot {
     background: #12B76A;
     animation: sync-dot-pulse 2.4s ease-in-out infinite;
+}
+
+.sync-pill.state-syncing .sync-dot {
+    background: #2468F2;
+    animation: sync-dot-pulse 1s ease-in-out infinite;
+}
+
+.sync-pill.state-conflict .sync-dot {
+    background: #E08A00;
+}
+
+.sync-pill.state-error .sync-dot {
+    background: #D92D20;
+}
+
+.sync-pill.state-unauthenticated .sync-dot {
+    background: #C9CDD4;
 }
 
 @keyframes sync-dot-pulse {

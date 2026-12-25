@@ -1,11 +1,27 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { ipcService } from '../services/ipc.service';
-import { proxyService } from '../services/proxy.service';
+import { analyzeProxyLines, proxyService } from '../services/proxy.service';
 import { getProxyRemark, uuidv4 } from '../utils/helpers';
+import { useUIStore } from './useUIStore';
+
+const PROXY_PERSIST_DEBOUNCE_MS = 200;
+
+const formatAutoSwitchNotice = (node) => {
+    const remark = String(node?.remark || node?.url || '');
+    const latency = Number(node?.latency) || 0;
+    if (typeof window !== 'undefined' && window.t) {
+        const template = window.t('proxyUxAutoSwitched');
+        if (template && template !== 'proxyUxAutoSwitched') {
+            return String(template)
+                .split('{remark}').join(remark)
+                .split('{latency}').join(String(latency));
+        }
+    }
+    return `Auto-switched to the fastest node: ${remark} (${latency} ms)`;
+};
 
 export const useProxyStore = defineStore('proxy', () => {
-    // State
     const settings = ref({
         preProxies: [],
         subscriptions: [],
@@ -16,8 +32,11 @@ export const useProxyStore = defineStore('proxy', () => {
     });
     const currentGroup = ref('manual');
     const testingIds = ref(new Set());
+    const lastAutoSwitchNotice = ref('');
+    const batchValidationReport = ref({ total: 0, validLines: [], invalidLines: [] });
+    let persistTimer = null;
+    let saveQueue = Promise.resolve();
 
-    // Getters
     const modes = [
         { value: 'single', label: 'Single Node', labelKey: 'modeSingle' },
         { value: 'balance', label: 'Load Balance', labelKey: 'modeBalance' },
@@ -36,16 +55,14 @@ export const useProxyStore = defineStore('proxy', () => {
     const subscriptions = computed(() => settings.value.subscriptions || []);
 
     const proxyStatusText = computed(() => {
-        if (!settings.value.enablePreProxy) return "OFF";
-        const count = settings.value.mode === 'single' 
+        if (!settings.value.enablePreProxy) return 'OFF';
+        const count = settings.value.mode === 'single'
             ? (settings.value.selectedId ? 1 : 0)
             : (settings.value.preProxies || []).filter(p => p.enable !== false).length;
-        
-        let modeText = "";
+        let modeText = '';
         if (settings.value.mode === 'single') modeText = window.t ? window.t('modeSingle') : 'Single';
         else if (settings.value.mode === 'balance') modeText = window.t ? window.t('modeBalance') : 'Balance';
         else modeText = window.t ? window.t('modeFailover') : 'Failover';
-        
         return `${modeText} [${count}]`;
     });
 
@@ -61,7 +78,36 @@ export const useProxyStore = defineStore('proxy', () => {
         testingIds.value = next;
     };
 
-    // Actions
+    const performSaveSettings = async () => {
+        const fields = ['preProxies', 'subscriptions', 'mode', 'notify', 'selectedId', 'enablePreProxy'];
+        const payload = JSON.parse(JSON.stringify(Object.fromEntries(fields.map(key => [key, settings.value[key]]))));
+        await ipcService.saveSettings(payload);
+    };
+
+    const saveSettings = () => {
+        const queuedSave = saveQueue.then(() => performSaveSettings());
+        saveQueue = queuedSave.catch(() => { });
+        return queuedSave;
+    };
+
+    const schedulePersistSettings = (delay = PROXY_PERSIST_DEBOUNCE_MS) => {
+        if (persistTimer) clearTimeout(persistTimer);
+        persistTimer = setTimeout(() => {
+            persistTimer = null;
+            saveSettings().catch((error) => {
+                console.error('[ProxyStore] Failed to persist proxy latency:', error);
+            });
+        }, delay);
+    };
+
+    const flushPendingSave = async () => {
+        if (persistTimer) {
+            clearTimeout(persistTimer);
+            persistTimer = null;
+        }
+        return saveSettings();
+    };
+
     const loadSettings = async () => {
         try {
             const data = await ipcService.getSettings();
@@ -71,39 +117,40 @@ export const useProxyStore = defineStore('proxy', () => {
         }
     };
 
-    const saveSettings = async () => {
-        try {
-            const fields = ['preProxies', 'subscriptions', 'mode', 'notify', 'selectedId', 'enablePreProxy'];
-            const payload = JSON.parse(JSON.stringify(Object.fromEntries(fields.map(key => [key, settings.value[key]]))));
-            await ipcService.saveSettings(payload);
-        } catch (e) {
-            console.error('[ProxyStore] Failed to save settings:', e);
-            throw e;
-        }
-    };
-
     const switchGroup = (groupId) => {
         currentGroup.value = groupId;
     };
 
-    const testLatency = async (id) => {
-        const p = settings.value.preProxies.find(x => x.id === id);
-        if (!p) return;
+    const writeLatencyResult = (id, res) => {
+        const target = settings.value.preProxies.find(x => x.id === id);
+        if (!target) return;
+        const success = res?.success !== false && Number(res?.latency) >= 0;
+        target.latency = success ? Number(res.latency) : -1;
+        target.latencyErr = success ? '' : (res?.error || res?.msg || 'Fail');
+    };
 
+    const testLatency = async (id) => {
+        const proxy = settings.value.preProxies.find(x => x.id === id);
+        if (!proxy) return null;
         setTesting(id, true);
         try {
-            const res = await proxyService.testLatency(p.url);
-            p.latency = res.latency;
-            p.latencyErr = res.error;
+            const res = await proxyService.testLatency(proxy.url);
+            writeLatencyResult(id, res);
+            schedulePersistSettings();
+            return res;
+        } catch (error) {
+            const failure = { success: false, latency: -1, error: error?.message || 'Error' };
+            writeLatencyResult(id, failure);
+            schedulePersistSettings();
+            return failure;
         } finally {
             setTesting(id, false);
         }
     };
 
     const testCurrentGroup = async () => {
-        const list = currentGroupNodes.value;
-        if (list.length === 0) return;
-
+        const list = currentGroupNodes.value.slice();
+        if (list.length === 0) return { tested: 0, switchedTo: null, notice: '' };
         const concurrency = Math.min(6, Math.max(1, list.length));
         let cursor = 0;
 
@@ -111,16 +158,13 @@ export const useProxyStore = defineStore('proxy', () => {
             while (true) {
                 const index = cursor++;
                 if (index >= list.length) return;
-
                 const node = list[index];
                 setTesting(node.id, true);
                 try {
                     const res = await proxyService.testLatency(node.url);
-                    const target = settings.value.preProxies.find(x => x.id === node.id);
-                    if (target) {
-                        target.latency = res.latency;
-                        target.latencyErr = res.error;
-                    }
+                    writeLatencyResult(node.id, res);
+                } catch (error) {
+                    writeLatencyResult(node.id, { success: false, latency: -1, error: error?.message || 'Error' });
                 } finally {
                     setTesting(node.id, false);
                 }
@@ -128,15 +172,38 @@ export const useProxyStore = defineStore('proxy', () => {
         };
 
         await Promise.all(Array.from({ length: concurrency }, () => worker()));
+        schedulePersistSettings();
 
-        // If in single mode, auto-switch to best node after current round finishes.
+        let switchedTo = null;
+        let notice = '';
         if (settings.value.mode === 'single') {
-            let best = null, min = 99999;
-            list.forEach(p => { if (p.latency > 0 && p.latency < min) { min = p.latency; best = p; } });
-            if (best) {
+            let best = null;
+            let minLatency = Infinity;
+            list.forEach((node) => {
+                const current = settings.value.preProxies.find(x => x.id === node.id) || node;
+                const latency = Number(current.latency);
+                if (latency > 0 && latency < minLatency) {
+                    minLatency = latency;
+                    best = current;
+                }
+            });
+            const previousSelectedId = settings.value.selectedId;
+            if (best && best.id !== previousSelectedId) {
                 settings.value.selectedId = best.id;
+                notice = formatAutoSwitchNotice(best);
+                lastAutoSwitchNotice.value = notice;
+                switchedTo = best.id;
+                schedulePersistSettings();
+                try {
+                    useUIStore().showAlert(notice);
+                } catch (noticeError) {
+                    console.warn('[ProxyStore] Failed to show auto-switch notice:', noticeError);
+                }
+            } else {
+                lastAutoSwitchNotice.value = '';
             }
         }
+        return { tested: list.length, switchedTo, notice };
     };
 
     const deleteProxy = async (id) => {
@@ -145,9 +212,9 @@ export const useProxyStore = defineStore('proxy', () => {
     };
 
     const toggleProxy = async (id) => {
-        const p = settings.value.preProxies.find(x => x.id === id);
-        if (p) {
-            p.enable = !p.enable;
+        const proxy = settings.value.preProxies.find(p => p.id === id);
+        if (proxy) {
+            proxy.enable = !proxy.enable;
             await saveSettings();
         }
     };
@@ -159,8 +226,7 @@ export const useProxyStore = defineStore('proxy', () => {
 
     const syncSub = async (subId) => {
         const sub = settings.value.subscriptions.find(s => s.id === subId);
-        if (!sub) return;
-
+        if (!sub) return null;
         const res = await proxyService.syncSubscription(sub);
         if (res.success) {
             settings.value.preProxies = settings.value.preProxies.filter(p => p.groupId !== subId).concat(res.nodes);
@@ -177,7 +243,13 @@ export const useProxyStore = defineStore('proxy', () => {
             settings.value.subscriptions.push(subData);
             settings.value.preProxies = settings.value.preProxies.concat(res.nodes);
             await saveSettings();
-            return { success: true, count: res.count, unsupportedInsecureCount: res.unsupportedInsecureCount || 0 };
+            return {
+                success: true,
+                count: res.count,
+                unsupportedInsecureCount: res.unsupportedInsecureCount || 0,
+                invalidLines: res.invalidLines || [],
+                invalidCount: res.invalidCount || 0
+            };
         }
         return { success: false, error: res.error };
     };
@@ -189,7 +261,12 @@ export const useProxyStore = defineStore('proxy', () => {
             const res = await syncSub(subData.id);
             if (res && !res.success) return res;
             await saveSettings();
-            return { success: true, unsupportedInsecureCount: res?.unsupportedInsecureCount || 0 };
+            return {
+                success: true,
+                unsupportedInsecureCount: res?.unsupportedInsecureCount || 0,
+                invalidLines: res?.invalidLines || [],
+                invalidCount: res?.invalidCount || 0
+            };
         }
         return { success: false, error: 'Not found' };
     };
@@ -202,37 +279,27 @@ export const useProxyStore = defineStore('proxy', () => {
     };
 
     const batchAddProxy = async (text, groupId = 'manual') => {
-        if (!text) return 0;
-        const lines = text.split('\n').map(l => l.trim()).filter(l => l);
-        if (lines.length === 0) return 0;
-
-        let addedCount = 0;
-        const newNodes = [];
-        for (const line of lines) {
-            if (!line.includes('://') && !line.includes(':')) continue;
-            const remark = getProxyRemark(line) || 'Batch Node';
-            newNodes.push({
-                id: uuidv4(),
-                remark,
-                url: line,
-                enable: true,
-                groupId: groupId
-            });
-            addedCount++;
-        }
-
-        if (newNodes.length > 0) {
-            settings.value.preProxies = [...settings.value.preProxies, ...newNodes];
-            await saveSettings();
-            return addedCount;
-        }
-        return 0;
+        const report = analyzeProxyLines(text);
+        batchValidationReport.value = report;
+        if (report.validLines.length === 0) return 0;
+        const newNodes = report.validLines.map(({ text: line }) => ({
+            id: uuidv4(),
+            remark: getProxyRemark(line) || 'Batch Node',
+            url: line,
+            enable: true,
+            groupId
+        }));
+        settings.value.preProxies = [...settings.value.preProxies, ...newNodes];
+        await saveSettings();
+        return newNodes.length;
     };
 
     return {
         settings,
         currentGroup,
         testingIds,
+        lastAutoSwitchNotice,
+        batchValidationReport,
         modes,
         currentGroupNodes,
         manualNodes,
@@ -241,6 +308,7 @@ export const useProxyStore = defineStore('proxy', () => {
         proxyStatusStyle,
         loadSettings,
         saveSettings,
+        flushPendingSave,
         switchGroup,
         testLatency,
         testCurrentGroup,

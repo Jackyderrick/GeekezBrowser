@@ -1,10 +1,18 @@
 <template>
     <aside class="sidebar">
-        <nav class="sidebar-nav">
+        <nav class="sidebar-nav" :aria-label="$t('navUxLabel')">
             <div class="nav-group">
                 <div class="nav-group-title">{{ $t('sidebarGroupWorkspace') }}</div>
 
-                <button class="nav-item active">
+                <button
+                    class="nav-item"
+                    :class="{ active: activeNav === 'profiles' }"
+                    type="button"
+                    data-nav="profiles"
+                    :aria-current="activeNav === 'profiles' ? 'page' : undefined"
+                    :title="activeNav === 'profiles' ? $t('navUxCurrent') : undefined"
+                    @click="openWorkspace"
+                >
                     <span class="nav-icon">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" />
@@ -16,7 +24,15 @@
                     <span class="nav-badge">{{ profileStore.profiles.length }}</span>
                 </button>
 
-                <button class="nav-item" @click="uiStore.openFingerprintCheckModal()">
+                <button
+                    class="nav-item"
+                    :class="{ active: activeNav === 'fingerprint-check' }"
+                    type="button"
+                    data-nav="fingerprint-check"
+                    :aria-current="activeNav === 'fingerprint-check' ? 'page' : undefined"
+                    :title="activeNav === 'fingerprint-check' ? $t('navUxCurrent') : undefined"
+                    @click="uiStore.openFingerprintCheckModal()"
+                >
                     <span class="nav-icon">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2" />
@@ -33,7 +49,15 @@
             <div class="nav-group">
                 <div class="nav-group-title">{{ $t('sidebarGroupResources') }}</div>
 
-                <button class="nav-item" @click="uiStore.openProxyManager()">
+                <button
+                    class="nav-item"
+                    :class="{ active: activeNav === 'proxies' }"
+                    type="button"
+                    data-nav="proxies"
+                    :aria-current="activeNav === 'proxies' ? 'page' : undefined"
+                    :title="activeNav === 'proxies' ? $t('navUxCurrent') : undefined"
+                    @click="uiStore.openProxyManager()"
+                >
                     <span class="nav-icon">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="2" y="14" width="8" height="6" rx="1.5" />
@@ -44,33 +68,20 @@
                     </span>
                     <span class="nav-label">{{ $t('sidebarProxies') }}</span>
                 </button>
-
-                <button class="nav-item" @click="openExtensions">
-                    <span class="nav-icon">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M10 3h4v4a2 2 0 1 0 4 0V6h3v6h-3a2 2 0 1 0 0 4h3v5h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V6h6V3Z" />
-                        </svg>
-                    </span>
-                    <span class="nav-label">{{ $t('sidebarExtensions') }}</span>
-                </button>
             </div>
 
             <div class="nav-group">
                 <div class="nav-group-title">{{ $t('sidebarGroupSystem') }}</div>
 
-                <button class="nav-item" @click="openCloudSync">
-                    <span class="nav-icon">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M7 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.2A4.5 4.5 0 0 1 17.5 18H7Z" />
-                            <path d="M12 12v5" />
-                            <path d="m9.6 14.6 2.4-2.6 2.4 2.6" />
-                        </svg>
-                    </span>
-                    <span class="nav-label">{{ $t('sidebarCloudSync') }}</span>
-                    <span class="nav-dot" :class="{ online: cloudAuthStore.isLoggedIn }"></span>
-                </button>
-
-                <button class="nav-item" @click="openGlobalSettings">
+                <button
+                    class="nav-item"
+                    :class="{ active: activeNav === 'settings' }"
+                    type="button"
+                    data-nav="settings"
+                    :aria-current="activeNav === 'settings' ? 'page' : undefined"
+                    :title="activeNav === 'settings' ? $t('navUxCurrent') : undefined"
+                    @click="openGlobalSettings"
+                >
                     <span class="nav-icon">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="12" r="3.2" />
@@ -83,16 +94,6 @@
         </nav>
 
         <div class="sidebar-bottom">
-            <div v-if="cloudAuthStore.isLoggedIn && quotaLimit > 0" class="quota-block">
-                <div class="quota-row">
-                    <span>{{ $t('quotaLabel') }}</span>
-                    <span class="quota-value">{{ profileStore.profiles.length }} / {{ quotaLimit }}</span>
-                </div>
-                <div class="quota-track">
-                    <div class="quota-fill" :style="{ width: quotaPercent + '%' }"></div>
-                </div>
-            </div>
-
             <div class="sidebar-version">{{ engineVersion }}</div>
         </div>
     </aside>
@@ -102,12 +103,10 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
-import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
-const cloudAuthStore = useCloudAuthStore();
 const settingsStore = useSettingsStore();
 
 const engineVersion = ref('');
@@ -129,28 +128,18 @@ const applyKernelTag = (snapshot) => {
     engineVersion.value = parts.join(' · ');
 };
 
-const quotaLimit = computed(() => cloudAuthStore.maxProfiles || 0);
-const quotaPercent = computed(() => {
-    const limit = quotaLimit.value;
-    if (!limit) return 0;
-    return Math.min(100, Math.round((profileStore.profiles.length / limit) * 100));
+const activeNav = computed(() => {
+    if (uiStore.fingerprintCheckModalVisible) return 'fingerprint-check';
+    if (uiStore.proxyModalVisible) return 'proxies';
+    if (uiStore.settingsModalVisible) return 'settings';
+    return 'profiles';
 });
 
-function requireLogin() {
-    if (cloudAuthStore.isLoggedIn) return true;
-    uiStore.openCloudAccount();
-    return false;
-}
-
-function openExtensions() {
-    uiStore.openSettings();
-    settingsStore.setTab('extensions');
-}
-
-function openCloudSync() {
-    if (!requireLogin()) return;
-    uiStore.openSettings();
-    settingsStore.setTab('cloud-sync');
+function openWorkspace() {
+    uiStore.closeSettings();
+    uiStore.closeProxyManager();
+    uiStore.closeFingerprintCheckModal();
+    uiStore.closeCloudAccount();
 }
 
 function openGlobalSettings() {
@@ -296,57 +285,11 @@ watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
     border-radius: 9px;
 }
 
-.nav-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #C9CDD4;
-}
-
-.nav-dot.online {
-    background: #12B76A;
-}
-
 .sidebar-bottom {
     flex: 0 0 auto;
     padding: 10px 4px 0;
     margin-top: 10px;
-}
-
-.quota-block {
-    width: 100%;
-    padding: 8px 6px 0;
     border-top: 1px solid var(--border);
-}
-
-.quota-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 5px;
-    font-size: 10.5px;
-    color: var(--text-secondary);
-}
-
-.quota-value {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-.quota-track {
-    height: 4px;
-    overflow: hidden;
-    background: #E9ECF2;
-    border-radius: 4px;
-}
-
-.quota-fill {
-    height: 100%;
-    background: var(--accent);
-    border-radius: 4px;
-    transition: width 0.25s ease;
 }
 
 .sidebar-version {
@@ -356,5 +299,6 @@ watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
     font-size: 10px;
     color: var(--text-muted);
     text-align: center;
+    white-space: nowrap;
 }
 </style>

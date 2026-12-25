@@ -2,7 +2,7 @@
     <details class="advanced-group webdav-settings">
         <summary class="advanced-summary">
             <h3><Cloud :size="17" aria-hidden="true" />{{ $t('syncSettingsTitle') }}</h3>
-            <span class="sync-status" :class="{ failed: status.error }" role="status">{{ $t(status.error || 'syncPhase_' + (status.phase || 'idle')) }}</span>
+            <span class="sync-status" :class="{ failed: isFailedStatus }" role="status">{{ $t(statusLabelKey) }}</span>
             <ChevronDown :size="16" class="advanced-chevron" aria-hidden="true" />
         </summary>
         <div class="advanced-content">
@@ -51,6 +51,40 @@
                 <div><span>{{ $t('syncHistoryLimit') }}</span><span>{{ $t('syncHistoryRetention') }}</span></div>
                 <div><span>{{ $t('syncCookies') }}</span><span class="sync-included">{{ $t('syncIncluded') }}</span></div>
             </div>
+
+            <div v-if="busyPanelVisible" class="sync-alert-panel sync-busy-panel">
+                <div class="sync-alert-title">{{ $t('syncUxBusyTitle') }}</div>
+                <p class="sync-alert-desc">{{ $t('syncUxBusyDesc') }}</p>
+                <div class="sync-busy-list">
+                    <span class="sync-busy-list-label">{{ $t('syncUxBusyListLabel') }}</span>
+                    <span v-for="profile in busyProfiles" :key="profile.id" class="sync-busy-chip">{{ profile.name }}</span>
+                </div>
+                <div class="sync-alert-actions">
+                    <button class="outline" type="button" data-action="sync-stop-busy-retry" :disabled="busy || busyProfiles.length === 0" @click="stopBusyAndRetry">
+                        <RefreshCw :size="15" :class="{ spinning: busy }" />
+                        <span>{{ busy ? $t('syncUxStoppingBusy') : $t('syncUxStopBusyAndRetry') }}</span>
+                    </button>
+                </div>
+            </div>
+
+            <div v-if="quotaPanelVisible" class="sync-alert-panel sync-quota-panel">
+                <div class="sync-alert-title">{{ $t('syncUxQuotaTitle') }}</div>
+                <p class="sync-alert-desc">{{ $t('syncUxQuotaDesc') }}</p>
+                <div class="sync-alert-actions">
+                    <button class="primary" type="button" data-action="sync-go-upgrade" @click="openUpgrade">{{ $t('syncUxGoUpgrade') }}</button>
+                </div>
+            </div>
+
+            <p v-if="status.errorDetail && !busyPanelVisible && !quotaPanelVisible" class="setting-notice sync-error-detail">
+                <span>{{ $t('syncUxErrorDetailLabel') }}: {{ status.errorDetail }}</span>
+            </p>
+
+            <div v-if="lastBackup" class="sync-backup-note">
+                <span>{{ $t('syncUxBackupLabel') }}</span>
+                <span class="sync-backup-file">{{ lastBackup.file }}</span>
+                <span>{{ $t('syncUxBackupCount').replace('{count}', String(lastBackup.recordCount || 0)) }}</span>
+            </div>
+
             <div class="sync-command-row">
                 <button class="primary" :disabled="busy || !status.unlocked || dirty" @click="preview"><RefreshCw :size="15" :class="{ spinning: busy }" />{{ $t('syncNow') }}</button>
                 <button class="outline settings-icon-button" :disabled="busy || !status.unlocked || dirty" :title="$t('syncHistory')" :aria-label="$t('syncHistory')" @click="loadHistory"><History :size="16" /></button>
@@ -78,6 +112,18 @@
                         </template>
                         <template v-else>
                             <dl class="sync-change-summary"><div v-for="item in summary" :key="item.action"><dt>{{ $t('syncAction_' + item.action) }}</dt><dd>{{ $t('syncItemCount').replace('{count}', item.count) }}</dd></div></dl>
+                            <template v-if="conflictRows.length">
+                                <p class="sync-conflict-hint">{{ $t('syncUxConflictHint') }}</p>
+                                <div class="sync-quick-bar">
+                                    <span class="sync-quick-title">{{ $t('syncUxQuickStrategyTitle') }}</span>
+                                    <div class="sync-quick-actions">
+                                        <button class="outline" type="button" data-strategy="local" :disabled="busy" :title="$t('syncUxQuickHintLocal')" @click="applyConflictStrategy('local')">{{ $t('syncUxQuickLocal') }}</button>
+                                        <button class="outline" type="button" data-strategy="remote" :disabled="busy" :title="$t('syncUxQuickHintRemote')" @click="applyConflictStrategy('remote')">{{ $t('syncUxQuickRemote') }}</button>
+                                        <button class="outline" type="button" data-strategy="remote-backup" :disabled="busy" :title="$t('syncUxQuickHintRemote')" @click="applyConflictStrategy('remote-backup')">{{ $t('syncUxQuickRemoteBackup') }}</button>
+                                        <button class="outline" type="button" data-strategy="defer" :disabled="busy" :title="$t('syncUxQuickHintDefer')" @click="applyConflictStrategy('defer')">{{ $t('syncUxQuickDefer') }}</button>
+                                    </div>
+                                </div>
+                            </template>
                             <div v-for="row in conflictRows" :key="row.key" class="sync-conflict-row">
                                 <div><strong>{{ row.key === 'settings' ? $t('syncGlobalSettings') : row.name }}</strong><small>{{ $t('syncAction_' + row.action) }}</small></div>
                                 <select v-model="choices[row.key]" :disabled="busy" :aria-label="row.name || $t('syncGlobalSettings')">
@@ -100,12 +146,18 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { Cloud, PlugZap, Unplug, Save, RefreshCw, History, Download, Upload, X, Check, RotateCcw, ChevronDown } from '@lucide/vue';
 import { ipcService } from '../services/ipc.service';
+import { profileService } from '../services/profile.service';
 import { useUIStore } from '../store/useUIStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { useProfileStore } from '../store/useProfileStore';
 const ui = useUIStore();
 const cloudAuth = useCloudAuthStore();
+const profileStore = useProfileStore();
 const platformReady = computed(() => cloudAuth.state.authenticated === true && cloudAuth.state.entitlement?.allowPlatformR2 === true);
-const status = ref({ config: {}, canRemember: false, unlocked: false, configured: false, phase: 'idle' });
+const status = ref({
+    config: {}, canRemember: false, unlocked: false, configured: false, phase: 'idle', stage: 'idle',
+    error: '', errorDetail: '', conflictCount: 0, conflicts: 0, deferred: 0, busyProfiles: [], lastLocalBackup: null
+});
 const form = reactive({
     provider: 'platform-r2', url: '', folder: 'GeekEZ-Sync', username: '', password: '',
     r2AccountId: '', r2BucketName: '', r2AccessKeyId: '', r2SecretAccessKey: '',
@@ -123,6 +175,28 @@ const dialogOpen = computed(() => !!versions.value || !!plan.value && !plan.valu
 const conflictRows = computed(() => (plan.value?.rows || []).filter(row => ['conflict', 'removed'].includes(row.action)));
 const summary = computed(() => ['upload', 'download', 'unchanged', 'conflict', 'removed', 'deferred']
     .map(action => ({ action, count: (plan.value?.rows || []).filter(row => row.action === action).length })).filter(item => item.count));
+const busyProfiles = computed(() => (Array.isArray(status.value.busyProfiles) ? status.value.busyProfiles : []).filter(item => item && item.id));
+const busyPanelVisible = computed(() => ['syncProfilesBusy', 'syncInitialProfilesBusy'].includes(status.value.error));
+const quotaPanelVisible = computed(() => status.value.error === 'syncQuotaExceeded');
+const lastBackup = computed(() => status.value.lastLocalBackup && status.value.lastLocalBackup.file ? status.value.lastLocalBackup : null);
+const statusLabelKey = computed(() => {
+    const current = status.value;
+    if (current.error) {
+        if (current.error === 'syncQuotaExceeded') return 'syncUxQuotaError';
+        if (current.error === 'syncUnlockRequired' || current.error === 'syncAuthError') return 'syncUxPhaseUnauthenticated';
+        return current.error;
+    }
+    if (current.stage === 'preview') return 'syncPhase_preview';
+    if (current.stage === 'disconnected') return 'syncPhase_disconnected';
+    if (current.phase === 'success' && ['connected', 'restored', 'exported', 'imported'].includes(current.stage)) return 'syncPhase_' + current.stage;
+    if (current.phase === 'conflict') return 'syncUxPhaseConflict';
+    if (current.phase === 'syncing' || current.busy) return 'syncUxPhaseSyncing';
+    if (current.phase === 'error') return 'syncUxPhaseError';
+    if (current.phase === 'unauthenticated') return 'syncUxPhaseUnauthenticated';
+    if (current.phase === 'success') return 'syncUxPhaseSuccess';
+    return 'syncUxPhaseIdle';
+});
+const isFailedStatus = computed(() => Boolean(status.value.error) || ['error', 'unauthenticated'].includes(status.value.phase));
 const date = value => new Date(value).toLocaleString(ui.lang === 'en' ? 'en-US' : 'zh-CN');
 const remoteLabel = version => `${date(version.at)} / ${version.device?.slice(0, 6) || version.id.slice(0, 6)}`;
 let unsubscribe;
@@ -150,7 +224,12 @@ function closeDialog() {
 
 async function invoke(channel, payload = {}) {
     const result = await ipcService.invoke(channel, JSON.parse(JSON.stringify(payload)));
-    if (!result?.success) throw new Error(window.t(result?.error || 'syncLocalError') + (result?.detail ? ` (${result.detail})` : ''));
+    if (!result?.success) {
+        const error = new Error(window.t(result?.error || 'syncLocalError') + (result?.detail ? ` (${result.detail})` : ''));
+        error.code = result?.error || 'syncLocalError';
+        error.detail = result?.detail || '';
+        throw error;
+    }
     return result.data;
 }
 async function run(channel, payload) {
@@ -160,7 +239,11 @@ async function run(channel, payload) {
         if (disposed && result?.id) await invoke('config-sync-cancel', { id: result.id });
         return result;
     }
-    catch (caught) { if (!disposed) ui.showAlert(caught.message); return null; }
+    catch (caught) {
+        const panelError = ['syncProfilesBusy', 'syncInitialProfilesBusy', 'syncQuotaExceeded'].includes(caught.code);
+        if (!disposed && !panelError) ui.showAlert(caught.message);
+        return null;
+    }
     finally { working.value = false; }
 }
 async function testConnection() {
@@ -210,7 +293,61 @@ async function preview() {
 }
 async function applyPlan() {
     const result = await run(plan.value.source === 'file' ? 'config-sync-import-apply' : 'config-sync-apply', { id: plan.value.id, choices });
-    if (result) { plan.value = null; ui.showAlert(window.t(result.conflicts ? 'syncPhase_conflict' : result.deferred ? 'syncAction_deferred' : 'syncPhase_synced')); }
+    if (result) {
+        plan.value = null;
+        const baseKey = result.conflicts ? 'syncPhase_conflict' : result.deferred ? 'syncAction_deferred' : 'syncPhase_synced';
+        const backupFile = result.localBackup?.file || result.backupFile || '';
+        const backupNote = backupFile ? ` ${window.t('syncUxBackupSaved').replace('{file}', backupFile)}` : '';
+        ui.showAlert(window.t(baseKey) + backupNote);
+    }
+}
+function remoteChoiceFor(row) {
+    if (plan.value?.source === 'file') return 'download';
+    const target = row.remotes?.[0];
+    return target ? `download:${target.id}` : 'skip';
+}
+function applyConflictStrategy(strategy) {
+    if (!plan.value || busy.value) return;
+    const rows = conflictRows.value;
+    if (!rows.length) return;
+    if (strategy === 'defer') {
+        for (const row of rows) choices[row.key] = 'skip';
+        closeDialog();
+        return;
+    }
+    if (strategy === 'local') {
+        for (const row of rows) {
+            if (row.action === 'conflict' && row.hash && plan.value.source !== 'file') choices[row.key] = 'upload';
+            else choices[row.key] = 'skip';
+        }
+        return;
+    }
+    const remoteTargets = rows.filter(row => remoteChoiceFor(row) !== 'skip');
+    if (!remoteTargets.length) {
+        ui.showAlert(window.t('syncUxNoRemoteTarget'));
+        return;
+    }
+    for (const row of remoteTargets) choices[row.key] = remoteChoiceFor(row);
+}
+async function stopBusyAndRetry() {
+    if (busy.value) return;
+    const ids = busyProfiles.value.map(item => item.id).filter(Boolean);
+    if (!ids.length) return;
+    working.value = true;
+    try {
+        await profileService.stopBatch(ids);
+        working.value = false;
+        await preview();
+    } catch (error) {
+        working.value = false;
+        ui.showAlert(error?.message || String(error));
+    }
+}
+function openUpgrade() {
+    const requiredProfiles = Math.max(profileStore.profiles.length + 1, Number(cloudAuth.maxProfiles || 0) + 1);
+    const recommendedOffer = cloudAuth.findRecommendedOffer(requiredProfiles);
+    cloudAuth.requestAccountModalTab('upgrade', recommendedOffer?.id || '');
+    ui.openCloudAccount();
 }
 async function loadHistory() {
     const result = await run('config-sync-history');
@@ -289,6 +426,24 @@ onUnmounted(() => {
 .sync-conflict-row strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .sync-conflict-row select { width: 100%; min-width: 0; margin: 0; padding: 8px; font-size: 12px; }
 .sync-dialog-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 14px; margin-top: 8px; }
+.sync-alert-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 0 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); }
+.sync-busy-panel { border-color: #F6D9A8; background: var(--warning-soft); }
+.sync-quota-panel { border-color: #F9C6C0; background: var(--danger-soft); }
+.sync-alert-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.sync-alert-desc { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+.sync-busy-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+.sync-busy-list-label { font-weight: 500; margin-right: 2px; }
+.sync-busy-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 8px; font-weight: 500; color: var(--text-primary); background: var(--card-bg); border: 1px solid var(--border); border-radius: 999px; overflow-wrap: anywhere; }
+.sync-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.sync-alert-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px; font-size: 12px; }
+.sync-error-detail { margin-top: 0; margin-bottom: 12px; overflow-wrap: anywhere; }
+.sync-backup-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 12px; font-size: 11.5px; color: var(--text-secondary); background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; }
+.sync-backup-file { font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); overflow-wrap: anywhere; }
+.sync-conflict-hint { margin: 4px 0 10px; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+.sync-quick-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 10px; }
+.sync-quick-title { font-size: 11.5px; font-weight: 600; color: var(--text-primary); }
+.sync-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sync-quick-actions button { min-height: 30px; padding: 0 10px; font-size: 11.5px; white-space: normal; }
 .spinning { animation: sync-spin 1s linear infinite; }
 @keyframes sync-spin { to { transform: rotate(360deg); } }
 @media (max-width: 420px) { .sync-fields { grid-template-columns: minmax(0, 1fr); } }

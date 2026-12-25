@@ -1,12 +1,12 @@
 <template>
-    <div id="progressModal" class="modal-overlay" :class="{ active: uiStore.progressModalVisible }" style="z-index: 2500;" @mousedown.stop>
+    <div id="progressModal" class="modal-overlay progress-overlay" :class="{ active: uiStore.progressModalVisible }" @mousedown.stop>
         <div class="modal-content launch-progress-modal">
-            <div class="launch-progress-topline">
+            <div class="launch-progress-topline" :data-task="taskKey">
                 <span class="launch-progress-pulse"></span>
-                <span>{{ t('launchingStatus') }}</span>
+                <span>{{ taskLabel }}</span>
             </div>
 
-            <div style="font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--accent);">
+            <div class="launch-progress-title">
                 {{ uiStore.progressTitle }}
             </div>
 
@@ -36,12 +36,50 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 const uiStore = useUIStore();
 const t = (key) => window.t ? window.t(key) : key;
+
+const taskKey = computed(() => {
+    const rawTask = String(uiStore.progressTask || '').toLowerCase();
+    if (['launch', 'import', 'export', 'batch'].includes(rawTask)) return rawTask;
+    const title = String(uiStore.progressTitle || '');
+    if (title && title === t('importingMsg')) return 'import';
+    if (title && title === t('exportingMsg')) return 'export';
+    if (/导入|恢复备份|Restoring/i.test(title)) return 'import';
+    if (/导出|Preparing Backup|Export/i.test(title)) return 'export';
+    if (/批量|batch/i.test(title)) return 'batch';
+    return 'launch';
+});
+
+const taskLabel = computed(() => {
+    const suffix = taskKey.value.charAt(0).toUpperCase() + taskKey.value.slice(1);
+    const key = `progressTask${suffix}`;
+    const translated = t(key);
+    if (translated && translated !== key) return translated;
+    const fallbacks = {
+        launch: t('launchingStatus'),
+        import: 'Importing',
+        export: 'Exporting',
+        batch: 'Batch processing'
+    };
+    return fallbacks[taskKey.value] || t('launchingStatus');
+});
 </script>
 
 <style scoped>
+.progress-overlay {
+    z-index: 2500;
+}
+
+.launch-progress-title {
+    margin-bottom: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+}
+
 .launch-progress-modal {
     width: min(420px, calc(100vw - 32px));
     text-align: center;

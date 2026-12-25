@@ -268,6 +268,9 @@
                             <div class="cloud-identity-plan">{{ planName }} · {{ t('cloudExpiresAt') }} {{ expiresText }}</div>
                         </div>
                         <span v-if="planId" class="cloud-plan-badge">{{ planId }}</span>
+                        <button class="cloud-ghost-button cloud-logout-button" type="button" :disabled="busy" data-action="logout" @click="submitLogout">
+                            {{ t('cloudLogout') }}
+                        </button>
                     </div>
 
                     <div class="cloud-metrics">
@@ -281,140 +284,165 @@
                         </div>
                     </div>
 
-                    <div class="cloud-section">
-                        <div class="cloud-section-head">
-                            <span class="cloud-section-title">{{ t('cloudUpgradeTitle') }}</span>
-                            <span class="cloud-section-note">{{ t('cloudUpgradeSubtitle') }}</span>
-                        </div>
-
-                        <div v-if="offers.length > 0" class="cloud-offer-grid">
-                            <button
-                                v-for="offer in offers"
-                                :key="offer.id"
-                                type="button"
-                                class="cloud-offer-card"
-                                :class="{ selected: selectedOfferId === offer.id }"
-                                :disabled="orderBusy"
-                                :data-offer-id="offer.id"
-                                @click="selectOffer(offer.id)"
-                            >
-                                <div class="cloud-offer-top">
-                                    <span class="cloud-offer-name">{{ offer.name }}</span>
-                                    <span class="cloud-offer-price">¥{{ formatYuan(offer.amountCents) }}</span>
-                                </div>
-                                <div class="cloud-offer-meta">
-                                    <span>{{ offer.days }}{{ t('cloudOfferDaysUnit') }}</span>
-                                    <span>{{ offer.maxProfiles }}{{ t('cloudOfferProfilesUnit') }}</span>
-                                    <span>{{ offer.maxDevices }}{{ t('cloudOfferDevicesUnit') }}</span>
-                                    <span v-if="offer.storageQuotaMb > 0">{{ offer.storageQuotaMb }}MB {{ t('cloudOfferSyncUnit') }}</span>
-                                </div>
-                            </button>
-                        </div>
-                        <div v-else class="cloud-empty">{{ t('cloudNoOffers') }}</div>
-
-                        <div v-if="offers.length > 0" class="cloud-checkout-bar">
-                            <span v-if="!paymentConfigured" class="cloud-checkout-hint">{{ t('cloudPaymentNotReady') }}</span>
-                            <button
-                                type="button"
-                                class="cloud-primary-button cloud-compact-button cloud-pay-button"
-                                :disabled="orderBusy || !paymentConfigured || !selectedOfferId"
-                                data-action="checkout-offer"
-                                @click="startCheckout"
-                            >
-                                {{ orderBusy ? t('cloudPayCreating') : t('cloudPayNow') }}
-                            </button>
-                        </div>
-
-                        <div v-if="activeOrder && activeOrder.status === 'pending'" class="cloud-pending-order" data-pending-order="true">
-                            <div class="cloud-pending-head">
-                                <span class="cloud-pending-title">{{ t('cloudPendingOrderTitle') }} · {{ activeOrder.offerName }} · ¥{{ formatYuan(activeOrder.amountCents) }}</span>
-                                <span class="cloud-pending-no">{{ t('cloudOrderNoLabel') }}: {{ activeOrder.orderNo }}</span>
-                            </div>
-                            <div class="cloud-pending-actions">
-                                <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="reopenActiveCheckout">
-                                    {{ t('cloudReopenCashier') }}
-                                </button>
-                                <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" data-action="verify-paid" @click="verifyOrderNow">
-                                    {{ t('cloudPaidCheckNow') }}
-                                </button>
-                            </div>
-                        </div>
+                    <div class="cloud-tab-group cloud-manage-tabs" role="tablist">
+                        <button
+                            v-for="tab in visibleAccountTabs"
+                            :key="tab.key"
+                            type="button"
+                            class="cloud-tab"
+                            :class="{ active: activeAccountTabKey === tab.key }"
+                            :data-account-tab="tab.key"
+                            @click="selectAccountTab(tab.key)"
+                        >{{ t(tab.labelKey) }}</button>
                     </div>
 
-                    <div v-if="ordersSupported" class="cloud-section">
-                        <div class="cloud-section-head">
-                            <span class="cloud-section-title">{{ t('cloudOrdersTitle') }}</span>
-                            <button class="cloud-ghost-button" type="button" :disabled="ordersLoading" @click="refreshOrdersManually">
-                                {{ t('cloudOrdersRefresh') }}
-                            </button>
-                        </div>
-                        <div class="cloud-order-list" data-orders-list="true">
-                            <div v-if="recentOrders.length === 0" class="cloud-empty">{{ t('cloudOrdersEmpty') }}</div>
-                            <div v-for="order in recentOrders" :key="order.orderNo" class="cloud-order-row" :data-order-no="order.orderNo">
-                                <div class="cloud-order-main">
-                                    <div class="cloud-order-head">
-                                        <span class="cloud-order-name">{{ order.offerName || order.planId }}</span>
-                                        <span class="cloud-order-status" :class="'cloud-order-status-' + orderStatusTone(order)">{{ orderStatusText(order) }}</span>
+                    <div class="cloud-tab-panel" :data-active-tab="activeAccountTabKey">
+                        <div v-if="activeAccountTabKey === 'upgrade'" class="cloud-section cloud-tab-section" data-tab-panel="upgrade">
+                            <div class="cloud-section-head">
+                                <span class="cloud-section-title">{{ t('cloudUpgradeTitle') }}</span>
+                                <span class="cloud-section-note">{{ t('cloudUpgradeSubtitle') }}</span>
+                            </div>
+                            <div class="cloud-quota-guide" data-quota-guide="true">
+                                <span class="cloud-quota-guide-main">{{ upgradeQuotaSummary }}</span>
+                                <span v-if="recommendedGuideText" class="cloud-quota-guide-sub">{{ recommendedGuideText }}</span>
+                            </div>
+
+                            <div v-if="offers.length > 0" class="cloud-offer-grid">
+                                <button
+                                    v-for="offer in offers"
+                                    :key="offer.id"
+                                    type="button"
+                                    class="cloud-offer-card"
+                                    :class="{
+                                        selected: selectedOfferId === offer.id,
+                                        recommended: recommendedOfferId === offer.id,
+                                        'current-plan': isCurrentOffer(offer)
+                                    }"
+                                    :disabled="orderBusy"
+                                    :data-offer-id="offer.id"
+                                    :data-recommended="recommendedOfferId === offer.id ? 'true' : 'false'"
+                                    :data-current-plan="isCurrentOffer(offer) ? 'true' : 'false'"
+                                    @click="selectOffer(offer.id)"
+                                >
+                                    <div class="cloud-offer-top">
+                                        <span class="cloud-offer-name">{{ offer.name }}</span>
+                                        <span class="cloud-offer-price">¥{{ formatYuan(offer.amountCents) }}</span>
                                     </div>
-                                    <div class="cloud-order-meta">
-                                        <span class="cloud-order-no">{{ order.orderNo }}</span>
-                                        <span class="cloud-order-amount">¥{{ formatYuan(order.amountCents) }}</span>
-                                        <span>{{ formatOrderTime(order.createdAt) }}</span>
+                                    <div v-if="isCurrentOffer(offer) || recommendedOfferId === offer.id" class="cloud-offer-badges">
+                                        <span v-if="isCurrentOffer(offer)" class="cloud-offer-tag cloud-offer-tag-current">{{ t('quotaUxCurrentPlanTag') }}</span>
+                                        <span v-if="recommendedOfferId === offer.id" class="cloud-offer-tag cloud-offer-tag-recommended">{{ t('quotaUxRecommendedTag') }}</span>
                                     </div>
-                                    <div v-if="order.status === 'pending' && order.expiresAt" class="cloud-order-expiry">
-                                        {{ translateWithParams('cloudOrderExpiresAt', { time: formatOrderTime(order.expiresAt) }) }}
+                                    <div class="cloud-offer-meta">
+                                        <span>{{ offer.days }}{{ t('cloudOfferDaysUnit') }}</span>
+                                        <span>{{ offer.maxProfiles }}{{ t('cloudOfferProfilesUnit') }}</span>
+                                        <span>{{ offer.maxDevices }}{{ t('cloudOfferDevicesUnit') }}</span>
+                                        <span v-if="offer.storageQuotaMb > 0">{{ offer.storageQuotaMb }}MB {{ t('cloudOfferSyncUnit') }}</span>
                                     </div>
+                                </button>
+                            </div>
+                            <div v-else class="cloud-empty">{{ t('cloudNoOffers') }}</div>
+
+                            <div v-if="offers.length > 0" class="cloud-checkout-bar">
+                                <span v-if="!paymentConfigured" class="cloud-checkout-hint">{{ t('cloudPaymentNotReady') }}</span>
+                                <button
+                                    type="button"
+                                    class="cloud-primary-button cloud-compact-button cloud-pay-button"
+                                    :disabled="orderBusy || !paymentConfigured || !selectedOfferId"
+                                    data-action="checkout-offer"
+                                    @click="startCheckout"
+                                >
+                                    {{ orderBusy ? t('cloudPayCreating') : t('cloudPayNow') }}
+                                </button>
+                            </div>
+
+                            <div v-if="activeOrder && activeOrder.status === 'pending'" class="cloud-pending-order" data-pending-order="true">
+                                <div class="cloud-pending-head">
+                                    <span class="cloud-pending-title">{{ t('cloudPendingOrderTitle') }} · {{ activeOrder.offerName }} · ¥{{ formatYuan(activeOrder.amountCents) }}</span>
+                                    <span class="cloud-pending-no">{{ t('cloudOrderNoLabel') }}: {{ activeOrder.orderNo }}</span>
                                 </div>
-                                <div v-if="order.status === 'pending'" class="cloud-order-actions">
-                                    <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="openOrderCheckoutUrl(order.checkoutUrl)">
-                                        {{ t('cloudOrderReopenCheckout') }}
+                                <div class="cloud-pending-actions">
+                                    <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="reopenActiveCheckout">
+                                        {{ t('cloudReopenCashier') }}
                                     </button>
-                                    <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" @click="verifyOrderStatus(order.orderNo)">
-                                        {{ t('cloudOrderVerifyPaid') }}
+                                    <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" data-action="verify-paid" @click="verifyOrderNow">
+                                        {{ t('cloudPaidCheckNow') }}
                                     </button>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="cloud-section">
-                        <div class="cloud-section-title">{{ t('cloudRedeem') }}</div>
-                        <div class="cloud-inline-row">
-                            <input type="text" v-model="redeemCode" :disabled="busy" :placeholder="t('cloudRedeemPlaceholder')">
-                            <button class="cloud-primary-button cloud-compact-button" type="button" :disabled="busy || !redeemCode" @click="submitRedeem">
-                                {{ t('cloudRedeem') }}
-                            </button>
+                        <div v-else-if="activeAccountTabKey === 'orders' && ordersSupported" class="cloud-section cloud-tab-section" data-tab-panel="orders">
+                            <div class="cloud-section-head">
+                                <span class="cloud-section-title">{{ t('cloudOrdersTitle') }}</span>
+                                <button class="cloud-ghost-button" type="button" :disabled="ordersLoading" @click="refreshOrdersManually">
+                                    {{ t('cloudOrdersRefresh') }}
+                                </button>
+                            </div>
+                            <div class="cloud-order-list" data-orders-list="true">
+                                <div v-if="recentOrders.length === 0" class="cloud-empty">{{ t('cloudOrdersEmpty') }}</div>
+                                <div v-for="order in recentOrders" :key="order.orderNo" class="cloud-order-row" :data-order-no="order.orderNo">
+                                    <div class="cloud-order-main">
+                                        <div class="cloud-order-head">
+                                            <span class="cloud-order-name">{{ order.offerName || order.planId }}</span>
+                                            <span class="cloud-order-status" :class="'cloud-order-status-' + orderStatusTone(order)">{{ orderStatusText(order) }}</span>
+                                        </div>
+                                        <div class="cloud-order-meta">
+                                            <span class="cloud-order-no">{{ order.orderNo }}</span>
+                                            <span class="cloud-order-amount">¥{{ formatYuan(order.amountCents) }}</span>
+                                            <span>{{ formatOrderTime(order.createdAt) }}</span>
+                                        </div>
+                                        <div v-if="order.status === 'pending' && order.expiresAt" class="cloud-order-expiry">
+                                            {{ translateWithParams('cloudOrderExpiresAt', { time: formatOrderTime(order.expiresAt) }) }}
+                                        </div>
+                                    </div>
+                                    <div v-if="order.status === 'pending'" class="cloud-order-actions">
+                                        <button type="button" class="cloud-ghost-button" :disabled="orderBusy || checkoutOpening" @click="openOrderCheckoutUrl(order.checkoutUrl)">
+                                            {{ t('cloudOrderReopenCheckout') }}
+                                        </button>
+                                        <button type="button" class="cloud-primary-button cloud-compact-button" :disabled="checkingOrder" @click="verifyOrderStatus(order.orderNo)">
+                                            {{ t('cloudOrderVerifyPaid') }}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="cloud-section">
-                        <div class="cloud-section-head">
-                            <span class="cloud-section-title">{{ t('cloudDevices') }}</span>
-                            <div class="cloud-section-tools">
-                                <button class="cloud-ghost-button" type="button" :disabled="busy" @click="reloadDevices">
-                                    {{ t('cloudRefreshDevices') }}
-                                </button>
-                                <button class="cloud-ghost-button" type="button" :disabled="busy" @click="refreshEntitlement">
-                                    {{ t('cloudRefreshEntitlement') }}
-                                </button>
-                                <button class="cloud-ghost-button" type="button" :disabled="busy" @click="submitLogout">
-                                    {{ t('cloudLogout') }}
+                        <div v-else-if="activeAccountTabKey === 'redeem'" class="cloud-section cloud-tab-section" data-tab-panel="redeem">
+                            <div class="cloud-section-title">{{ t('cloudRedeem') }}</div>
+                            <div class="cloud-inline-row">
+                                <input type="text" v-model="redeemCode" :disabled="busy" :placeholder="t('cloudRedeemPlaceholder')">
+                                <button class="cloud-primary-button cloud-compact-button" type="button" :disabled="busy || !redeemCode" @click="submitRedeem">
+                                    {{ t('cloudRedeem') }}
                                 </button>
                             </div>
                         </div>
-                        <div class="cloud-device-list">
-                            <div v-if="activeDevices.length === 0" class="cloud-empty">{{ t('cloudNoDevices') }}</div>
-                            <div v-for="device in activeDevices" :key="device.deviceId" class="cloud-device-row">
-                                <div class="cloud-device-meta">
-                                    <div class="cloud-device-name">
-                                        {{ device.deviceName || device.deviceId }}
-                                        <span v-if="device.deviceId === deviceId" class="cloud-current-tag">{{ t('cloudCurrentDevice') }}</span>
-                                    </div>
-                                    <div class="cloud-device-sub">{{ device.os }} · {{ device.deviceId }}</div>
+
+                        <div v-else-if="activeAccountTabKey === 'devices'" class="cloud-section cloud-tab-section" data-tab-panel="devices">
+                            <div class="cloud-section-head">
+                                <span class="cloud-section-title">{{ t('cloudDevices') }}</span>
+                                <div class="cloud-section-tools">
+                                    <button class="cloud-ghost-button" type="button" :disabled="busy" @click="reloadDevices">
+                                        {{ t('cloudRefreshDevices') }}
+                                    </button>
+                                    <button class="cloud-ghost-button" type="button" :disabled="busy" @click="refreshEntitlement">
+                                        {{ t('cloudRefreshEntitlement') }}
+                                    </button>
                                 </div>
-                                <button class="cloud-ghost-button cloud-danger-button" type="button" :disabled="busy" @click="confirmRevoke(device)">
-                                    {{ t('cloudRevoke') }}
-                                </button>
+                            </div>
+                            <div class="cloud-device-list">
+                                <div v-if="activeDevices.length === 0" class="cloud-empty">{{ t('cloudNoDevices') }}</div>
+                                <div v-for="device in activeDevices" :key="device.deviceId" class="cloud-device-row">
+                                    <div class="cloud-device-meta">
+                                        <div class="cloud-device-name">
+                                            {{ device.deviceName || device.deviceId }}
+                                            <span v-if="device.deviceId === deviceId" class="cloud-current-tag">{{ t('cloudCurrentDevice') }}</span>
+                                        </div>
+                                        <div class="cloud-device-sub">{{ device.os }} · {{ device.deviceId }}</div>
+                                    </div>
+                                    <button class="cloud-ghost-button cloud-danger-button" type="button" :disabled="busy" @click="confirmRevoke(device)">
+                                        {{ t('cloudRevoke') }}
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -455,6 +483,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { buildQuotaSummaryText, pickRecommendedOffer } from '../utils/cloudGuard';
 
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
@@ -476,6 +505,8 @@ const password = ref('');
 const passwordVisible = ref(false);
 const redeemCode = ref('');
 const selectedOfferId = ref('');
+const activeAccountTab = ref('upgrade');
+const pendingRecommendedOfferId = ref('');
 const checkingOrder = ref(false);
 const ordersLoading = ref(false);
 const checkoutOpening = ref(false);
@@ -509,6 +540,65 @@ const userInitial = computed(() => (userEmail.value.charAt(0) || 'W').toUpperCas
 const secureStorageAvailable = computed(() => cloudAuthStore.state.secureStorageAvailable !== false);
 const currentProfileCount = computed(() => profileStore.profiles.length);
 const activeDevices = computed(() => cloudAuthStore.devices.filter((device) => device.revoked !== true));
+
+const visibleAccountTabs = computed(() => {
+    const tabs = [
+        { key: 'upgrade', labelKey: 'quotaUxTabUpgrade' },
+        { key: 'orders', labelKey: 'quotaUxTabOrders' },
+        { key: 'redeem', labelKey: 'quotaUxTabRedeem' },
+        { key: 'devices', labelKey: 'quotaUxTabDevices' }
+    ];
+    return tabs.filter((tab) => tab.key !== 'orders' || ordersSupported.value);
+});
+
+const activeAccountTabKey = computed(() => {
+    if (activeAccountTab.value === 'orders' && !ordersSupported.value) return 'upgrade';
+    const supportedKeys = visibleAccountTabs.value.map((tab) => tab.key);
+    return supportedKeys.includes(activeAccountTab.value) ? activeAccountTab.value : 'upgrade';
+});
+
+const upgradeRequiredProfiles = computed(() => {
+    const currentLimit = maxProfiles.value > 0 ? maxProfiles.value : currentProfileCount.value;
+    return Math.max(currentProfileCount.value + 1, currentLimit + 1);
+});
+
+const recommendedOffer = computed(() => {
+    const explicitOffer = pendingRecommendedOfferId.value
+        ? offers.value.find((offer) => offer.id === pendingRecommendedOfferId.value)
+        : null;
+    if (explicitOffer) return explicitOffer;
+    return pickRecommendedOffer(offers.value, upgradeRequiredProfiles.value);
+});
+
+const recommendedOfferId = computed(() => recommendedOffer.value?.id || '');
+
+const upgradeQuotaSummary = computed(() => buildQuotaSummaryText(
+    currentProfileCount.value,
+    maxProfiles.value,
+    recommendedOffer.value?.maxProfiles || 0
+));
+
+const recommendedGuideText = computed(() => {
+    if (!recommendedOffer.value) return '';
+    return translateWithParams('quotaUxRecommendedOffer', {
+        plan: recommendedOffer.value.name,
+        target: recommendedOffer.value.maxProfiles
+    });
+});
+
+function isCurrentOffer(offer) {
+    if (!offer) return false;
+    if (planId.value) return offer.planId === planId.value;
+    return Number(offer.maxProfiles) === maxProfiles.value;
+}
+
+function selectAccountTab(tabKey) {
+    if (tabKey === 'orders' && !ordersSupported.value) {
+        activeAccountTab.value = 'upgrade';
+        return;
+    }
+    activeAccountTab.value = tabKey;
+}
 
 const expiresText = computed(() => {
     const expiresAt = cloudAuthStore.state.entitlement?.expiresAt ?? cloudAuthStore.state.subscription?.expiresAt;
@@ -649,7 +739,16 @@ async function loadAvailableOffers() {
     const result = await cloudAuthStore.loadPlans();
     if (!result.ok) return;
     const list = cloudAuthStore.offers;
-    if (list.length > 0 && !list.some((item) => item.id === selectedOfferId.value)) {
+    if (list.length === 0) return;
+    const explicitOffer = pendingRecommendedOfferId.value
+        ? list.find((item) => item.id === pendingRecommendedOfferId.value)
+        : null;
+    const nextRecommended = explicitOffer || pickRecommendedOffer(list, upgradeRequiredProfiles.value);
+    if (nextRecommended) {
+        selectedOfferId.value = nextRecommended.id;
+        return;
+    }
+    if (!selectedOfferId.value || !list.some((item) => item.id === selectedOfferId.value)) {
         selectedOfferId.value = list[0].id;
     }
 }
@@ -841,6 +940,11 @@ watch(() => uiStore.cloudAccountModalVisible, async (visible) => {
     }
     setMessage('', 'info');
     passwordVisible.value = false;
+    const requestedTab = cloudAuthStore.accountModalTargetTab;
+    pendingRecommendedOfferId.value = cloudAuthStore.accountModalRecommendedOfferId || '';
+    activeAccountTab.value = requestedTab || 'upgrade';
+    selectedOfferId.value = '';
+    cloudAuthStore.clearAccountModalTarget();
     await cloudAuthStore.refreshState();
     await syncFromStore();
 });
@@ -898,7 +1002,7 @@ onUnmounted(() => {
 
 .cloud-card-manage {
     display: block;
-    width: 580px;
+    width: 620px;
     min-height: 0;
 }
 
@@ -1646,12 +1750,13 @@ onUnmounted(() => {
     flex-direction: column;
     max-height: 90vh;
     padding: 22px 24px 20px;
-    overflow-y: auto;
+    overflow: hidden;
     background: #FFFFFF;
 }
 
 .cloud-manage-head {
     display: flex;
+    flex-shrink: 0;
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
@@ -1660,6 +1765,7 @@ onUnmounted(() => {
 
 .cloud-identity {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 11px;
     padding: 12px 13px;
@@ -1717,8 +1823,97 @@ onUnmounted(() => {
     text-transform: uppercase;
 }
 
+#cloudAccountModal .cloud-logout-button {
+    flex-shrink: 0;
+}
+
+.cloud-manage-tabs {
+    display: flex;
+    flex-shrink: 0;
+    width: 100%;
+    margin-top: 12px;
+    box-sizing: border-box;
+}
+
+.cloud-manage-tabs .cloud-tab {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+}
+
+.cloud-tab-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin-top: 2px;
+    padding-right: 2px;
+}
+
+.cloud-tab-section {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: none;
+}
+
+.cloud-quota-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 9px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #DBEAFE;
+    background: #EFF6FF;
+}
+
+.cloud-quota-guide-main {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #1E3A8A;
+}
+
+.cloud-quota-guide-sub {
+    font-size: 10.5px;
+    color: #2563EB;
+}
+
+.cloud-offer-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.cloud-offer-tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.cloud-offer-tag-current {
+    background: #F1F5F9;
+    color: #475569;
+}
+
+.cloud-offer-tag-recommended {
+    background: #2468F2;
+    color: #FFFFFF;
+}
+
+#cloudAccountModal .cloud-offer-card.current-plan {
+    border-color: #CBD5E1;
+}
+
+#cloudAccountModal .cloud-offer-card.recommended {
+    border-color: #2468F2;
+    box-shadow: 0 0 0 2px rgba(36, 104, 242, 0.16);
+}
+
 .cloud-metrics {
     display: grid;
+    flex-shrink: 0;
     grid-template-columns: 1fr 1fr;
     gap: 9px;
     margin-top: 10px;
@@ -2098,6 +2293,7 @@ onUnmounted(() => {
 
 .cloud-auth-pane::-webkit-scrollbar,
 .cloud-manage-pane::-webkit-scrollbar,
+.cloud-tab-panel::-webkit-scrollbar,
 .cloud-device-list::-webkit-scrollbar,
 .cloud-order-list::-webkit-scrollbar {
     width: 6px;
@@ -2105,6 +2301,7 @@ onUnmounted(() => {
 
 .cloud-auth-pane::-webkit-scrollbar-thumb,
 .cloud-manage-pane::-webkit-scrollbar-thumb,
+.cloud-tab-panel::-webkit-scrollbar-thumb,
 .cloud-device-list::-webkit-scrollbar-thumb,
 .cloud-order-list::-webkit-scrollbar-thumb {
     background: #E2E8F0;

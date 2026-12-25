@@ -66,8 +66,6 @@ import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
-import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
-import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 
 const props = defineProps({
     profile: { type: Object, required: true },
@@ -119,11 +117,10 @@ async function handleOpen(allowIpDrift = false) {
     if (!requireLogin()) return;
     const result = await profileService.launch(props.profile.id, { allowIpDrift });
     if (result.success) return;
-    const ipGuardResult = resolveIpGuardError(result.message);
-    if (promptIpGuard(uiStore, ipGuardResult, () => handleOpen(true))) return;
-    const guardResult = resolveCloudGuardError(result.message);
-    if (promptCloudGuard(uiStore, guardResult)) return;
-    uiStore.showAlert(result.message);
+    uiStore.openSingleLaunchFailure(props.profile, {
+        rawMessage: result.message,
+        diagnostic: result.diagnostic || null
+    });
 }
 
 async function handleClose() {

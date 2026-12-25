@@ -128,97 +128,8 @@
                 </button>
             </div>
         </div>
-
-        <div v-if="profileStore.selectedCount > 0" class="batch-bar">
-            <div class="batch-info">
-                <span class="batch-count">{{ profileStore.selectedCount }}</span>
-                <span class="batch-text">{{ $t('batchSelected') }}</span>
-                <button class="batch-clear" @click="profileStore.clearSelection()">{{ $t('clearSelection') }}</button>
-            </div>
-            <div class="batch-actions">
-                <button class="primary" data-action="batch-launch" :disabled="batchBusy" @click="handleBatchLaunch">{{ $t('batchLaunch') }}</button>
-                <button class="outline" :disabled="batchBusy" @click="handleBatchStop">{{ $t('batchStop') }}</button>
-                <button class="outline" :disabled="batchBusy" @click="handleBatchExportCookies">{{ $t('batchExportCookies') }}</button>
-                <button class="soft-danger" :disabled="batchBusy" @click="handleBatchDelete">{{ $t('batchDelete') }}</button>
-            </div>
-        </div>
     </div>
 
-    <teleport to="body">
-        <div v-if="batchLaunchReport" id="batchLaunchResultModal" class="modal-overlay active batch-launch-overlay" @mousedown.self="closeBatchLaunchReport">
-            <div class="modal-content batch-launch-modal">
-                <div class="modal-header batch-launch-header">
-                    <span>{{ batchLaunchTitle }}</span>
-                    <button type="button" class="batch-modal-close" :disabled="batchBusy" @click="closeBatchLaunchReport">✕</button>
-                </div>
-
-                <div class="batch-launch-summary">
-                    <span class="batch-summary-pill">
-                        <span>{{ $t('batchLaunchTotalLabel') }}</span>
-                        <span class="batch-summary-num">{{ batchLaunchReport.totalCount }}</span>
-                    </span>
-                    <span class="batch-summary-pill success">
-                        <span>{{ $t('batchLaunchSucceededLabel') }}</span>
-                        <span class="batch-summary-num">{{ batchLaunchReport.succeededIds.length }}</span>
-                    </span>
-                    <span class="batch-summary-pill danger">
-                        <span>{{ $t('batchLaunchFailedLabel') }}</span>
-                        <span class="batch-summary-num">{{ batchLaunchReport.failedItems.length }}</span>
-                    </span>
-                    <span v-if="batchLaunchReport.attemptCount > 1" class="batch-summary-pill">
-                        <span>{{ $t('batchLaunchRetryCountLabel') }}</span>
-                        <span class="batch-summary-num">{{ batchLaunchReport.attemptCount }}</span>
-                    </span>
-                </div>
-
-                <p class="batch-launch-hint">{{ $t('batchLaunchRetryHint') }}</p>
-
-                <div class="batch-launch-list">
-                    <div v-for="item in batchLaunchDisplayItems" :key="item.id" class="batch-failure-item">
-                        <div class="batch-failure-head">
-                            <div class="batch-failure-identity">
-                                <span class="batch-item-name" :title="item.name">{{ item.name }}</span>
-                                <span class="batch-item-id">#{{ item.shortId }}</span>
-                            </div>
-                            <button
-                                v-if="item.actionType"
-                                type="button"
-                                class="outline batch-item-action"
-                                :data-item-action="item.actionType"
-                                :disabled="batchBusy"
-                                @click="handleBatchFailureAction(item)"
-                            >
-                                {{ item.actionLabel }}
-                            </button>
-                        </div>
-                        <div class="batch-failure-row">
-                            <span class="batch-failure-label">{{ $t('batchLaunchReasonLabel') }}</span>
-                            <span class="batch-failure-text reason">{{ item.reason }}</span>
-                        </div>
-                        <div class="batch-failure-row">
-                            <span class="batch-failure-label">{{ $t('batchLaunchNextStepLabel') }}</span>
-                            <span class="batch-failure-text next-step">{{ item.nextStep }}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="modal-footer batch-launch-footer">
-                    <button type="button" class="outline" data-action="close-batch-report" :disabled="batchBusy" @click="closeBatchLaunchReport">
-                        {{ $t('btnClose') }}
-                    </button>
-                    <button
-                        type="button"
-                        class="primary"
-                        data-action="retry-failed"
-                        :disabled="batchBusy || batchLaunchReport.failedItems.length === 0"
-                        @click="handleRetryFailedLaunches"
-                    >
-                        {{ batchBusy ? $t('batchLaunchRetrying') : `${$t('batchLaunchRetryFailed')} (${batchLaunchReport.failedItems.length})` }}
-                    </button>
-                </div>
-            </div>
-        </div>
-    </teleport>
 </template>
 
 <script setup>
@@ -227,36 +138,20 @@ import { useUIStore } from '../store/useUIStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
-import { useSettingsStore } from '../store/useSettingsStore';
 import { settingService } from '../services/setting.service';
 import { profileService } from '../services/profile.service';
-import { buildBatchLaunchDisplayItems, mergeBatchLaunchReport } from '../utils/batchLaunch';
 
 const uiStore = useUIStore();
 const proxyStore = useProxyStore();
 const profileStore = useProfileStore();
 const cloudAuthStore = useCloudAuthStore();
-const settingsStore = useSettingsStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
 const searchText = ref(profileStore.searchText);
 const searchInputRef = ref(null);
 const transferMenuVisible = ref(false);
-const batchBusy = ref(false);
-const batchLaunchReport = ref(null);
 const refreshingProfiles = ref(false);
-
-const batchLaunchDisplayItems = computed(() =>
-    buildBatchLaunchDisplayItems(batchLaunchReport.value, profileStore.profiles, translate)
-);
-
-const batchLaunchTitle = computed(() => {
-    if (!batchLaunchReport.value) return '';
-    return batchLaunchReport.value.succeededIds.length > 0
-        ? translate('batchLaunchPartialTitle')
-        : translate('batchLaunchFailedTitle');
-});
 
 const selectedTag = computed({
     get: () => profileStore.selectedTag,
@@ -347,6 +242,7 @@ async function handleImportBackup() {
     if (!filePath) return;
 
     uiStore.openPasswordModal(translate('inputBackupPassword'), false, async (password) => {
+        uiStore.setProgressTask('import');
         uiStore.progressTitle = translate('importingMsg');
         uiStore.progressWarn = translate('importingWarn');
         uiStore.progressPercent = 0;
@@ -370,6 +266,7 @@ async function handleImportBackup() {
 
             setTimeout(() => {
                 uiStore.progressModalVisible = false;
+                uiStore.setProgressTask('');
                 if (result && result.success) {
                     uiStore.showAlert(translate('importSuccess'));
                     setTimeout(() => location.reload(), 1500);
@@ -380,6 +277,7 @@ async function handleImportBackup() {
         } catch (error) {
             clearInterval(progressTimer);
             uiStore.progressModalVisible = false;
+            uiStore.setProgressTask('');
             uiStore.showAlert(`${translate('importError')}${error.message || ''}`);
         }
     });
@@ -398,130 +296,6 @@ async function handleImportYaml() {
     } catch (error) {
         uiStore.showAlert(`${translate('importError')}${error.message || ''}`);
     }
-}
-
-async function executeBatchLaunch(rawIds, previousReport = null) {
-    if (batchBusy.value) return;
-    if (!requireLogin()) return;
-    const targetIds = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).filter(Boolean)));
-    if (targetIds.length === 0) return;
-
-    const nameById = new Map(profileStore.profiles.map(profile => [profile.id, profile.name]));
-    batchBusy.value = true;
-    try {
-        const results = await profileService.launchBatch(targetIds);
-        const nextReport = mergeBatchLaunchReport(previousReport, targetIds, results, nameById);
-        await profileStore.loadProfiles();
-        if (nextReport.failedItems.length === 0) {
-            batchLaunchReport.value = null;
-            if (previousReport) {
-                uiStore.showAlert(`${translate('batchLaunchRecoveredSummary')}: ${nextReport.totalCount}/${nextReport.totalCount} (${translate('batchLaunchRetriedSucceededLabel')}: ${nextReport.lastAttemptSucceeded})`);
-            } else {
-                uiStore.showAlert(`${translate('batchLaunch')} OK: ${nextReport.totalCount}`);
-            }
-            return;
-        }
-        batchLaunchReport.value = nextReport;
-    } catch (error) {
-        uiStore.showAlert(error?.message || String(error));
-    } finally {
-        batchBusy.value = false;
-    }
-}
-
-async function handleBatchLaunch() {
-    await executeBatchLaunch(profileStore.selectedIds, null);
-}
-
-async function handleRetryFailedLaunches() {
-    const currentReport = batchLaunchReport.value;
-    if (!currentReport || currentReport.failedItems.length === 0) return;
-    const retryIds = currentReport.failedItems.map(item => item.id);
-    await executeBatchLaunch(retryIds, currentReport);
-}
-
-function closeBatchLaunchReport() {
-    if (batchBusy.value) return;
-    batchLaunchReport.value = null;
-}
-
-function handleBatchFailureAction(item) {
-    if (batchBusy.value || !item?.actionType) return;
-    if (item.actionType === 'open-account') {
-        uiStore.openCloudAccount();
-        return;
-    }
-    if (item.actionType === 'edit-profile') {
-        uiStore.openEditModal(item.id);
-        return;
-    }
-    if (item.actionType === 'open-kernel-settings') {
-        settingsStore.setTab('advanced');
-        uiStore.openSettings();
-    }
-}
-
-async function handleBatchStop() {
-    if (batchBusy.value) return;
-    const ids = [...profileStore.selectedIds];
-    if (ids.length === 0) return;
-
-    batchBusy.value = true;
-    try {
-        const result = await profileService.stopBatch(ids);
-        await profileStore.loadProfiles();
-        uiStore.showAlert(`${translate('batchStop')} OK: ${result?.stoppedCount || 0}`);
-    } catch (error) {
-        uiStore.showAlert(`${translate('msgUpdateFailed')} ${error.message || error}`);
-    } finally {
-        batchBusy.value = false;
-    }
-}
-
-async function handleBatchExportCookies() {
-    if (batchBusy.value) return;
-    const ids = [...profileStore.selectedIds];
-    if (ids.length === 0) return;
-
-    batchBusy.value = true;
-    try {
-        const bundle = {};
-        for (const id of ids) {
-            const result = await profileService.exportCookies(id, 'json');
-            const parsed = JSON.parse(result?.content || '[]');
-            bundle[id] = Array.isArray(parsed) ? parsed : [];
-        }
-        const content = JSON.stringify(bundle, null, 2);
-        const blobUrl = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = `waimao-cookies-${Date.now()}.json`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-        uiStore.showAlert(translate('cookieExportSuccess'));
-    } catch (error) {
-        uiStore.showAlert(`${translate('cookieExportFailed')} ${error.message || error}`);
-    } finally {
-        batchBusy.value = false;
-    }
-}
-
-function handleBatchDelete() {
-    const ids = [...profileStore.selectedIds];
-    if (ids.length === 0) return;
-    uiStore.showConfirm(`${translate('batchDeleteConfirm')} (${ids.length})`, async () => {
-        const results = await profileService.deleteBatch(ids);
-        const failedCount = results.filter(item => !item.success).length;
-        await profileStore.loadProfiles();
-        profileStore.clearSelection();
-        if (failedCount > 0) {
-            uiStore.showAlert(`${translate('batchDelete')} ${results.length - failedCount}/${results.length}, ${translate('msgUpdateFailed')} ${failedCount}`);
-        } else {
-            uiStore.showAlert(`${translate('batchDelete')} OK: ${results.length}`);
-        }
-    });
 }
 
 function handleDocumentPointerDown(event) {
@@ -545,20 +319,17 @@ function hasOtherActiveModal() {
         uiStore.cloudAccountModalVisible,
         uiStore.cookieImportModalVisible,
         uiStore.fingerprintCheckModalVisible,
-        uiStore.progressModalVisible
+        uiStore.progressModalVisible,
+        uiStore.launchFailureModalVisible
     ];
     return modalFlags.some(Boolean);
 }
 
 function hasActiveModal() {
-    return hasOtherActiveModal() || Boolean(batchLaunchReport.value);
+    return hasOtherActiveModal();
 }
 
 function handleSearchShortcut(event) {
-    if (event.key === 'Escape' && batchLaunchReport.value && !batchBusy.value && !hasOtherActiveModal()) {
-        closeBatchLaunchReport();
-        return;
-    }
     if (!event.ctrlKey && !event.metaKey) return;
     if (String(event.key || '').toLowerCase() !== 'k') return;
     if (hasActiveModal()) return;
@@ -977,87 +748,6 @@ onUnmounted(() => {
     to {
         transform: rotate(360deg);
     }
-}
-
-.batch-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 7px 10px;
-    background: #F2F7FF;
-    border: 1px solid #D6E4FF;
-    border-radius: 8px;
-    animation: batchBarSlideIn 170ms var(--ease-smooth) both;
-}
-
-@keyframes batchBarSlideIn {
-    from {
-        opacity: 0;
-        transform: translateY(-4px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.batch-info {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-}
-
-.batch-count {
-    width: 20px;
-    height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    font-weight: 700;
-    color: #FFFFFF;
-    background: #2468F2;
-    border-radius: 5px;
-}
-
-.batch-text {
-    font-size: 12px;
-    font-weight: 600;
-    color: #10337A;
-    white-space: nowrap;
-}
-
-.batch-clear {
-    height: 22px;
-    padding: 0 6px;
-    font-size: 11px;
-    color: var(--accent);
-    background: transparent;
-    border: none;
-}
-
-.batch-clear:hover:not(:disabled) {
-    background: #E2ECFF;
-    border: none;
-}
-
-.batch-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-}
-
-.batch-actions button {
-    height: 26px;
-    padding: 0 10px;
-    font-size: 11.5px;
-    white-space: nowrap;
 }
 
 .batch-launch-overlay {

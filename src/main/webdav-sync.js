@@ -7,16 +7,46 @@ const { PlatformR2Store, ByocR2Store } = require('./r2-store');
 const { SyncRevisions, planSync, mapConcurrent } = require('./sync-revisions');
 
 const SYNC_PROVIDERS = ['webdav', 'platform-r2', 'byoc-r2'];
+const SYNC_PHASES = ['idle', 'syncing', 'success', 'conflict', 'error', 'unauthenticated'];
+const LOCAL_BACKUP_FOLDER = 'backups';
+const ERROR_DETAIL_LIMIT = 240;
 const uuid = () => crypto.randomUUID();
 const baseline = versions => ({ revision: versions[0].id, heads: versions.map(version => version.id).sort(), hash: versions[0].hash });
 
+function sanitizeErrorDetail(detail) {
+    const text = String(detail ?? '').replace(/[\r\n\t]+/g, ' ').trim();
+    if (!text) return '';
+    return text
+        .replace(/https?:\/\/[^\s]+/gi, '[url]')
+        .replace(/(?:[A-Za-z]:\\|\/(?:home|Users|root)\/)[^\s]+/g, '[path]')
+        .replace(/\/\/[^@\s]+@/g, '//[redacted]@')
+        .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+        .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[token]')
+        .slice(0, ERROR_DETAIL_LIMIT);
+}
+
+function normalizeBusyProfiles(list) {
+    const seen = new Set();
+    const result = [];
+    for (const item of Array.isArray(list) ? list : []) {
+        const id = String(typeof item === 'string' ? item : item?.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const name = String(typeof item === 'string' ? '' : item?.name || '').trim();
+        result.push({ id, name: name || id });
+    }
+    return result;
+}
+
 class WebDavSync {
-    constructor({ directory, safeStorage, cloudAuth, readSnapshot, applyRecords, notify = () => {}, fetchImpl }) {
+    constructor({ directory, safeStorage, cloudAuth, readSnapshot, applyRecords, readBusyProfiles, notify = () => {}, fetchImpl }) {
         this.directory = directory;
         this.safeStorage = safeStorage;
         this.cloudAuth = cloudAuth;
         this.readSnapshot = readSnapshot;
         this.applyRecords = applyRecords;
+        this.readBusyProfiles = readBusyProfiles;
         this.notify = notify;
         this.fetchImpl = fetchImpl;
         this.state = { deviceId: uuid(), bases: {}, lastSync: null };
@@ -27,10 +57,15 @@ class WebDavSync {
         this.credentials = null;
         this.connectionSaved = false;
         this.secureStorageAvailable = false;
-        this.status = { phase: 'idle', error: '', detail: '', conflicts: 0, deferred: 0 };
+        this.status = {
+            phase: 'idle', stage: 'idle', error: '', errorDetail: '', conflicts: 0, conflictCount: 0,
+            deferred: 0, busyProfiles: [], origin: 'manual', lastLocalBackup: null
+        };
         this.plan = null;
         this.busy = false;
         this.timer = null;
+        this.busyProfiles = [];
+        this.lastLocalBackup = null;
     }
 
     canRemember() {
@@ -64,7 +99,9 @@ class WebDavSync {
             this.connectionSaved = this.isConnectionConfigured();
             if (stored.credentials && this.canRemember()) {
                 try { this.credentials = JSON.parse(await this.safeStorage.decryptStringAsync(Buffer.from(stored.credentials, 'base64'))); }
-                catch { this.status.error = 'syncUnlockRequired'; }
+                catch {
+                    this.status = { ...this.status, phase: 'unauthenticated', stage: 'error', error: 'syncUnlockRequired', errorDetail: '' };
+                }
             }
         }
         const stateFile = path.join(this.directory, 'state-v3.json');
@@ -81,15 +118,70 @@ class WebDavSync {
     }
 
     getStatus() {
+        const conflictCount = Math.max(0, Number(this.status.conflictCount ?? this.status.conflicts ?? 0) || 0);
         return {
             config: { ...this.config }, canRemember: this.canRemember(), unlocked: !!this.credentials,
-            configured: this.connectionSaved, lastSync: this.state.lastSync, ...this.status, busy: this.busy
+            configured: this.connectionSaved, lastSync: this.state.lastSync, ...this.status,
+            phase: SYNC_PHASES.includes(this.status.phase) ? this.status.phase : 'idle',
+            errorDetail: sanitizeErrorDetail(this.status.errorDetail),
+            conflicts: conflictCount, conflictCount,
+            busyProfiles: normalizeBusyProfiles(this.status.busyProfiles),
+            busy: this.busy
         };
     }
 
     setStatus(patch) {
-        Object.assign(this.status, patch);
+        const next = { ...patch };
+        if (Object.prototype.hasOwnProperty.call(next, 'conflicts') && !Object.prototype.hasOwnProperty.call(next, 'conflictCount')) {
+            next.conflictCount = next.conflicts;
+        }
+        if (Object.prototype.hasOwnProperty.call(next, 'conflictCount')) {
+            next.conflictCount = Math.max(0, Number(next.conflictCount) || 0);
+            next.conflicts = next.conflictCount;
+        }
+        if (Object.prototype.hasOwnProperty.call(next, 'errorDetail')) next.errorDetail = sanitizeErrorDetail(next.errorDetail);
+        if (Object.prototype.hasOwnProperty.call(next, 'busyProfiles')) next.busyProfiles = normalizeBusyProfiles(next.busyProfiles);
+        if (Object.prototype.hasOwnProperty.call(next, 'phase') && !SYNC_PHASES.includes(next.phase)) next.phase = 'idle';
+        Object.assign(this.status, next);
         this.notify(this.getStatus());
+    }
+
+    applySnapshotBusy(snapshot) {
+        const raw = Array.isArray(snapshot?.busyProfiles)
+            ? snapshot.busyProfiles
+            : (Array.isArray(snapshot?.busy) ? snapshot.busy : [])
+                .filter(key => typeof key === 'string' && key.startsWith('profile:'))
+                .map(key => ({ id: key.slice(8), name: '' }));
+        this.busyProfiles = normalizeBusyProfiles(raw);
+        return this.busyProfiles;
+    }
+
+    async collectBusyProfiles() {
+        try {
+            if (typeof this.readBusyProfiles === 'function') {
+                return normalizeBusyProfiles(await this.readBusyProfiles());
+            }
+            if (typeof this.readSnapshot === 'function') {
+                return normalizeBusyProfiles(this.applySnapshotBusy(await this.readSnapshot()));
+            }
+        } catch { }
+        return this.busyProfiles;
+    }
+
+    async writeLocalBackup(records) {
+        const passphrase = this.credentials?.passphrase;
+        if (typeof passphrase !== 'string' || passphrase.length < 12) throw syncError('syncUnlockRequired');
+        const secret = await deriveSyncKey(passphrase);
+        const createdAt = Date.now();
+        const buffer = await encryptSyncData({ version: 1, kind: 'backup', records, createdAt }, secret);
+        const directory = path.join(this.directory, LOCAL_BACKUP_FOLDER);
+        await fs.ensureDir(directory);
+        const file = `local-backup-${createdAt}-${uuid().slice(0, 8)}.gksync`;
+        const target = path.join(directory, file);
+        await fs.writeFile(target, buffer, { mode: 0o600 });
+        const backup = { file, at: createdAt, recordCount: Object.keys(records).length };
+        this.lastLocalBackup = backup;
+        return backup;
     }
 
     async atomicJson(name, value) {
@@ -138,7 +230,7 @@ class WebDavSync {
             this.importPlan = null;
             this.connectionTested = false;
             this.revisions = null;
-            this.setStatus({ phase: 'idle', error: '', detail: '' });
+            this.setStatus({ phase: 'idle', stage: 'idle', error: '', errorDetail: '', conflicts: 0, conflictCount: 0, deferred: 0, busyProfiles: [] });
         });
         this.schedule();
         return this.getStatus();
@@ -160,7 +252,7 @@ class WebDavSync {
             this.connectionSaved = false;
             this.connectionTested = false;
             this.revisions = null;
-            this.setStatus({ phase: 'disconnected', conflicts: 0, deferred: 0 });
+            this.setStatus({ phase: 'idle', stage: 'disconnected', error: '', errorDetail: '', conflicts: 0, conflictCount: 0, deferred: 0, busyProfiles: [] });
         });
         return this.getStatus();
     }
@@ -169,7 +261,7 @@ class WebDavSync {
         if (this.busy) throw syncError('syncBusy');
         if (this.plan?.id === id) this.plan = null;
         if (this.importPlan?.id === id) this.importPlan = null;
-        this.setStatus({ phase: 'idle' });
+        this.setStatus({ phase: 'idle', stage: 'idle', error: '', errorDetail: '', conflicts: 0, conflictCount: 0, deferred: 0 });
         this.schedule();
     }
 
@@ -190,13 +282,24 @@ class WebDavSync {
         return this.revisions.store;
     }
 
-    async operation(task) {
+    async operation(task, origin = 'manual') {
         if (this.busy) throw syncError('syncBusy');
         this.busy = true;
-        this.setStatus({ phase: 'working', error: '', detail: '' });
+        this.setStatus({ phase: 'syncing', stage: 'working', error: '', errorDetail: '', origin, busyProfiles: this.busyProfiles });
         try { return await task(); }
         catch (error) {
-            this.setStatus({ phase: 'error', error: error.code?.startsWith('sync') ? error.code : 'syncLocalError', detail: error.detail || '' });
+            const code = error.code?.startsWith('sync') ? error.code : 'syncLocalError';
+            const busyError = code === 'syncProfilesBusy' || code === 'syncInitialProfilesBusy';
+            const busyProfiles = busyError ? await this.collectBusyProfiles() : this.busyProfiles;
+            const unauthenticated = code === 'syncAuthError' || code === 'syncUnlockRequired';
+            this.setStatus({
+                phase: unauthenticated ? 'unauthenticated' : 'error',
+                stage: 'error',
+                error: code,
+                errorDetail: error.detail || '',
+                busyProfiles,
+                origin
+            });
             throw error;
         } finally { this.busy = false; this.notify(this.getStatus()); }
     }
@@ -206,7 +309,7 @@ class WebDavSync {
             await this.store().test();
             await this.revisions.read(this.state);
             this.connectionTested = true;
-            this.setStatus({ phase: 'connected' });
+            this.setStatus({ phase: 'success', stage: 'connected', error: '', errorDetail: '', conflicts: 0, conflictCount: 0 });
             return this.getStatus();
         });
     }
@@ -218,12 +321,28 @@ class WebDavSync {
         await store.mkdir();
         const graph = await this.revisions.read(this.state);
         const local = await this.readSnapshot();
+        this.applySnapshotBusy(local);
         const remoteEmpty = Object.keys(graph.entries).length === 0;
         if (remoteEmpty && local.busy.length) throw syncError('syncInitialProfilesBusy');
         const rows = planSync(local, graph, this.state.bases);
+        const conflicts = rows.filter(row => row.action === 'conflict').length;
+        const deferred = rows.filter(row => row.action === 'deferred').length;
         this.plan = { id: uuid(), graph, rows, local, store, remoteEmpty };
-        this.setStatus({ phase: 'preview', conflicts: rows.filter(row => row.action === 'conflict').length, deferred: rows.filter(row => row.action === 'deferred').length });
-        return { id: this.plan.id, rows, remoteEmpty, profileCount: Object.keys(local.records).filter(key => key.startsWith('profile:')).length };
+        this.setStatus({
+            phase: conflicts ? 'conflict' : 'idle',
+            stage: 'preview',
+            error: '',
+            errorDetail: '',
+            conflicts,
+            conflictCount: conflicts,
+            deferred,
+            busyProfiles: this.busyProfiles
+        });
+        return {
+            id: this.plan.id, rows, remoteEmpty,
+            profileCount: Object.keys(local.records).filter(key => key.startsWith('profile:')).length,
+            conflicts, deferred, busyProfiles: this.busyProfiles
+        };
     }
 
     async preview() { return this.operation(() => this.makePlan()); }
@@ -241,11 +360,13 @@ class WebDavSync {
         const plan = this.plan;
         if (!plan || plan.id !== planId) throw syncError('syncPlanExpired');
         const latest = await this.readSnapshot();
+        this.applySnapshotBusy(latest);
         if (plan.remoteEmpty) {
             if (latest.busy.length) throw syncError('syncInitialProfilesBusy');
             if (contentHash(latest.records) !== contentHash(plan.local.records)) throw syncError('syncPlanExpired');
         }
         const uploads = new Map(), downloads = [], accepted = new Map(), selectedRemotes = new Map();
+        const overwrittenKeys = new Set();
         let unresolvedBranches = false;
         for (const row of plan.rows) {
             let action = row.action;
@@ -268,6 +389,7 @@ class WebDavSync {
             if ((record ? contentHash(record) : null) !== row.hash) throw syncError('syncPlanExpired');
             if (action === 'download') {
                 if (!selected) throw syncError('syncInvalidData');
+                if (record !== undefined) overwrittenKeys.add(row.key);
                 record = await this.getRemoteRecord(plan, row.key, selected);
                 downloads.push({ key: row.key, record, expectedHash: row.hash });
                 selectedRemotes.set(row.key, selected);
@@ -280,6 +402,8 @@ class WebDavSync {
         }
         const shouldPublish = uploads.size > 0 || downloads.length > 0 && plan.graph.heads.length > 1;
         if (shouldPublish && unresolvedBranches) throw syncError('syncResolveBranches');
+        let localBackup = null;
+        if (overwrittenKeys.size > 0) localBackup = await this.writeLocalBackup(latest.records);
         const records = {};
         if (shouldPublish) {
             await mapConcurrent(plan.rows, async row => {
@@ -306,10 +430,21 @@ class WebDavSync {
         await this.atomicJson('state-v3.json', this.state);
         if (published) await this.revisions.prune(confirmed);
         const remaining = await this.readSnapshot();
+        this.applySnapshotBusy(remaining);
         const conflicts = planSync(remaining, confirmed, this.state.bases).filter(row => row.action === 'conflict').length;
         this.plan = null;
-        this.setStatus({ phase: conflicts ? 'conflict' : 'synced', conflicts, deferred: remaining.busy.length });
-        return { uploaded: uploads.size, downloaded: downloads.length, conflicts, deferred: remaining.busy.length };
+        this.setStatus({
+            phase: conflicts ? 'conflict' : 'success',
+            stage: 'synced',
+            error: '',
+            errorDetail: '',
+            conflicts,
+            conflictCount: conflicts,
+            deferred: remaining.busy.length,
+            busyProfiles: this.busyProfiles,
+            lastLocalBackup: localBackup || this.lastLocalBackup
+        });
+        return { uploaded: uploads.size, downloaded: downloads.length, conflicts, deferred: remaining.busy.length, localBackup, backupFile: localBackup?.file || '' };
     }
 
     async sync(planId, choices) { return this.operation(() => this.execute(planId, choices)); }
@@ -324,10 +459,10 @@ class WebDavSync {
             this.operation(async () => {
                 try {
                     const plan = await this.makePlan();
-                    if (plan.remoteEmpty) { this.setStatus({ phase: 'idle' }); return; }
+                    if (plan.remoteEmpty) { this.setStatus({ phase: 'idle', stage: 'idle' }); return; }
                     return await this.execute(plan.id);
                 } finally { this.plan = null; }
-            }).catch(() => {});
+            }, 'auto').catch(() => {});
         }, 2500);
         this.timer.unref?.();
     }
@@ -341,7 +476,7 @@ class WebDavSync {
                 id: version.id, at: version.at, device: version.device, current: graph.heads.some(head => head.id === version.id),
                 profileCount: Object.keys(version.records).filter(key => key.startsWith('profile:')).length
             }));
-            this.setStatus({ phase: 'idle' });
+            this.setStatus({ phase: 'idle', stage: 'idle', error: '', errorDetail: '' });
             return versions;
         });
     }
@@ -358,12 +493,16 @@ class WebDavSync {
                 const changes = Object.entries(records).map(([key, record]) => ({
                     key, record, expectedHash: plan.local.records[key] ? contentHash(plan.local.records[key]) : null
                 }));
+                const localBackup = Object.keys(plan.local.records).length ? await this.writeLocalBackup(plan.local.records) : null;
                 await this.applyRecords(changes);
-                // Restoring an older batch is a local change against the latest cloud baselines.
                 for (const key of Object.keys(version.records)) this.state.bases[key] = baseline([plan.graph.entries[key].heads[0]]);
                 await this.atomicJson('state-v3.json', this.state);
-                this.setStatus({ phase: 'restored' });
-                return this.getStatus();
+                this.setStatus({
+                    phase: 'success', stage: 'restored', error: '', errorDetail: '',
+                    conflicts: 0, conflictCount: 0, busyProfiles: this.busyProfiles,
+                    lastLocalBackup: localBackup || this.lastLocalBackup
+                });
+                return { ...this.getStatus(), localBackup };
             } finally { this.plan = null; }
         });
     }
@@ -372,9 +511,10 @@ class WebDavSync {
         return this.operation(async () => {
             const secret = await deriveSyncKey(passphrase || this.credentials?.passphrase);
             const snapshot = await this.readSnapshot();
+            this.applySnapshotBusy(snapshot);
             if (snapshot.busy.length) throw syncError('syncProfilesBusy');
             const buffer = await encryptSyncData({ version: 1, kind: 'backup', records: snapshot.records, createdAt: Date.now() }, secret);
-            this.setStatus({ phase: 'exported' });
+            this.setStatus({ phase: 'success', stage: 'exported', error: '', errorDetail: '', busyProfiles: this.busyProfiles });
             return buffer;
         });
     }
@@ -387,15 +527,21 @@ class WebDavSync {
             const { data } = await decryptSyncData(buffer, password);
             if (data?.version !== 1 || data.kind !== 'backup' || !data.records || typeof data.records !== 'object' || Array.isArray(data.records)) throw syncError('syncInvalidData');
             const local = await this.readSnapshot();
+            this.applySnapshotBusy(local);
             const rows = Object.entries(data.records).map(([key, record]) => {
                 validateRecord(record, key);
                 const hash = local.records[key] ? contentHash(local.records[key]) : null;
                 const action = local.busy.includes(key) ? 'deferred' : hash === contentHash(record) ? 'unchanged' : hash ? 'conflict' : 'download';
                 return { key, name: record.profile?.name || '', action, hash };
             });
+            const conflicts = rows.filter(row => row.action === 'conflict').length;
+            const deferred = rows.filter(row => row.action === 'deferred').length;
             this.importPlan = { id: uuid(), rows, records: data.records };
-            this.setStatus({ phase: 'preview' });
-            return { id: this.importPlan.id, rows, source: 'file' };
+            this.setStatus({
+                phase: conflicts ? 'conflict' : 'idle', stage: 'preview', error: '', errorDetail: '',
+                conflicts, conflictCount: conflicts, deferred, busyProfiles: this.busyProfiles
+            });
+            return { id: this.importPlan.id, rows, source: 'file', conflicts, deferred, busyProfiles: this.busyProfiles };
         });
     }
 
@@ -405,12 +551,20 @@ class WebDavSync {
             if (!plan || plan.id !== id) throw syncError('syncPlanExpired');
             const changes = plan.rows.filter(row => row.action === 'download' && choices[row.key] !== 'skip' || row.action === 'conflict' && choices[row.key] === 'download')
                 .map(row => ({ key: row.key, record: plan.records[row.key], expectedHash: row.hash }));
+            const current = await this.readSnapshot();
+            this.applySnapshotBusy(current);
+            const overwritesLocal = plan.rows.some(row => row.action === 'conflict' && choices[row.key] === 'download' && row.hash);
+            const localBackup = overwritesLocal ? await this.writeLocalBackup(current.records) : null;
             await this.applyRecords(changes);
             this.importPlan = null;
-            this.setStatus({ phase: 'imported' });
-            return { downloaded: changes.length };
+            this.setStatus({
+                phase: 'success', stage: 'imported', error: '', errorDetail: '',
+                conflicts: 0, conflictCount: 0, busyProfiles: this.busyProfiles,
+                lastLocalBackup: localBackup || this.lastLocalBackup
+            });
+            return { downloaded: changes.length, localBackup, backupFile: localBackup?.file || '' };
         });
     }
 }
 
-module.exports = { WebDavStore, WebDavSync, planSync };
+module.exports = { WebDavStore, WebDavSync, planSync, sanitizeErrorDetail, normalizeBusyProfiles };

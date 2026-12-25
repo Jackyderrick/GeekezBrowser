@@ -1,4 +1,5 @@
 import { ipcService } from './ipc.service';
+import { parseLaunchFailureMessage } from '../utils/batchLaunch';
 
 function resolveActiveLanguage() {
     const stored = window.curLang || localStorage.getItem('geekez_lang');
@@ -31,7 +32,12 @@ export const profileService = {
             );
             return { success: true, message: message || '' };
         } catch (error) {
-            return { success: false, message: error.message || 'Launch failed' };
+            const parsed = parseLaunchFailureMessage(error?.message || 'Launch failed');
+            return {
+                success: false,
+                message: parsed.message || 'Launch failed',
+                diagnostic: parsed.diagnostic
+            };
         }
     },
 

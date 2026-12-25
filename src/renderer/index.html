@@ -571,6 +571,38 @@
             background: #BFC6D2;
             background-clip: content-box;
         }
+
+        #alertModal .modal-content.alert-modal {
+            width: min(440px, calc(100vw - 32px));
+            text-align: center;
+        }
+
+        #launchFailureModal .modal-content.launch-failure-modal {
+            width: min(720px, calc(100vw - 32px));
+        }
+
+        .ui-modal-shell {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-pop);
+        }
+
+        .ui-modal-close {
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            color: var(--text-muted);
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+        }
+
+        .ui-modal-close:hover:not(:disabled) {
+            color: var(--text-primary);
+            background: var(--surface-hover);
+            border-color: var(--border);
+        }
     </style>
 </head>
 

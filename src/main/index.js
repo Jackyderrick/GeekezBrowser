@@ -4358,6 +4358,102 @@ async function waitForProxyChainReady(socksPort, processRef = null, options = {}
     return { ...slowResult, phase: 'slow' };
 }
 
+const LAUNCH_DIAGNOSTIC_MARKER = '\n[[GEEK_LAUNCH_DIAGNOSTIC]]';
+
+function buildLaunchDiagnosticPayload(raw = {}) {
+    const detail = sanitizeXrayDiagnosticText(raw.detail || '');
+    const logTail = sanitizeXrayDiagnosticText(raw.logTail || '');
+    return {
+        code: String(raw.code || 'LAUNCH_FAILED'),
+        category: String(raw.category || 'general'),
+        stage: String(raw.stage || 'general'),
+        profileId: String(raw.profileId || ''),
+        profileName: String(raw.profileName || ''),
+        detail,
+        logTail,
+        retryable: raw.retryable !== false
+    };
+}
+
+function resolveLaunchFailureClassification(error) {
+    const existing = error?.diagnostic;
+    if (existing && existing.category) return { ...existing };
+    const code = String(error?.code || '').trim();
+    const message = String(error?.detail || error?.message || '');
+    const guardCode = `${code} ${message}`.match(/\b(AUTH_REQUIRED|USER_BANNED|AUTH_OFFLINE_EXPIRED|PROFILE_LIMIT_EXCEEDED)\b/);
+    if (guardCode) {
+        return { code: guardCode[1] || code, category: 'auth', stage: 'auth', retryable: true };
+    }
+    if (code === 'XRAY_STARTUP_FAILED') {
+        return { code, category: 'proxy', stage: 'proxy', retryable: true };
+    }
+    if (code === 'PRE_PROXY_UNAVAILABLE') {
+        return { code, category: 'proxy', stage: 'pre-proxy', retryable: true };
+    }
+    if (code === 'IP_DRIFT_BLOCKED') {
+        return { code, category: 'ip-drift', stage: 'ip-guard', retryable: false };
+    }
+    if (code === 'IP_GEO_UNAVAILABLE') {
+        return { code, category: 'ip-geo', stage: 'ip-guard', retryable: true };
+    }
+    if (/^KERNEL_|Chrome binary not found|Chromium|kernel/i.test(`${code} ${message}`)) {
+        return { code: code || 'KERNEL_UNAVAILABLE', category: 'kernel', stage: 'kernel', retryable: true };
+    }
+    if (/Profile not found|环境不存在/i.test(message)) {
+        return { code: 'PROFILE_NOT_FOUND', category: 'missing', stage: 'profile', retryable: false };
+    }
+    if (error?.status === 409 || /being updated|is starting|启动中/i.test(message)) {
+        return { code: code || 'PROFILE_BUSY', category: 'profile', stage: 'profile', retryable: true };
+    }
+    if (/proxy|xray|socks5|vless|vmess|trojan|代理|前置代理|ECONNREFUSED|ETIMEDOUT|timeout/i.test(message)) {
+        return { code: code || 'PROXY_STARTUP_FAILED', category: 'proxy', stage: 'proxy', retryable: true };
+    }
+    if (/puppeteer|browser|chrome|spawn|Target closed|Failed to launch/i.test(message)) {
+        return { code: code || 'BROWSER_LAUNCH_FAILED', category: 'browser', stage: 'browser', retryable: true };
+    }
+    return { code: code || 'LAUNCH_FAILED', category: 'general', stage: 'general', retryable: true };
+}
+
+function attachLaunchDiagnostic(error, raw = {}) {
+    const target = error instanceof Error ? error : new Error(String(error || 'Launch failed'));
+    const existing = target.diagnostic || {};
+    target.diagnostic = buildLaunchDiagnosticPayload({
+        ...existing,
+        ...raw,
+        code: raw.code || existing.code || target.code || 'LAUNCH_FAILED',
+        detail: raw.detail || existing.detail || target.detail || target.message || '',
+        retryable: raw.retryable !== undefined ? raw.retryable : (existing.retryable !== undefined ? existing.retryable : true)
+    });
+    return target;
+}
+
+function serializeLaunchFailureForIpc(error, fallback = {}) {
+    const source = error instanceof Error ? error : new Error(String(error || 'Launch failed'));
+    const classification = resolveLaunchFailureClassification(source);
+    const sourceDiagnostic = source.diagnostic || {};
+    const rawMessage = String(source.message || 'Launch failed');
+    const markerIndex = rawMessage.indexOf(LAUNCH_DIAGNOSTIC_MARKER);
+    const cleanMessage = sanitizeXrayDiagnosticText(markerIndex >= 0 ? rawMessage.slice(0, markerIndex) : rawMessage) || 'Launch failed';
+    const diagnostic = buildLaunchDiagnosticPayload({
+        ...classification,
+        ...sourceDiagnostic,
+        code: sourceDiagnostic.code || classification.code,
+        category: sourceDiagnostic.category || classification.category,
+        stage: sourceDiagnostic.stage || classification.stage,
+        profileId: sourceDiagnostic.profileId || source.profileId || fallback.profileId || '',
+        profileName: sourceDiagnostic.profileName || source.profileName || fallback.profileName || '',
+        detail: sourceDiagnostic.detail || source.detail || cleanMessage,
+        logTail: sourceDiagnostic.logTail || '',
+        retryable: sourceDiagnostic.retryable !== undefined
+            ? sourceDiagnostic.retryable
+            : (classification.retryable !== undefined ? classification.retryable : true)
+    });
+    const serialized = new Error(`${cleanMessage}${LAUNCH_DIAGNOSTIC_MARKER}${JSON.stringify(diagnostic)}`);
+    serialized.code = source.code;
+    serialized.status = source.status;
+    return serialized;
+}
+
 function createProxyStartupError(profileName, reason, xrayLogPath, lang = 'cn') {
     const displayName = profileName || '当前环境';
     const logTail = readFileTailSafe(xrayLogPath, 2000).trim();
@@ -4371,28 +4467,60 @@ function createProxyStartupError(profileName, reason, xrayLogPath, lang = 'cn') 
             ? `${displayName}代理启动失败（${diagnostic}），请检查代理配置或尝试重启环境。`
             : `${displayName}代理启动失败，请检查代理是否可用或尝试重启环境。`);
 
+    const sanitizedReason = sanitizeXrayDiagnosticText(extraReason);
     const sanitizedLogTail = sanitizeXrayDiagnosticText(logTail);
     if (sanitizedLogTail) {
-        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizeXrayDiagnosticText(extraReason) || 'unknown'}\n${sanitizedLogTail}`);
+        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizedReason || 'unknown'}\n${sanitizedLogTail}`);
     } else {
-        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizeXrayDiagnosticText(extraReason) || 'unknown'}`);
+        console.error(`[Xray Launch Failed] ${displayName}: ${sanitizedReason || 'unknown'}`);
     }
 
     const err = new Error(summary);
     err.code = 'XRAY_STARTUP_FAILED';
     err.detail = diagnostic;
+    const diagnosticInput = {
+        code: 'XRAY_STARTUP_FAILED',
+        category: 'proxy',
+        stage: 'proxy',
+        profileName: profileName || '',
+        detail: diagnostic || sanitizedReason,
+        logTail: sanitizedLogTail,
+        retryable: true
+    };
+    err.diagnostic = typeof buildLaunchDiagnosticPayload === 'function'
+        ? buildLaunchDiagnosticPayload(diagnosticInput)
+        : {
+            code: diagnosticInput.code,
+            category: diagnosticInput.category,
+            stage: diagnosticInput.stage,
+            profileId: '',
+            profileName: diagnosticInput.profileName,
+            detail: sanitizeXrayDiagnosticText(diagnosticInput.detail || ''),
+            logTail: sanitizeXrayDiagnosticText(diagnosticInput.logTail || ''),
+            retryable: true
+        };
     return err;
 }
 
 function createPreProxyStartupError(profileName, preProxyRemark, reason, lang = 'cn') {
     const displayName = profileName || '当前环境';
-    const nodeLabel = preProxyRemark ? `[${preProxyRemark}]` : '';
+    const safeRemark = sanitizeXrayDiagnosticText(preProxyRemark || '');
+    const nodeLabel = safeRemark ? `[${safeRemark}]` : '';
     const summary = lang === 'en'
         ? `${displayName} pre-proxy ${nodeLabel} is unavailable. Please check the pre-proxy node or disable pre-proxy and try again.`
         : `${displayName}前置代理${nodeLabel}不可用，请检查前置代理节点或关闭前置代理后重试。`;
+    const sanitizedReason = sanitizeXrayDiagnosticText(reason || '');
     const err = new Error(summary);
     err.code = 'PRE_PROXY_UNAVAILABLE';
-    err.detail = String(reason || '').trim();
+    err.detail = sanitizedReason;
+    err.diagnostic = buildLaunchDiagnosticPayload({
+        code: 'PRE_PROXY_UNAVAILABLE',
+        category: 'proxy',
+        stage: 'pre-proxy',
+        profileName: profileName || '',
+        detail: sanitizedReason,
+        retryable: true
+    });
     return err;
 }
 
@@ -6903,11 +7031,34 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         emitProfileLaunchProgress(sender, { visible: false });
         refreshTrayMenu().catch(() => { });
 
+        const failureClassification = resolveLaunchFailureClassification(err);
+        const enrichedError = attachLaunchDiagnostic(err, {
+            ...failureClassification,
+            profileId: profileId || profile?.id || '',
+            profileName: err?.diagnostic?.profileName || profile?.name || '',
+            detail: err?.diagnostic?.detail || err?.detail || err?.message || '',
+            logTail: err?.diagnostic?.logTail || ''
+        });
+        enrichedError.profileId = enrichedError.diagnostic.profileId;
+        enrichedError.profileName = enrichedError.diagnostic.profileName;
         console.error(err);
-        throw err;
+        throw enrichedError;
     }
 };
-ipcMain.handle('launch-profile', launchProfileHandler);
+
+const launchProfileIpcHandler = async (event, profileId, watermarkStyle, preferredLang, launchOptions = {}) => {
+    try {
+        return await launchProfileHandler(event, profileId, watermarkStyle, preferredLang, launchOptions);
+    } catch (error) {
+        const profiles = await fs.readJson(PROFILES_FILE).catch(() => []);
+        const matched = Array.isArray(profiles) ? profiles.find(item => item && item.id === profileId) : null;
+        throw serializeLaunchFailureForIpc(error, {
+            profileId: String(profileId || ''),
+            profileName: matched?.name || ''
+        });
+    }
+};
+ipcMain.handle('launch-profile', launchProfileIpcHandler);
 
 function broadcastKernelDownloadProgress(progress) {
     BrowserWindow.getAllWindows().forEach((win) => {

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { ipcService } from '../services/ipc.service';
+import { pickRecommendedOffer } from '../utils/cloudGuard';
 
 const EMPTY_CLOUD_AUTH_STATE = {
     apiBaseUrl: 'https://browser-api.ddda.dpdns.org',
@@ -24,9 +25,24 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
     const activeOrder = ref(null);
     const orders = ref([]);
     const ordersSupported = ref(true);
+    const accountModalTargetTab = ref('upgrade');
+    const accountModalRecommendedOfferId = ref('');
     const busy = ref(false);
     const orderBusy = ref(false);
     let orderSessionEpoch = 0;
+
+    const requestAccountModalTab = (tab = 'upgrade', recommendedOfferId = '') => {
+        const supportedTabs = ['upgrade', 'orders', 'redeem', 'devices'];
+        accountModalTargetTab.value = supportedTabs.includes(tab) ? tab : 'upgrade';
+        accountModalRecommendedOfferId.value = typeof recommendedOfferId === 'string' ? recommendedOfferId : '';
+    };
+
+    const clearAccountModalTarget = () => {
+        accountModalTargetTab.value = 'upgrade';
+        accountModalRecommendedOfferId.value = '';
+    };
+
+    const findRecommendedOffer = (requiredProfiles) => pickRecommendedOffer(offers.value, requiredProfiles);
 
     const resetAccountOrderState = () => {
         orderSessionEpoch += 1;
@@ -256,12 +272,17 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         activeOrder,
         orders,
         ordersSupported,
+        accountModalTargetTab,
+        accountModalRecommendedOfferId,
         busy,
         orderBusy,
         isLoggedIn,
         planName,
         maxProfiles,
         maxDevices,
+        requestAccountModalTab,
+        clearAccountModalTarget,
+        findRecommendedOffer,
         applyState,
         refreshState,
         saveApiUrl,

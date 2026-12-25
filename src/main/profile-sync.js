@@ -53,6 +53,21 @@ function restoreBookmarks(tree, normalizeBookmarksDocument) {
     return document;
 }
 
+function buildBusyProfiles(profiles, busyIds) {
+    const entries = Array.isArray(profiles) ? profiles : [];
+    const seen = new Set();
+    const result = [];
+    for (const rawId of Array.isArray(busyIds) ? busyIds : []) {
+        const id = String(rawId || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const profile = entries.find(item => item && item.id === id);
+        const name = String(profile?.name || '').trim();
+        result.push({ id, name: name || id });
+    }
+    return result;
+}
+
 function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths, helpers, broadcast, fetchImpl }) {
     const { DATA_PATH, PROFILES_FILE, SETTINGS_FILE, DEFAULT_PASSWORDS_FILE } = paths;
     const {
@@ -62,9 +77,12 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
     } = helpers;
     const readJson = async (file, fallback) => await fs.pathExists(file) ? fs.readJson(file) : fallback;
 
+    const readBusyProfiles = async () => buildBusyProfiles(await readJson(PROFILES_FILE, []), busyProfileIds());
+
     async function readSnapshot() {
         const profiles = await readJson(PROFILES_FILE, []);
         const ids = busyProfileIds();
+        const busyProfiles = buildBusyProfiles(profiles, ids);
         const reserved = profiles.filter(profile => !ids.includes(profile.id) && !profileResourceWrites.has(profile.id)).map(profile => profile.id);
         reserved.forEach(id => profileResourceWrites.add(id));
         try {
@@ -108,7 +126,7 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                     throw error;
                 }
             }
-            return { records, busy };
+            return { records, busy, busyProfiles };
         } finally { reserved.forEach(id => profileResourceWrites.delete(id)); }
     }
 
@@ -139,7 +157,11 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
                     key !== 'settings' && !profiles.some(profile => profile.id === record.profile.id)).length;
                 if (newProfileCount > 0 && typeof cloudAuth?.assertCanCreateProfile === 'function') {
                     const createGuard = cloudAuth.assertCanCreateProfile(profiles.length + newProfileCount - 1);
-                    if (!createGuard.allowed) throw syncError('syncQuotaExceeded', createGuard.code);
+                    if (!createGuard.allowed) {
+                        const authCodes = ['AUTH_REQUIRED', 'USER_BANNED', 'AUTH_OFFLINE_EXPIRED'];
+                        if (authCodes.includes(createGuard.code)) throw syncError('syncAuthError', createGuard.code);
+                        throw syncError('syncQuotaExceeded', createGuard.code);
+                    }
                 }
                 let settingsUpdate = null;
                 for (const { record, key } of changes) {
@@ -204,7 +226,7 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
 
     const sync = new WebDavSync({
         directory: path.join(app.getPath('userData'), 'config-sync', contentHash(DATA_PATH).slice(0, 16)),
-        safeStorage, cloudAuth, readSnapshot: () => runProfileApiTask(readSnapshot), applyRecords,
+        safeStorage, cloudAuth, readSnapshot: () => runProfileApiTask(readSnapshot), applyRecords, readBusyProfiles,
         notify: status => broadcast('config-sync-status', status), fetchImpl
     });
     const register = (name, handler) => ipcMain.handle(name, async (event, input) => {
@@ -237,4 +259,4 @@ function createProfileSync({ app, safeStorage, cloudAuth, ipcMain, dialog, paths
     return sync;
 }
 
-module.exports = { createProfileSync, bookmarkTree, restoreBookmarks };
+module.exports = { createProfileSync, bookmarkTree, restoreBookmarks, buildBusyProfiles };

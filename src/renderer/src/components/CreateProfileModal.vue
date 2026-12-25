@@ -76,6 +76,31 @@
                         </select>
                         <p v-if="!availableProxyNodes.length" class="field-hint">{{ $t('noProxyNodesHint') }}</p>
                     </div>
+
+                    <div class="proxy-test-row">
+                        <button
+                            type="button"
+                            class="outline proxy-test-button"
+                            :disabled="proxyTestState.testing || proxyMode === 'direct'"
+                            data-action="test-proxy-connectivity"
+                            @click="handleTestProxyConnectivity"
+                        >{{ proxyTestState.testing ? $t('proxyUxTesting') : $t('proxyUxTestConnection') }}</button>
+                        <span v-if="proxyMode === 'direct'" class="proxy-test-hint">{{ $t('proxyUxTestDirectSkipped') }}</span>
+                    </div>
+                    <div
+                        v-if="proxyTestState.summary || proxyTestState.lines.length"
+                        class="proxy-test-result"
+                        :class="proxyTestState.tone"
+                        data-proxy-test-result="true"
+                    >
+                        <div v-if="proxyTestState.summary" class="proxy-test-summary">{{ proxyTestState.summary }}</div>
+                        <div
+                            v-for="row in proxyTestState.lines"
+                            :key="row.line"
+                            class="proxy-test-line"
+                            :class="row.ok ? 'ok' : 'failed'"
+                        >{{ row.text }}</div>
+                    </div>
                 </section>
 
                 <section class="form-group advanced-group">
@@ -159,12 +184,13 @@
 
             <div v-if="formNotice.text" class="form-notice" :class="formNotice.kind" role="alert">
                 <span>{{ formNotice.text }}</span>
-                <button v-if="formNotice.upgrade" class="outline notice-action" @click="uiStore.openCloudAccount()">{{ $t('upgradePlan') }}</button>
+                <button v-if="formNotice.upgrade" class="outline notice-action" @click="openUpgradeFromNotice">{{ $t('upgradePlan') }}</button>
             </div>
 
             <div class="modal-footer">
                 <button class="outline" @click="uiStore.closeAddModal">{{ $t('cancel') }}</button>
-                <button :disabled="isSaving" @click="handleSave">{{ isSaving ? '...' : $t('generateBtn') }}</button>
+                <button v-if="!isBatchCreateMode" class="outline" :disabled="isSaving" data-action="save-only" @click="handleSave({ launchAfterCreate: false })">{{ $t('onboardSaveOnly') }}</button>
+                <button class="primary" :disabled="isSaving" data-action="create-primary" @click="handleSave({ launchAfterCreate: !isBatchCreateMode })">{{ isSaving ? '...' : primaryCreateLabel }}</button>
             </div>
         </div>
     </div>
@@ -177,8 +203,11 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { profileService } from '../services/profile.service';
+import { proxyService } from '../services/proxy.service';
 import { getProxyRemark, getUnsupportedXrayInsecureWarning } from '../utils/helpers';
 import { getBrowserVersionPresetOptions, getWebglProfileOptions, getOptionLabel } from '../utils/fingerprintOptions';
+import { promptCloudGuard, resolveCloudGuardError, resolveQuotaPrompt } from '../utils/cloudGuard';
+import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 
 const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
 const webglProfileOptions = computed(() => getWebglProfileOptions());
@@ -210,6 +239,8 @@ const cookieFileInput = ref(null);
 const modalBody = ref(null);
 const launchArgumentsText = ref('');
 const formNotice = ref({ kind: '', text: '', upgrade: false });
+const recommendedUpgradeOfferId = ref('');
+const proxyTestState = ref({ testing: false, tone: '', summary: '', lines: [] });
 
 const form = reactive({
     name: '',
@@ -235,8 +266,24 @@ const availableProxyNodes = computed(() => (proxyStore.settings.preProxies || []
     .filter(node => node && node.id && String(node.url || '').trim()));
 
 const batchCount = computed(() => proxyMode.value === 'custom' ? customProxyLines.value.length : 1);
+const isBatchCreateMode = computed(() => proxyMode.value === 'custom' && customProxyLines.value.length > 1);
 
 const translate = (key) => (window.t ? window.t(key) : key);
+
+function translateWithParams(key, params) {
+    let text = String(translate(key));
+    Object.entries(params || {}).forEach(([name, value]) => {
+        text = text.split(`{${name}}`).join(String(value));
+    });
+    return text;
+}
+
+const primaryCreateLabel = computed(() => {
+    if (isBatchCreateMode.value) {
+        return translateWithParams('onboardBatchCreate', { count: customProxyLines.value.length });
+    }
+    return translate('onboardCreateAndLaunch');
+});
 
 function showNotice(kind, text, upgrade = false) {
     formNotice.value = { kind, text, upgrade };
@@ -360,6 +407,8 @@ watch(() => uiStore.addModalVisible, async (visible) => {
     initialCookieDefaultUrl.value = '';
     launchArgumentsText.value = '';
     advancedExpanded.value = false;
+    recommendedUpgradeOfferId.value = '';
+    proxyTestState.value = { testing: false, tone: '', summary: '', lines: [] };
     showNotice('', '');
     timezoneSearch.value = AUTO_TIMEZONE_LABEL;
     citySearch.value = 'Auto (IP Based)';
@@ -367,7 +416,7 @@ watch(() => uiStore.addModalVisible, async (visible) => {
     if (cookieFileInput.value) cookieFileInput.value.value = '';
     await nextTick();
     if (modalBody.value) modalBody.value.scrollTop = 0;
-    await proxyStore.loadSettings();
+    await Promise.all([proxyStore.loadSettings(), cloudAuthStore.loadPlans()]);
     try {
         const loadedSettings = await window.electronAPI.getSettings();
         profileSettings.value = loadedSettings || {};
@@ -470,18 +519,127 @@ function buildProfileName(index, total, proxyStr) {
     return total === 1 ? form.name : `${form.name}-${String(index + 1).padStart(2, '0')}`;
 }
 
+function buildQuotaPromptContext(additionalCount) {
+    return {
+        code: 'PROFILE_LIMIT_EXCEEDED',
+        currentProfiles: profileStore.profiles.length,
+        maxProfiles: Number(cloudAuthStore.maxProfiles) || 0,
+        additionalCount,
+        planOffers: cloudAuthStore.offers || [],
+        currentPlanId: cloudAuthStore.state?.entitlement?.planId || ''
+    };
+}
+
 function assertQuotaAllows(count) {
     if (!cloudAuthStore.isLoggedIn) {
+        recommendedUpgradeOfferId.value = '';
         showNotice('error', translate('createLoginRequired'), true);
         return false;
     }
     const limit = Number(cloudAuthStore.maxProfiles) || 0;
     if (limit > 0 && profileStore.profiles.length + count > limit) {
-        const remaining = Math.max(0, limit - profileStore.profiles.length);
-        showNotice('error', `${translate('createQuotaExceededPrefix')}${remaining}${translate('createQuotaExceededSuffix')}`, true);
+        const quotaPrompt = resolveQuotaPrompt(buildQuotaPromptContext(count));
+        recommendedUpgradeOfferId.value = quotaPrompt.recommendedOffer?.id || '';
+        let quotaText = quotaPrompt.summaryText || translate('cloudProfileLimit');
+        if (quotaPrompt.recommendedOffer) {
+            const recommendedText = translateWithParams('quotaUxRecommendedOffer', {
+                plan: quotaPrompt.recommendedOffer.name,
+                target: quotaPrompt.recommendedOffer.maxProfiles
+            });
+            quotaText = `${quotaText} · ${recommendedText}`;
+        }
+        showNotice('error', quotaText, true);
         return false;
     }
+    recommendedUpgradeOfferId.value = '';
     return true;
+}
+
+function openUpgradeFromNotice() {
+    cloudAuthStore.requestAccountModalTab('upgrade', recommendedUpgradeOfferId.value);
+    uiStore.openCloudAccount();
+}
+
+async function handleTestProxyConnectivity() {
+    if (proxyTestState.value.testing) return;
+    if (proxyMode.value === 'direct') {
+        proxyTestState.value = { testing: false, tone: 'info', summary: translate('proxyUxTestDirectSkipped'), lines: [] };
+        return;
+    }
+    if (proxyMode.value === 'existing') {
+        const selectedNode = availableProxyNodes.value.find(node => node.id === selectedProxyNodeId.value);
+        if (!selectedNode) {
+            proxyTestState.value = { testing: false, tone: 'error', summary: translate('proxyUxTestSelectNode'), lines: [] };
+            return;
+        }
+        proxyTestState.value = { testing: true, tone: '', summary: '', lines: [] };
+        try {
+            const res = await proxyStore.testLatency(selectedNode.id);
+            const failed = !res || res.success === false || Number(res.latency) < 0;
+            const reason = failed ? (res?.error || res?.msg || 'Fail') : '';
+            proxyTestState.value = {
+                testing: false,
+                tone: failed ? 'error' : 'success',
+                summary: failed
+                    ? translateWithParams('proxyUxTestSingleFailed', { reason })
+                    : translateWithParams('proxyUxTestSingleOk', { latency: res.latency }),
+                lines: []
+            };
+        } finally {
+            proxyTestState.value = { ...proxyTestState.value, testing: false };
+        }
+        return;
+    }
+    const proxyLines = customProxyLines.value;
+    if (proxyLines.length === 0) {
+        proxyTestState.value = { testing: false, tone: 'error', summary: translate('proxyUxTestNoProxy'), lines: [] };
+        return;
+    }
+    proxyTestState.value = { testing: true, tone: '', summary: '', lines: [] };
+    try {
+        const results = await Promise.all(proxyLines.map(async (url, index) => ({
+            line: index + 1,
+            res: await proxyService.testLatency(url)
+        })));
+        let okCount = 0;
+        const rows = results.map(({ line, res }) => {
+            const failed = !res || res.success === false || Number(res.latency) < 0;
+            if (!failed) okCount += 1;
+            const reason = failed ? (res?.error || res?.msg || 'Fail') : '';
+            return {
+                line,
+                ok: !failed,
+                text: failed
+                    ? translateWithParams('proxyUxTestLineFailed', { line, reason })
+                    : translateWithParams('proxyUxTestLineOk', { line, latency: res.latency })
+            };
+        });
+        proxyTestState.value = {
+            testing: false,
+            tone: okCount === results.length ? 'success' : (okCount === 0 ? 'error' : 'info'),
+            summary: translateWithParams('proxyUxTestSummary', { ok: okCount, total: results.length }),
+            lines: rows
+        };
+    } finally {
+        proxyTestState.value = { ...proxyTestState.value, testing: false };
+    }
+}
+
+async function launchCreatedProfile(profileId) {
+    const result = await profileService.launch(profileId);
+    if (result.success) return;
+    const ipGuardResult = resolveIpGuardError(result.message);
+    if (promptIpGuard(uiStore, ipGuardResult, () => launchCreatedProfile(profileId))) return;
+    const guardResult = resolveCloudGuardError(result.message);
+    if (guardResult?.code === 'PROFILE_LIMIT_EXCEEDED') {
+        const quotaPrompt = resolveQuotaPrompt(buildQuotaPromptContext(1));
+        recommendedUpgradeOfferId.value = quotaPrompt.recommendedOffer?.id || '';
+        cloudAuthStore.requestAccountModalTab('upgrade', recommendedUpgradeOfferId.value);
+        promptCloudGuard(uiStore, guardResult, { message: quotaPrompt.summaryText || guardResult.message });
+        return;
+    }
+    if (promptCloudGuard(uiStore, guardResult)) return;
+    uiStore.showAlert(result.message);
 }
 
 onMounted(() => {
@@ -492,7 +650,8 @@ onUnmounted(() => {
     window.removeEventListener('mousedown', handleGlobalClick);
 });
 
-async function handleSave() {
+async function handleSave(options = {}) {
+    const launchAfterCreate = options?.launchAfterCreate === true;
     showNotice('', '');
     const startupResult = parseStartupUrls();
     if (startupResult.invalid.length) {
@@ -550,6 +709,11 @@ async function handleSave() {
         await profileStore.loadProfiles();
         uiStore.closeAddModal();
         const insecureWarning = getUnsupportedXrayInsecureWarning(proxyStrings.filter(Boolean));
+        if (launchAfterCreate && createdCount === 1 && firstCreatedProfile?.id) {
+            await launchCreatedProfile(firstCreatedProfile.id);
+            if (insecureWarning) uiStore.showAlert(insecureWarning);
+            return;
+        }
         if (createdCount > 1 || insecureWarning) {
             const parts = [];
             if (createdCount > 1) parts.push(`${translate('batchCreatedPrefix')}${createdCount}${translate('batchCreatedSuffix')}`);
@@ -699,6 +863,59 @@ async function handleSave() {
     background: var(--surface-hover);
     color: var(--text-secondary);
     font-size: 11px;
+}
+
+.proxy-test-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.proxy-test-button {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
+}
+
+.proxy-test-hint {
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.proxy-test-result {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface-hover);
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.proxy-test-result.success {
+    border-color: #B7EBC1;
+    background: var(--success-soft);
+    color: #00701F;
+}
+
+.proxy-test-result.error {
+    border-color: #FBC9C2;
+    background: var(--danger-soft);
+    color: #B42318;
+}
+
+.proxy-test-summary {
+    font-weight: 600;
+}
+
+.proxy-test-line.ok {
+    color: #00701F;
+}
+
+.proxy-test-line.failed {
+    color: #B42318;
 }
 
 .advanced-group {

@@ -11,6 +11,12 @@
             </div>
             <p class="empty-title">{{ emptyTitle }}</p>
             <p class="empty-sub">{{ emptySub }}</p>
+            <button v-if="!profileStore.searchText" class="primary empty-create" type="button" data-action="empty-create-profile" @click="handleEmptyCreate">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>{{ $t('newProfile') }}</span>
+            </button>
         </div>
 
         <div v-else-if="viewMode === 'grid'" class="card-grid">
@@ -159,8 +165,6 @@ import { useProfileStore } from '../store/useProfileStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { profileService } from '../services/profile.service';
-import { promptCloudGuard, resolveCloudGuardError } from '../utils/cloudGuard';
-import { promptIpGuard, resolveIpGuardError } from '../utils/ipGuard';
 import ProfileCard from './ProfileCard.vue';
 
 const uiStore = useUIStore();
@@ -214,6 +218,19 @@ const allVisibleSelected = computed(() => {
     if (ids.length === 0) return false;
     return ids.every(id => profileStore.selectedIds.includes(id));
 });
+
+function handleEmptyCreate() {
+    if (!requireLogin()) return;
+    const limit = cloudAuthStore.maxProfiles || 0;
+    if (limit && profileStore.profiles.length >= limit) {
+        uiStore.showConfirm(translate('cloudProfileLimit'), () => uiStore.openCloudAccount(), '', {
+            okText: translate('cloudOpenAccount'),
+            cancelText: translate('cancel')
+        });
+        return;
+    }
+    uiStore.openAddModal();
+}
 
 function toggleSelectAll() {
     profileStore.toggleSelectAllFiltered();
@@ -294,11 +311,10 @@ async function handleOpen(profile, allowIpDrift = false) {
     if (!requireLogin()) return;
     const result = await profileService.launch(profile.id, { allowIpDrift });
     if (result.success) return;
-    const ipGuardResult = resolveIpGuardError(result.message);
-    if (promptIpGuard(uiStore, ipGuardResult, () => handleOpen(profile, true))) return;
-    const guardResult = resolveCloudGuardError(result.message);
-    if (promptCloudGuard(uiStore, guardResult)) return;
-    uiStore.showAlert(result.message);
+    uiStore.openSingleLaunchFailure(profile, {
+        rawMessage: result.message,
+        diagnostic: result.diagnostic || null
+    });
 }
 
 async function handleClose(profile) {
@@ -482,6 +498,17 @@ onUnmounted(() => {
 .empty-sub {
     margin: 0;
     font-size: 12px;
+}
+
+.empty-create {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    margin-top: 10px;
+    padding: 0 16px;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .table-card {

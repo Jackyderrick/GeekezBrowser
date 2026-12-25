@@ -29,6 +29,9 @@ export const useUIStore = defineStore('ui', () => {
 
     const alertMsg = ref('');
     const alertShowBtn = ref(true);
+    const alertKind = ref('info');
+    const alertTitle = ref('');
+    const alertDetail = ref('');
     const confirmMsg = ref('');
     const confirmNotes = ref('');
     const confirmOkText = ref('');
@@ -43,10 +46,17 @@ export const useUIStore = defineStore('ui', () => {
     const progressPercent = ref(0);
     const progressMessage = ref('');
     const progressTitle = ref('');
+    const progressTask = ref('');
     const progressWarn = ref('');
     const progressStep = ref(0);
     const progressTotalSteps = ref(0);
     const progressProfileName = ref('');
+
+    const launchFailureModalVisible = ref(false);
+    const launchFailureMode = ref('single');
+    const launchFailureSingle = ref(null);
+    const launchFailureBatch = ref(null);
+    const launchFailureBusy = ref(false);
 
     let confirmCallback = null;
     let confirmCancelCallback = null;
@@ -127,10 +137,104 @@ export const useUIStore = defineStore('ui', () => {
     };
     const toggleLang = () => setLanguage(lang.value === 'cn' ? 'en' : 'cn');
 
-    const showAlert = (msg, showBtn = true) => {
-        alertMsg.value = msg;
-        alertShowBtn.value = showBtn;
+    const resolveAlertKindFromMessage = (text) => {
+        const value = String(text || '');
+        if (/失败|错误|error|failed|failure|invalid|无效|无法|不能|cannot|denied|blocked|不可用|超时|timeout|exception|mismatch|not match/i.test(value)) return 'error';
+        if (/成功|success|successful|已复制|已保存|保存成功|saved|copied|complete|完成|passed|已通过/i.test(value) && !/not|失败|error/i.test(value)) return 'success';
+        if (/警告|注意|warning|warn|请勿|do not|caution/i.test(value)) return 'warning';
+        return 'info';
+    };
+
+    const showAlert = (msgOrOptions, showBtn = true) => {
+        if (msgOrOptions && typeof msgOrOptions === 'object' && !Array.isArray(msgOrOptions)) {
+            const message = String(msgOrOptions.message ?? msgOrOptions.msg ?? '');
+            alertMsg.value = message;
+            alertKind.value = ['info', 'success', 'warning', 'error'].includes(msgOrOptions.kind)
+                ? msgOrOptions.kind
+                : resolveAlertKindFromMessage(message);
+            alertTitle.value = String(msgOrOptions.title || '');
+            alertDetail.value = String(msgOrOptions.detail || '');
+            alertShowBtn.value = msgOrOptions.showBtn !== undefined ? Boolean(msgOrOptions.showBtn) : showBtn;
+        } else {
+            const message = String(msgOrOptions ?? '');
+            alertMsg.value = message;
+            alertKind.value = resolveAlertKindFromMessage(message);
+            alertTitle.value = '';
+            alertDetail.value = '';
+            alertShowBtn.value = showBtn;
+        }
         alertModalVisible.value = true;
+    };
+
+    const closeAlertModal = () => {
+        alertModalVisible.value = false;
+    };
+
+    const setProgressTask = (task) => {
+        progressTask.value = String(task || '');
+    };
+
+    const openProgressTask = (options = {}) => {
+        progressTask.value = String(options.task || 'launch');
+        progressTitle.value = String(options.title || '');
+        progressWarn.value = String(options.warn || '');
+        progressMessage.value = String(options.message || '');
+        progressPercent.value = 0;
+        progressStep.value = 0;
+        progressTotalSteps.value = 0;
+        progressProfileName.value = '';
+        progressModalVisible.value = true;
+    };
+
+    const openSingleLaunchFailure = (profileOrId, failure = {}) => {
+        const sourceProfile = profileOrId && typeof profileOrId === 'object' ? profileOrId : null;
+        const id = String(sourceProfile?.id || (typeof profileOrId === 'string' ? profileOrId : '') || failure.profileId || '').trim();
+        const name = String(sourceProfile?.name || failure.profileName || failure.name || '').trim();
+        launchFailureMode.value = 'single';
+        launchFailureSingle.value = {
+            id,
+            name,
+            rawMessage: String(failure.rawMessage ?? failure.message ?? ''),
+            diagnostic: failure.diagnostic || null
+        };
+        launchFailureBatch.value = null;
+        launchFailureBusy.value = false;
+        launchFailureModalVisible.value = true;
+    };
+
+    const updateSingleLaunchFailure = (failure = {}) => {
+        if (!launchFailureSingle.value) return;
+        launchFailureSingle.value = {
+            ...launchFailureSingle.value,
+            name: String(failure.name || failure.profileName || launchFailureSingle.value.name || '').trim(),
+            rawMessage: String(failure.rawMessage ?? failure.message ?? ''),
+            diagnostic: failure.diagnostic || null
+        };
+        launchFailureModalVisible.value = true;
+    };
+
+    const openBatchLaunchFailure = (report) => {
+        launchFailureMode.value = 'batch';
+        launchFailureBatch.value = report ? {
+            ...report,
+            succeededIds: Array.isArray(report.succeededIds) ? [...report.succeededIds] : [],
+            failedItems: (Array.isArray(report.failedItems) ? report.failedItems : []).map((item) => ({ ...item }))
+        } : null;
+        launchFailureSingle.value = null;
+        launchFailureBusy.value = false;
+        launchFailureModalVisible.value = true;
+    };
+
+    const closeLaunchFailureModal = (force = false) => {
+        if (launchFailureBusy.value && !force) return;
+        launchFailureModalVisible.value = false;
+        launchFailureSingle.value = null;
+        launchFailureBatch.value = null;
+        launchFailureBusy.value = false;
+    };
+
+    const setLaunchFailureBusy = (busy) => {
+        launchFailureBusy.value = Boolean(busy);
     };
 
     const showConfirm = (msg, callback, notes = '', options = {}) => {
@@ -194,6 +298,9 @@ export const useUIStore = defineStore('ui', () => {
         lang,
         alertMsg,
         alertShowBtn,
+        alertKind,
+        alertTitle,
+        alertDetail,
         confirmMsg,
         confirmNotes,
         confirmOkText,
@@ -221,6 +328,19 @@ export const useUIStore = defineStore('ui', () => {
         setTheme,
         setLanguage,
         toggleLang,
+        closeAlertModal,
+        setProgressTask,
+        openProgressTask,
+        openSingleLaunchFailure,
+        updateSingleLaunchFailure,
+        openBatchLaunchFailure,
+        closeLaunchFailureModal,
+        setLaunchFailureBusy,
+        launchFailureModalVisible,
+        launchFailureMode,
+        launchFailureSingle,
+        launchFailureBatch,
+        launchFailureBusy,
         showAlert,
         showConfirm,
         handleConfirm,
@@ -232,6 +352,7 @@ export const useUIStore = defineStore('ui', () => {
         progressPercent,
         progressMessage,
         progressTitle,
+        progressTask,
         progressWarn,
         progressStep,
         progressTotalSteps,
