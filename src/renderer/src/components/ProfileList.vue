@@ -153,7 +153,8 @@
             <div v-if="menuProfile" class="context-menu" :style="menuStyle" @click.stop>
                 <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleClose(menuProfile)">{{ $t('closeAction') }}</button>
                 <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleBringToFront(menuProfile)">{{ $t('bringToFront') }}</button>
-                <div v-if="profileStore.isRunning(menuProfile.id)" class="context-divider"></div>
+                <button v-if="hasChangeIpUrl(menuProfile)" class="context-item" data-action="menu-refresh-proxy-ip" @click="handleRefreshProxyIp(menuProfile)">{{ $t('ipRefreshMenuAction') }}</button>
+                <div v-if="profileStore.isRunning(menuProfile.id) || hasChangeIpUrl(menuProfile)" class="context-divider"></div>
                 <button class="context-item" @click="handleImportCookies(menuProfile)">{{ $t('menuImportCookies') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'json')">{{ $t('menuExportCookieJson') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'netscape')">{{ $t('menuExportCookieNetscape') }}</button>
@@ -405,7 +406,7 @@ function openMenu(trigger, profile) {
     const rect = resolveAnchorRect(trigger);
     if (!rect) return;
     const menuWidth = 188;
-    const menuHeight = 344;
+    const menuHeight = hasChangeIpUrl(profile) ? 380 : 344;
     const margin = 12;
     const anchorRight = Number(rect.right) || margin + menuWidth;
     const anchorBottom = Number(rect.bottom) || margin;
@@ -477,10 +478,99 @@ async function handleCopyId(profile) {
     }
 }
 
+function hasChangeIpUrl(profile) {
+    return Boolean(String(profile?.changeIpUrl || '').trim());
+}
+
+function translateWithParams(key, params = {}) {
+    let text = String(translate(key));
+    Object.entries(params).forEach(([name, value]) => {
+        text = text.split(`{${name}}`).join(String(value));
+    });
+    return text;
+}
+
+function describeIpRefreshFailure(result) {
+    const code = String(result?.reasonCode || '');
+    const keyMap = {
+        invalid_url: 'ipRefreshReasonInvalidUrl',
+        invalid_protocol: 'ipRefreshReasonInvalidUrl',
+        missing_hostname: 'ipRefreshReasonInvalidUrl',
+        url_too_long: 'ipRefreshReasonTooLong',
+        blocked_address: 'ipRefreshReasonBlocked',
+        dns_failed: 'ipRefreshReasonDns',
+        timeout: 'ipRefreshReasonTimeout',
+        http_status: 'ipRefreshReasonHttpStatus',
+        redirect_blocked: 'ipRefreshReasonRedirect',
+        network_error: 'ipRefreshReasonNetwork',
+        fetch_unavailable: 'ipRefreshReasonNetwork'
+    };
+    const key = keyMap[code] || 'ipRefreshReasonUnknown';
+    if (key === 'ipRefreshReasonHttpStatus') {
+        return translateWithParams(key, { status: Number(result?.status) || 0 });
+    }
+    return translate(key);
+}
+
+async function handleRefreshProxyIp(profile) {
+    closeMenu();
+    const changeIpUrl = String(profile?.changeIpUrl || '').trim();
+    if (!changeIpUrl) {
+        uiStore.showAlert({ kind: 'error', message: translate('ipRefreshUrlRequired') });
+        return;
+    }
+    try {
+        const result = await profileService.refreshProxyIp(changeIpUrl);
+        if (result?.ok) {
+            uiStore.showAlert({
+                kind: 'success',
+                message: translateWithParams('ipRefreshSuccess', {
+                    status: Number(result.status) || 0,
+                    host: result.host || ''
+                })
+            });
+            return;
+        }
+        uiStore.showAlert({
+            kind: 'error',
+            message: translateWithParams('ipRefreshFailed', {
+                reason: describeIpRefreshFailure(result)
+            })
+        });
+    } catch {
+        uiStore.showAlert({
+            kind: 'error',
+            message: translateWithParams('ipRefreshFailed', {
+                reason: translate('ipRefreshReasonUnknown')
+            })
+        });
+    }
+}
+
 function handleDelete(profile) {
     closeMenu();
     uiStore.showConfirm(translate('confirmDel'), async () => {
-        await profileStore.deleteProfile(profile.id);
+        try {
+            const result = await profileStore.deleteProfile(profile.id);
+            await uiStore.refreshRecycleBinCount();
+            if (result && result.success === false) {
+                const message = result.code === 'PROFILE_RUNNING'
+                    ? translate('recycleBinProfileRunning')
+                    : translateWithParams('recycleBinOperationFailed', { message: result.message || result.code || '' });
+                uiStore.showAlert({ kind: 'error', message });
+                return;
+            }
+            const retentionDays = Number(result?.entry?.retentionDays) || 30;
+            uiStore.showAlert({
+                kind: 'success',
+                message: translateWithParams('recycleBinMovedNotice', { days: retentionDays })
+            });
+        } catch (error) {
+            uiStore.showAlert({
+                kind: 'error',
+                message: translateWithParams('recycleBinOperationFailed', { message: error?.message || String(error || '') })
+            });
+        }
     });
 }
 

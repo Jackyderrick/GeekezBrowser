@@ -20,6 +20,7 @@ const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-prox
 const { createProfileSync } = require('./profile-sync');
 const { validId } = require('./sync-format');
 const { createCloudAuth, DEFAULT_API_BASE_URL } = require('./cloud-auth');
+const { createProfileRecycleBin } = require('./profile-recycle-bin');
 const {
     fetchExitIpSnapshot,
     evaluateIpDrift,
@@ -27,6 +28,10 @@ const {
     createIpDriftBlockedError,
     createIpGeoUnavailableError
 } = require('./ip-consistency');
+const {
+    refreshProxyIp,
+    normalizeChangeIpUrl
+} = require('./proxy-ip-refresh');
 const { normalizePasskeyStore, createPasskeyManager } = require('./passkeys');
 const { resolveConfiguredLanguage, resolveSystemLanguage } = require('./language');
 const {
@@ -131,6 +136,7 @@ const {
 } = require('./fingerprint-baselines');
 import guardBackground from './guard/background.js?raw';
 import guardPasswordContent from './guard/content-passwords.js?raw';
+import guardHumanTypingContent from './guard/content-human-typing.js?raw';
 import guardPopupHtml from './guard/popup.html?raw';
 import guardPopupScript from './guard/popup.js?raw';
 
@@ -228,6 +234,12 @@ let profileApiQueue = Promise.resolve();
 let configSync = null;
 let cloudAuth = null;
 const passkeyRuntimes = new Map();
+const profileRecycleBin = createProfileRecycleBin({
+    dataPath: DATA_PATH,
+    profilesFile: PROFILES_FILE,
+    getCloudAuth: () => readCloudGuard(),
+    isProfileActive: (profileId) => Boolean(activeProcesses[profileId]) || launchingProfiles.has(profileId)
+});
 
 function runProfileApiTask(task) {
     const result = profileApiQueue.then(task);
@@ -1431,6 +1443,9 @@ function normalizeSettingsSnapshot(settings) {
     nextSettings.watermarkStyle = ['off', 'banner', 'enhanced'].includes(nextSettings.watermarkStyle)
         ? nextSettings.watermarkStyle
         : 'off';
+    nextSettings.humanTypingSpeed = ['fast', 'normal', 'slow'].includes(nextSettings.humanTypingSpeed)
+        ? nextSettings.humanTypingSpeed
+        : 'normal';
     nextSettings.kernelEngine = kernelManager.normalizeKernelEngine(nextSettings.kernelEngine);
     nextSettings.defaultBookmarks = normalizeDefaultBookmarks(nextSettings.defaultBookmarks);
     nextSettings.defaultBookmarkScope = normalizeTagScope(nextSettings.defaultBookmarkScope);
@@ -2512,10 +2527,20 @@ async function buildProfileFromInput(rawData, profiles, settings, existingProfil
         debugPort,
         customArgs: normalizedCustomArgs,
         startupUrls: normalizeStartupUrls(firstDefined(data.startupUrls, existingProfile?.startupUrls, [])),
+        changeIpUrl: resolveProfileChangeIpUrl(firstDefined(data.changeIpUrl, existingProfile?.changeIpUrl, '')),
+        autoRefreshIpOnLaunch: firstDefined(data.autoRefreshIpOnLaunch, existingProfile?.autoRefreshIpOnLaunch, false) === true,
         cookieCount: Math.max(0, Number(firstDefined(data.cookieCount, existingProfile?.cookieCount, 0)) || 0),
         isSetup: existingProfile?.isSetup || false,
         createdAt: existingProfile?.createdAt || Date.now()
     };
+}
+
+function resolveProfileChangeIpUrl(rawValue) {
+    const normalized = normalizeChangeIpUrl(rawValue);
+    if (!normalized.valid) {
+        throw profileResourceError(`Invalid change IP URL: ${normalized.reasonCode}`);
+    }
+    return normalized.value;
 }
 
 function cleanExportProfile(profile) {
@@ -3971,12 +3996,19 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
     }
     const apiPort = internalApiPort;
     const apiToken = passkeyRuntimes.get(profileId)?.token || '';
+    const requestedHumanTypingSpeed = options.humanTypingSpeed !== undefined
+        ? options.humanTypingSpeed
+        : readSettingsSync().humanTypingSpeed;
+    const humanTypingSpeed = ['fast', 'normal', 'slow'].includes(requestedHumanTypingSpeed)
+        ? requestedHumanTypingSpeed
+        : 'normal';
     const backgroundConfig = {
         profileId: profileId || '',
         apiPort,
         apiToken,
         passwords,
-        snapshotRevision: syncState?.revision || ''
+        snapshotRevision: syncState?.revision || '',
+        humanTypingSpeed
     };
     const backgroundFile = 'background.js';
 
@@ -4006,10 +4038,20 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
                 match_about_blank: true,
                 match_origin_as_fallback: true,
                 world: "ISOLATED"
+            },
+            {
+                matches: ["<all_urls>"],
+                js: ["content-human-typing.js"],
+                run_at: "document_idle",
+                all_frames: true,
+                match_about_blank: true,
+                match_origin_as_fallback: true,
+                world: "ISOLATED"
             }
         ],
         action: { default_popup: "popup.html" }
     };
+    manifest.permissions.push("contextMenus");
     const style = watermarkStyle === 'banner' || watermarkStyle === 'enhanced' ? watermarkStyle : 'off';
     const scriptContent = getInjectScript(fingerprint, profileName, style, { nativeFingerprintEngine: options.nativeFingerprintEngine === true });
     await fs.writeFile(path.join(extDir, 'content.js'), scriptContent);
@@ -4017,6 +4059,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
     await fs.writeJson(path.join(extDir, 'guard-config.json'), backgroundConfig);
     await fs.writeFile(path.join(extDir, backgroundFile), guardBackground);
     await fs.writeFile(path.join(extDir, 'content_pw.js'), guardPasswordContent);
+    await fs.writeFile(path.join(extDir, 'content-human-typing.js'), guardHumanTypingContent);
     await fs.writeFile(path.join(extDir, 'popup.html'), guardPopupHtml);
     await fs.writeFile(path.join(extDir, 'popup.js'), guardPopupScript);
     await fs.copy(require.resolve('jsqr'), path.join(extDir, 'jsqr.js'));
@@ -4037,6 +4080,7 @@ app.whenReady().then(async () => {
         })
     });
     cloudAuth.init().catch(() => { });
+    profileRecycleBin.cleanupExpired().catch(() => { });
 
     configSync = createProfileSync({
         app, safeStorage, cloudAuth, ipcMain, dialog,
@@ -5029,6 +5073,14 @@ ipcMain.handle('save-profile', (event, data) => runProfileApiTask(async () => {
     notifyUIRefresh();
     return newProfile;
 }));
+ipcMain.handle('refresh-proxy-ip', async (_event, payload) => {
+    const rawUrl = typeof payload === 'string' ? payload : String(payload?.changeIpUrl || '');
+    const language = resolveSettingsUiLanguage(readSettingsSync());
+    return await refreshProxyIp(rawUrl, {
+        fetchImpl: (input, init) => electronNet.fetch(input, init),
+        language: language === 'en-US' || language === 'en' ? 'en' : 'cn'
+    });
+});
 ipcMain.handle('reorder-profiles', (event, orderedIds) => runProfileApiTask(async () => {
     if (!Array.isArray(orderedIds)) return false;
     const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
@@ -5044,59 +5096,18 @@ ipcMain.handle('reorder-profiles', (event, orderedIds) => runProfileApiTask(asyn
     return true;
 }));
 ipcMain.handle('delete-profile', (event, id) => runProfileApiTask(async () => {
-    // 关闭正在运行的进程
-    if (activeProcesses[id]) {
-        await stopRunningProfile(id, { refreshMenu: false });
-        // Windows 需要更长的等待时间让文件释放
-        await new Promise(r => setTimeout(r, 1000));
-    }
-
-    // 从 profiles.json 中删除
-    let profiles = await fs.readJson(PROFILES_FILE);
-    profiles = profiles.filter(p => p.id !== id);
-    await fs.writeJson(PROFILES_FILE, profiles);
-    notifyUIRefresh();
-
-    // 永久删除 profile 文件夹（带重试机制）
-    const profileDir = path.join(DATA_PATH, id);
-    let deleted = false;
-
-    // 尝试删除 3 次
-    for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-            if (fs.existsSync(profileDir)) {
-                // 使用 fs-extra 的 remove，它会递归删除
-                await fs.remove(profileDir);
-                console.log(`Deleted profile folder: ${profileDir}`);
-                deleted = true;
-                break;
-            } else {
-                deleted = true;
-                break;
-            }
-        } catch (err) {
-            console.error(`Delete attempt ${attempt} failed:`, err.message);
-            if (attempt < 3) {
-                // 等待后重试
-                await new Promise(r => setTimeout(r, 500 * attempt));
-            }
-        }
-    }
-
-    // 如果删除失败，移到回收站作为后备方案
-    if (!deleted && fs.existsSync(profileDir)) {
-        console.warn(`Failed to delete, moving to trash: ${profileDir}`);
-        const trashDest = path.join(TRASH_PATH, `${id}_${Date.now()}`);
-        try {
-            await fs.move(profileDir, trashDest);
-            console.log(`Moved to trash: ${trashDest}`);
-        } catch (err) {
-            console.error(`Failed to move to trash:`, err);
-        }
-    }
-
-    return true;
+    const result = await profileRecycleBin.deleteProfile(id);
+    if (result?.success) notifyUIRefresh();
+    return result;
 }));
+ipcMain.handle('list-recycle-bin', () => runProfileApiTask(async () => profileRecycleBin.list()));
+ipcMain.handle('restore-recycled-profile', (event, id) => runProfileApiTask(async () => {
+    const result = await profileRecycleBin.restoreProfile(id);
+    if (result?.success) notifyUIRefresh();
+    return result;
+}));
+ipcMain.handle('purge-recycled-profile', (event, id) => runProfileApiTask(async () => profileRecycleBin.purgeProfile(id)));
+ipcMain.handle('empty-recycle-bin', () => runProfileApiTask(async () => profileRecycleBin.emptyRecycleBin()));
 ipcMain.handle('get-settings', async () => {
     const storedSettings = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : {};
     const hasStoredPasswordScope = Object.prototype.hasOwnProperty.call(storedSettings, 'defaultPasswordScope');
@@ -6117,6 +6128,25 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     let logFd;
     let browser = null;
     try {
+        if (profile.autoRefreshIpOnLaunch === true && String(profile.changeIpUrl || '').trim()) {
+            updateLaunchProgress(
+                10,
+                launchLanguage === 'en' ? 'Refreshing exit IP...' : '正在刷新出口 IP...',
+                true,
+                { step: 2, profileName: progressProfileName }
+            );
+            const refreshResult = await refreshProxyIp(profile.changeIpUrl, {
+                fetchImpl: (input, init) => electronNet.fetch(input, init),
+                language: launchLanguage
+            });
+            if (!refreshResult.ok) {
+                const hostLabel = refreshResult.host || (launchLanguage === 'en' ? 'invalid URL' : '链接无效');
+                const statusLabel = refreshResult.status ? (launchLanguage === 'en' ? `, HTTP ${refreshResult.status}` : `，HTTP ${refreshResult.status}`) : '';
+                throw new Error(launchLanguage === 'en'
+                    ? `Automatic exit IP refresh failed (${hostLabel}, ${refreshResult.reasonCode}${statusLabel}). Check the Change IP URL and retry.`
+                    : `启动前自动刷新出口 IP 失败（${hostLabel}，${refreshResult.reasonCode}${statusLabel}）。请检查换 IP 链接后重试。`);
+            }
+        }
         const geoApiBaseUrl = cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
         const formatKernelMegabytes = (bytes) => {
             const value = Number(bytes);

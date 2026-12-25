@@ -4,8 +4,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
     getProfiles: () => ipcRenderer.invoke('get-profiles'),
     saveProfile: (data) => ipcRenderer.invoke('save-profile', data),
+    refreshProxyIp: (changeIpUrl) => ipcRenderer.invoke('refresh-proxy-ip', changeIpUrl),
     updateProfile: (data) => ipcRenderer.invoke('update-profile', data),
     deleteProfile: (id) => ipcRenderer.invoke('delete-profile', id),
+    listRecycleBin: () => ipcRenderer.invoke('list-recycle-bin'),
+    restoreRecycledProfile: (id) => ipcRenderer.invoke('restore-recycled-profile', id),
+    purgeRecycledProfile: (id) => ipcRenderer.invoke('purge-recycled-profile', id),
+    emptyRecycleBin: () => ipcRenderer.invoke('empty-recycle-bin'),
     launchProfile: (id, watermarkStyle) => ipcRenderer.invoke('launch-profile', id, watermarkStyle),
     getSettings: () => ipcRenderer.invoke('get-settings'),
     saveSettings: (data) => ipcRenderer.invoke('save-settings', data),

@@ -107,11 +107,27 @@ export const profileService = {
 
     async deleteProfile(id) {
         try {
-            await ipcService.invoke('delete-profile', id);
+            const result = await ipcService.invoke('delete-profile', id);
+            if (result && typeof result === 'object') return result;
+            if (result === false) return { success: false, message: 'Delete failed' };
             return { success: true };
         } catch (error) {
             return { success: false, message: error.message || 'Delete failed' };
         }
+    },
+
+    async refreshProxyIp(changeIpUrl) {
+        if (window.electronAPI && typeof window.electronAPI.refreshProxyIp === 'function') {
+            return await window.electronAPI.refreshProxyIp(changeIpUrl);
+        }
+        return await ipcService.invoke('refresh-proxy-ip', changeIpUrl);
+    },
+
+    async listRecycleBin() {
+        if (window.electronAPI && typeof window.electronAPI.listRecycleBin === 'function') {
+            return await window.electronAPI.listRecycleBin();
+        }
+        return await ipcService.invoke('list-recycle-bin');
     },
 
     async deleteBatch(ids = []) {

@@ -13,6 +13,7 @@ export const useSettingsStore = defineStore('settings', {
         apiRunning: false,
         apiStarting: false,
         watermarkStyle: 'off',
+        humanTypingSpeed: 'normal',
         userExtensions: [],
         defaultBookmarks: [],
         defaultBookmarkScope: { mode: 'all', tags: [] },
@@ -47,6 +48,9 @@ export const useSettingsStore = defineStore('settings', {
                 this.watermarkStyle = settings.watermarkStyle === 'banner' || settings.watermarkStyle === 'enhanced'
                     ? settings.watermarkStyle
                     : 'off';
+                this.humanTypingSpeed = ['fast', 'normal', 'slow'].includes(settings.humanTypingSpeed)
+                    ? settings.humanTypingSpeed
+                    : 'normal';
                 this.defaultBookmarks = Array.isArray(settings.defaultBookmarks)
                     ? settings.defaultBookmarks.map(item => ({
                         id: String(item?.id || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`),
@@ -86,7 +90,6 @@ export const useSettingsStore = defineStore('settings', {
                 };
                 localStorage.setItem('geekez_watermark_style', this.watermarkStyle);
 
-                // Load API Status
                 try {
                     const apiStatus = await settingService.getApiStatus();
                     this.apiRunning = apiStatus ? apiStatus.running : false;
@@ -97,12 +100,10 @@ export const useSettingsStore = defineStore('settings', {
                     this.apiStarting = false;
                 }
 
-                // Load Extensions
                 await this.loadExtensions();
 
                 await this.loadKernelStatus();
 
-                // Load Data Path Info
                 try {
                     const pathInfo = await settingService.getDataPathInfo();
                     if (pathInfo) {
@@ -177,6 +178,12 @@ export const useSettingsStore = defineStore('settings', {
             this.watermarkStyle = nextStyle;
             localStorage.setItem('geekez_watermark_style', nextStyle);
             await ipcService.saveSettings({ watermarkStyle: nextStyle });
+        },
+
+        async saveHumanTypingSpeed(speed) {
+            const nextSpeed = ['fast', 'normal', 'slow'].includes(speed) ? speed : 'normal';
+            this.humanTypingSpeed = nextSpeed;
+            await ipcService.saveSettings({ humanTypingSpeed: nextSpeed });
         },
 
         async saveDefaultBookmarks(bookmarks, scope) {

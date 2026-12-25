@@ -15,6 +15,8 @@ const LEGACY_PASSWORDS_KEY = 'GEEKEZ_PASSWORDS';
 const SYNC_KEY = 'geekez_passwords_sync_pending';
 const API_REVISIONS_KEY = 'geekez_passwords_api_revisions';
 const SNAPSHOT_REVISION_KEY = 'geekez_passwords_snapshot_revision';
+const HUMAN_TYPING_MENU_ID = 'geekez_human_typing';
+const HUMAN_TYPING_SPEED_OPTIONS = ['fast', 'normal', 'slow'];
 
 function getGuardConfig() {
     if (!configPromise) {
@@ -37,16 +39,42 @@ function getGuardConfig() {
     return configPromise;
 }
 
+function normalizeHumanTypingSpeed(value) {
+    return HUMAN_TYPING_SPEED_OPTIONS.includes(value) ? value : 'normal';
+}
+
+function registerHumanTypingContextMenu() {
+    chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({
+            id: HUMAN_TYPING_MENU_ID,
+            title: '模拟人工输入 / Paste as Human Typing',
+            contexts: ['editable']
+        }, () => { void chrome.runtime.lastError; });
+    });
+}
+
+async function handleHumanTypingMenuClick(info, tab) {
+    if (!tab || typeof tab.id !== 'number') return;
+    let speed = 'normal';
+    try {
+        speed = normalizeHumanTypingSpeed((await getGuardConfig()).humanTypingSpeed);
+    } catch {}
+    const options = { frameId: Number.isInteger(info.frameId) ? info.frameId : 0 };
+    await chrome.tabs.sendMessage(tab.id, {
+        type: 'GEEKEZ_HUMAN_TYPING_START',
+        speed,
+        fallbackText: typeof info.selectionText === 'string' ? info.selectionText : ''
+    }, options).catch(() => {});
+}
+
 async function getPasswords() {
     const config = await getGuardConfig();
     const stored = await chrome.storage.local.get([PASSWORDS_KEY, LEGACY_PASSWORDS_KEY, API_REVISIONS_KEY, SNAPSHOT_REVISION_KEY]);
     const snapshotRevision = config.snapshotRevision;
     const replaceSnapshot = snapshotRevision && stored[SNAPSHOT_REVISION_KEY] !== snapshotRevision;
-    // Migrate the uppercase key if the canonical store has not been created yet.
     const storedPasswords = Array.isArray(stored[PASSWORDS_KEY])
         ? stored[PASSWORDS_KEY]
         : stored[LEGACY_PASSWORDS_KEY];
-    // An empty list is intentional. Only a missing store is initialized from disk.
     let changed = replaceSnapshot || !Array.isArray(stored[PASSWORDS_KEY]);
     const passwords = replaceSnapshot || !Array.isArray(storedPasswords) ? structuredClone(config.passwords) : storedPasswords;
     const ids = new Set();
@@ -65,7 +93,6 @@ async function getPasswords() {
     }
     const revisions = replaceSnapshot ? {} : { ...stored[API_REVISIONS_KEY] };
     const apiFields = new Set(['url', 'origin', 'username', 'password', 'name', 'notes', 'twoFactorEnabled', 'twoFactorSecret']);
-    // Import explicit API changes once, including into an intentionally empty vault.
     for (const seeded of config.passwords) {
         const update = seeded.apiUpdate;
         if (!update?.revision || revisions[seeded.id] === update.revision) continue;
@@ -188,7 +215,6 @@ async function savePassword(entry, { update = false, sender = null } = {}) {
     const origin = sender ? pageOrigin(sender) : url.origin;
     if (origin !== url.origin) throw new Error('此账号不属于当前网站');
     const passwords = await getPasswords();
-    // Captured credentials update only login fields, preserving notes and 2FA.
     const fields = sender
         ? { url: url.href, origin, username: entry.username.trim(), password: entry.password }
         : { ...entry, url: url.href, origin, name: entry.name?.trim() || url.hostname, username: entry.username.trim() };
@@ -305,3 +331,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); });
 chrome.runtime.onStartup.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); });
 chrome.tabs.onRemoved.addListener(tabId => { chrome.storage.session.remove(loginKey(tabId)).catch(() => {}); });
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== HUMAN_TYPING_MENU_ID) return;
+    handleHumanTypingMenuClick(info, tab).catch(() => {});
+});
+registerHumanTypingContextMenu();

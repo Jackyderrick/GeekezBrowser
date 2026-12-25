@@ -20,6 +20,9 @@ export const useUIStore = defineStore('ui', () => {
     const cookieImportTargetProfile = ref(null);
     const fingerprintCheckModalVisible = ref(false);
     const fingerprintCheckTargetProfile = ref(null);
+    const recycleBinModalVisible = ref(false);
+    const batchImportModalVisible = ref(false);
+    const recycleBinCount = ref(0);
     const exportType = ref('all');
 
     const theme = ref('light');
@@ -114,6 +117,32 @@ export const useUIStore = defineStore('ui', () => {
     const closeFingerprintCheckModal = () => {
         fingerprintCheckTargetProfile.value = null;
         fingerprintCheckModalVisible.value = false;
+    };
+
+    const openRecycleBinModal = () => { recycleBinModalVisible.value = true; };
+    const closeRecycleBinModal = () => { recycleBinModalVisible.value = false; };
+
+    const openBatchImportModal = () => { batchImportModalVisible.value = true; };
+    const closeBatchImportModal = () => { batchImportModalVisible.value = false; };
+
+    const setRecycleBinCount = (count) => {
+        const numeric = Number(count);
+        recycleBinCount.value = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0;
+    };
+
+    const refreshRecycleBinCount = async () => {
+        try {
+            const api = typeof window !== 'undefined' ? window.electronAPI : null;
+            const result = api && typeof api.listRecycleBin === 'function'
+                ? await api.listRecycleBin()
+                : await ipcService.invoke('list-recycle-bin');
+            if (result && result.success === false) return recycleBinCount.value;
+            const entries = Array.isArray(result?.entries) ? result.entries : (Array.isArray(result) ? result : []);
+            setRecycleBinCount(entries.length);
+            return recycleBinCount.value;
+        } catch {
+            return recycleBinCount.value;
+        }
     };
 
     const setTheme = (persist = true) => {
@@ -293,6 +322,9 @@ export const useUIStore = defineStore('ui', () => {
         cookieImportTargetProfile,
         fingerprintCheckModalVisible,
         fingerprintCheckTargetProfile,
+        recycleBinModalVisible,
+        batchImportModalVisible,
+        recycleBinCount,
         exportType,
         theme,
         lang,
@@ -325,6 +357,12 @@ export const useUIStore = defineStore('ui', () => {
         closeCookieImportModal,
         openFingerprintCheckModal,
         closeFingerprintCheckModal,
+        openRecycleBinModal,
+        closeRecycleBinModal,
+        openBatchImportModal,
+        closeBatchImportModal,
+        setRecycleBinCount,
+        refreshRecycleBinCount,
         setTheme,
         setLanguage,
         toggleLang,

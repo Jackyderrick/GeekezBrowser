@@ -27,6 +27,15 @@
                         </label>
                     </div>
                 </div>
+                <div class="setting-row watermark-row">
+                    <span>{{ $t('humanTypingSpeedTitle') }}</span>
+                    <div class="segmented-options" role="radiogroup" :aria-label="$t('humanTypingSpeedTitle')">
+                        <label v-for="speed in ['fast', 'normal', 'slow']" :key="speed" :class="{ selected: settings.humanTypingSpeed === speed }">
+                            <input type="radio" name="advanced-human-typing-speed" :value="speed" :checked="settings.humanTypingSpeed === speed" :disabled="changing" @change="update('saveHumanTypingSpeed', speed)">
+                            {{ $t('humanTypingSpeed_' + speed) }}
+                        </label>
+                    </div>
+                </div>
             </div>
         </details>
 

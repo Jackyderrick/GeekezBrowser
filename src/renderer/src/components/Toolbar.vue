@@ -27,6 +27,23 @@
                     </svg>
                     <span>{{ $t('listUxStopAllRunning') }}</span>
                 </button>
+                <button class="outline toolbar-entry-button" type="button" data-action="open-recycle-bin" :title="$t('recycleBinTitle')" @click="openRecycleBinModal">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 6h18" />
+                        <path d="M8 6V4h8v2" />
+                        <path d="M19 6l-1 14H6L5 6" />
+                    </svg>
+                    <span>{{ $t('recycleBinToolbarLabel') }}</span>
+                    <span v-if="uiStore.recycleBinCount > 0" class="recycle-count-badge" data-badge="recycle-bin-count">{{ uiStore.recycleBinCount }}</span>
+                </button>
+                <button class="outline toolbar-entry-button" type="button" data-action="open-batch-import" :title="$t('batchImportTitle')" @click="openBatchImportModal">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3v12" />
+                        <path d="m7 10 5 5 5-5" />
+                        <path d="M4 19h16" />
+                    </svg>
+                    <span>{{ $t('batchImportToolbarAction') }}</span>
+                </button>
                 <button class="primary create-cta" data-action="create-profile" @click="requestCreateProfile">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
                         <path d="M12 5v14M5 12h14" />
@@ -137,6 +154,10 @@
                     </button>
 
                     <div v-if="transferMenuVisible" class="transfer-menu">
+                        <button class="transfer-item" data-action="menu-batch-import" @click="openBatchImportModal">
+                            <span class="transfer-item-title">{{ $t('batchImportToolbarAction') }}</span>
+                            <span class="transfer-item-desc">{{ $t('batchImportToolbarDesc') }}</span>
+                        </button>
                         <button class="transfer-item" @click="handleImportBackup">
                             <span class="transfer-item-title">{{ $t('importBackup') }}</span>
                             <span class="transfer-item-desc">{{ $t('importBackupDesc') }}</span>
@@ -333,6 +354,16 @@ function openExportModal() {
     uiStore.exportModalVisible = true;
 }
 
+function openBatchImportModal() {
+    closeTransferMenu();
+    uiStore.openBatchImportModal();
+}
+
+function openRecycleBinModal() {
+    closeTransferMenu();
+    uiStore.openRecycleBinModal();
+}
+
 async function handleImportBackup() {
     closeTransferMenu();
     if (!requireLogin()) return;
@@ -418,6 +449,8 @@ function hasOtherActiveModal() {
         uiStore.cloudAccountModalVisible,
         uiStore.cookieImportModalVisible,
         uiStore.fingerprintCheckModalVisible,
+        uiStore.recycleBinModalVisible,
+        uiStore.batchImportModalVisible,
         uiStore.progressModalVisible,
         uiStore.launchFailureModalVisible
     ];
@@ -492,8 +525,10 @@ onUnmounted(() => {
 .title-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex: 0 0 auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 0 1 auto;
 }
 
 .title-stats {
@@ -555,6 +590,31 @@ onUnmounted(() => {
     font-weight: 500;
     gap: 5px;
     white-space: nowrap;
+}
+
+.toolbar-entry-button {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.recycle-count-badge {
+    min-width: 17px;
+    height: 16px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 999px;
 }
 
 .tag-tabs-row {

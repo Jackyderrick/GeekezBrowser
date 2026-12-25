@@ -1,16 +1,26 @@
 const FREE_PLAN_ID = 'free'
 
+const FREE_PLAN_FALLBACK_ROW = Object.freeze({
+  plan_id: FREE_PLAN_ID,
+  plan_name: '免费版',
+  max_profiles: 3,
+  max_devices: 1,
+  allow_platform_r2: 0,
+  allow_byoc_r2: 1,
+  storage_quota_mb: 0
+})
+
 const planEntitlementColumns =
   'p.id AS plan_id, p.name AS plan_name, p.max_profiles, p.max_devices, p.allow_platform_r2, p.allow_byoc_r2, p.storage_quota_mb'
 
 const toEntitlement = (planRow, expiresAt, subscriptionStatus) => ({
   planId: planRow.plan_id,
   planName: planRow.plan_name,
-  maxProfiles: planRow.max_profiles,
-  maxDevices: planRow.max_devices,
+  maxProfiles: Number(planRow.max_profiles),
+  maxDevices: Number(planRow.max_devices),
   allowPlatformR2: Number(planRow.allow_platform_r2) === 1,
   allowByocR2: Number(planRow.allow_byoc_r2) === 1,
-  storageQuotaMb: planRow.storage_quota_mb,
+  storageQuotaMb: Number(planRow.storage_quota_mb),
   expiresAt: expiresAt ?? null,
   subscriptionStatus
 })
@@ -37,7 +47,9 @@ export const loadEntitlement = async (database, userId, nowSeconds = Math.floor(
     )
     .bind(userId)
     .first()
-  if (!subscriptionRow) return null
+  if (!subscriptionRow) {
+    return toEntitlement(FREE_PLAN_FALLBACK_ROW, null, 'active')
+  }
 
   const expiresAt = subscriptionRow.subscription_expires_at
   const hasExpired = expiresAt !== null && expiresAt !== undefined && Number(expiresAt) < nowSeconds
@@ -49,6 +61,8 @@ export const loadEntitlement = async (database, userId, nowSeconds = Math.floor(
     .prepare(`SELECT ${planEntitlementColumns} FROM plans p WHERE p.id = ?`)
     .bind(FREE_PLAN_ID)
     .first()
-  if (!freePlanRow) return null
-  return { ...toEntitlement(freePlanRow, null, 'expired'), replacedPlanId: subscriptionRow.plan_id }
+  return {
+    ...toEntitlement(freePlanRow || FREE_PLAN_FALLBACK_ROW, null, 'expired'),
+    replacedPlanId: subscriptionRow.plan_id
+  }
 }

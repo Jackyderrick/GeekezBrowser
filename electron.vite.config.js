@@ -34,7 +34,9 @@ export default defineConfig({
           'worker-fingerprint': resolve(__dirname, 'src/main/worker-fingerprint.js'),
           'fingerprint-baselines': resolve(__dirname, 'src/main/fingerprint-baselines.js'),
           'ip-consistency': resolve(__dirname, 'src/main/ip-consistency.js'),
-          'cloud-auth': resolve(__dirname, 'src/main/cloud-auth.js')
+          'proxy-ip-refresh': resolve(__dirname, 'src/main/proxy-ip-refresh.js'),
+          'cloud-auth': resolve(__dirname, 'src/main/cloud-auth.js'),
+          'profile-recycle-bin': resolve(__dirname, 'src/main/profile-recycle-bin.js')
         }
       }
     }

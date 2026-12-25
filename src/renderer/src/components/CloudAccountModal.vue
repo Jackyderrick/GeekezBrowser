@@ -302,47 +302,66 @@
                                 <span class="cloud-section-title">{{ t('cloudUpgradeTitle') }}</span>
                                 <span class="cloud-section-note">{{ t('cloudUpgradeSubtitle') }}</span>
                             </div>
+                            <div v-if="isFreeTier" class="cloud-free-tier" data-free-tier="true">
+                                <span class="cloud-free-tier-badge">{{ t('pricingUxFreeBadge') }}</span>
+                                <div class="cloud-free-tier-copy">
+                                    <span class="cloud-free-tier-title">{{ translateWithParams('pricingUxFreeTierTitle', { profiles: freeTierProfileLimit }) }}</span>
+                                    <span class="cloud-free-tier-desc">{{ t('pricingUxFreeTierDesc') }}</span>
+                                </div>
+                            </div>
                             <div class="cloud-quota-guide" data-quota-guide="true">
                                 <span class="cloud-quota-guide-main">{{ upgradeQuotaSummary }}</span>
                                 <span v-if="recommendedGuideText" class="cloud-quota-guide-sub">{{ recommendedGuideText }}</span>
                             </div>
 
-                            <div v-if="offers.length > 0" class="cloud-offer-grid">
+                            <div v-if="offerDisplayCards.length > 0" class="cloud-offer-grid">
                                 <button
-                                    v-for="offer in offers"
-                                    :key="offer.id"
+                                    v-for="card in offerDisplayCards"
+                                    :key="card.offer.id"
                                     type="button"
                                     class="cloud-offer-card"
                                     :class="{
-                                        selected: selectedOfferId === offer.id,
-                                        recommended: recommendedOfferId === offer.id,
-                                        'current-plan': isCurrentOffer(offer)
+                                        selected: selectedOfferId === card.offer.id,
+                                        recommended: recommendedOfferId === card.offer.id,
+                                        'current-plan': isCurrentOffer(card.offer),
+                                        'yearly-recommended': card.isYearly && card.discountPercent > 0
                                     }"
                                     :disabled="orderBusy"
-                                    :data-offer-id="offer.id"
-                                    :data-recommended="recommendedOfferId === offer.id ? 'true' : 'false'"
-                                    :data-current-plan="isCurrentOffer(offer) ? 'true' : 'false'"
-                                    @click="selectOffer(offer.id)"
+                                    :data-offer-id="card.offer.id"
+                                    :data-billing-cycle="card.billingCycle"
+                                    :data-monthly-equivalent-fen="card.monthlyEquivalentFen"
+                                    :data-discount-percent="card.discountPercent"
+                                    :data-recommended="recommendedOfferId === card.offer.id ? 'true' : 'false'"
+                                    :data-current-plan="isCurrentOffer(card.offer) ? 'true' : 'false'"
+                                    @click="selectOffer(card.offer.id)"
                                 >
                                     <div class="cloud-offer-top">
-                                        <span class="cloud-offer-name">{{ offer.name }}</span>
-                                        <span class="cloud-offer-price">¥{{ formatYuan(offer.amountCents) }}</span>
+                                        <span class="cloud-offer-name">{{ card.offer.name }}</span>
+                                        <span class="cloud-offer-price">¥{{ formatYuan(card.offer.amountCents) }}</span>
                                     </div>
-                                    <div v-if="isCurrentOffer(offer) || recommendedOfferId === offer.id" class="cloud-offer-badges">
-                                        <span v-if="isCurrentOffer(offer)" class="cloud-offer-tag cloud-offer-tag-current">{{ t('quotaUxCurrentPlanTag') }}</span>
-                                        <span v-if="recommendedOfferId === offer.id" class="cloud-offer-tag cloud-offer-tag-recommended">{{ t('quotaUxRecommendedTag') }}</span>
+                                    <div class="cloud-offer-cycle-row">
+                                        <span class="cloud-offer-cycle">{{ t(cycleLabelKey(card.billingCycle)) }}</span>
+                                        <span v-if="card.discountPercent > 0" class="cloud-offer-save-badge">{{ translateWithParams('pricingUxSavePercentBadge', { percent: card.discountPercent }) }}</span>
+                                    </div>
+                                    <div class="cloud-offer-monthly">
+                                        <span class="cloud-offer-monthly-text">{{ translateWithParams('pricingUxMonthlyEquivalent', { price: formatYuan(card.monthlyEquivalentFen) }) }}</span>
+                                        <span v-if="card.isYearly && card.discountPercent > 0" class="cloud-offer-yearly-badge">{{ t('pricingUxYearlyBestTag') }}</span>
+                                    </div>
+                                    <div v-if="isCurrentOffer(card.offer) || recommendedOfferId === card.offer.id" class="cloud-offer-badges">
+                                        <span v-if="isCurrentOffer(card.offer)" class="cloud-offer-tag cloud-offer-tag-current">{{ t('quotaUxCurrentPlanTag') }}</span>
+                                        <span v-if="recommendedOfferId === card.offer.id" class="cloud-offer-tag cloud-offer-tag-recommended">{{ t('quotaUxRecommendedTag') }}</span>
                                     </div>
                                     <div class="cloud-offer-meta">
-                                        <span>{{ offer.days }}{{ t('cloudOfferDaysUnit') }}</span>
-                                        <span>{{ offer.maxProfiles }}{{ t('cloudOfferProfilesUnit') }}</span>
-                                        <span>{{ offer.maxDevices }}{{ t('cloudOfferDevicesUnit') }}</span>
-                                        <span v-if="offer.storageQuotaMb > 0">{{ offer.storageQuotaMb }}MB {{ t('cloudOfferSyncUnit') }}</span>
+                                        <span>{{ card.offer.days }}{{ t('cloudOfferDaysUnit') }}</span>
+                                        <span>{{ card.offer.maxProfiles }}{{ t('cloudOfferProfilesUnit') }}</span>
+                                        <span>{{ card.offer.maxDevices }}{{ t('cloudOfferDevicesUnit') }}</span>
+                                        <span v-if="card.offer.storageQuotaMb > 0">{{ card.offer.storageQuotaMb }}MB {{ t('cloudOfferSyncUnit') }}</span>
                                     </div>
                                 </button>
                             </div>
                             <div v-else class="cloud-empty">{{ t('cloudNoOffers') }}</div>
 
-                            <div v-if="offers.length > 0" class="cloud-checkout-bar">
+                            <div v-if="offerDisplayCards.length > 0" class="cloud-checkout-bar">
                                 <span v-if="!paymentConfigured" class="cloud-checkout-hint">{{ t('cloudPaymentNotReady') }}</span>
                                 <button
                                     type="button"
@@ -532,6 +551,14 @@ const recentOrders = computed(() => cloudAuthStore.orders.slice(0, MAXIMUM_VISIB
 const planName = computed(() => cloudAuthStore.planName);
 const planId = computed(() => cloudAuthStore.state.entitlement?.planId || '');
 const maxProfiles = computed(() => cloudAuthStore.maxProfiles);
+const freeTierProfileLimit = computed(() => {
+    const currentMaxProfiles = Number(maxProfiles.value);
+    return Number.isFinite(currentMaxProfiles) && currentMaxProfiles > 0 ? currentMaxProfiles : 3;
+});
+const isFreeTier = computed(() => {
+    const currentPlanId = String(planId.value || 'free').toLowerCase();
+    return currentPlanId === 'free';
+});
 const maxDevices = computed(() => cloudAuthStore.maxDevices);
 const activeDeviceCount = computed(() => Number(cloudAuthStore.state.activeDeviceCount ?? 0));
 const deviceId = computed(() => cloudAuthStore.state.deviceId || '');
@@ -583,6 +610,66 @@ const recommendedGuideText = computed(() => {
     return translateWithParams('quotaUxRecommendedOffer', {
         plan: recommendedOffer.value.name,
         target: recommendedOffer.value.maxProfiles
+    });
+});
+
+function resolveOfferBillingCycle(offer) {
+    const providedCycle = String(offer?.billingCycle || '').toLowerCase();
+    if (providedCycle === 'monthly' || providedCycle === 'quarterly' || providedCycle === 'yearly') return providedCycle;
+    const offerId = String(offer?.id || '').toLowerCase();
+    if (offerId.endsWith('_yearly')) return 'yearly';
+    if (offerId.endsWith('_quarterly')) return 'quarterly';
+    if (offerId.endsWith('_monthly')) return 'monthly';
+    const days = Number(offer?.days || 0);
+    if (days >= 300) return 'yearly';
+    if (days >= 60) return 'quarterly';
+    return 'monthly';
+}
+
+function resolveOfferMonthlyEquivalentFen(offer) {
+    const providedFen = Number(offer?.monthlyEquivalentFen);
+    if (Number.isFinite(providedFen) && providedFen > 0) return Math.round(providedFen);
+    const amountCents = Number(offer?.amountCents || 0);
+    const days = Number(offer?.days || 0);
+    if (!Number.isFinite(amountCents) || amountCents <= 0 || !Number.isFinite(days) || days <= 0) return 0;
+    return Math.round((amountCents * 30) / days);
+}
+
+function cycleLabelKey(billingCycle) {
+    if (billingCycle === 'yearly') return 'pricingUxCycleYearly';
+    if (billingCycle === 'quarterly') return 'pricingUxCycleQuarterly';
+    return 'pricingUxCycleMonthly';
+}
+
+const offerDisplayCards = computed(() => {
+    const preparedCards = (offers.value || []).map((offer) => ({
+        offer,
+        billingCycle: resolveOfferBillingCycle(offer),
+        monthlyEquivalentFen: resolveOfferMonthlyEquivalentFen(offer)
+    }));
+    const monthlyBaselineByPlan = {};
+    preparedCards.forEach((card) => {
+        if (card.billingCycle !== 'monthly') return;
+        const planKey = String(card.offer?.planId || '');
+        if (!Object.prototype.hasOwnProperty.call(monthlyBaselineByPlan, planKey)) {
+            monthlyBaselineByPlan[planKey] = card.monthlyEquivalentFen;
+        }
+    });
+    return preparedCards.map((card) => {
+        const planKey = String(card.offer?.planId || '');
+        const monthlyBaselineFen = monthlyBaselineByPlan[planKey] || card.monthlyEquivalentFen;
+        const providedDiscount = Number(card.offer?.discountPercent);
+        let discountPercent = 0;
+        if (card.offer?.discountPercent !== undefined && card.offer?.discountPercent !== null && Number.isFinite(providedDiscount)) {
+            discountPercent = Math.max(0, Math.round(providedDiscount));
+        } else if (card.billingCycle !== 'monthly' && monthlyBaselineFen > 0 && card.monthlyEquivalentFen < monthlyBaselineFen) {
+            discountPercent = Math.max(0, Math.round(((monthlyBaselineFen - card.monthlyEquivalentFen) * 100) / monthlyBaselineFen));
+        }
+        return {
+            ...card,
+            discountPercent,
+            isYearly: card.billingCycle === 'yearly'
+        };
     });
 });
 
@@ -1867,6 +1954,46 @@ onUnmounted(() => {
     background: #EFF6FF;
 }
 
+.cloud-free-tier {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 9px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #BBF7D0;
+    background: #F0FDF4;
+}
+
+.cloud-free-tier-badge {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #16A34A;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.cloud-free-tier-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.cloud-free-tier-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #166534;
+}
+
+.cloud-free-tier-desc {
+    font-size: 10px;
+    color: #15803D;
+}
+
 .cloud-quota-guide-main {
     font-size: 11.5px;
     font-weight: 600;
@@ -2036,6 +2163,59 @@ onUnmounted(() => {
     font-weight: 700;
     color: #2468F2;
     font-variant-numeric: tabular-nums;
+}
+
+.cloud-offer-cycle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.cloud-offer-cycle {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #475569;
+}
+
+.cloud-offer-save-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #FEF3C7;
+    border: 1px solid #FDE68A;
+    color: #B45309;
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.cloud-offer-monthly {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.cloud-offer-monthly-text {
+    font-size: 10px;
+    color: #2468F2;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.cloud-offer-yearly-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #DC2626;
+    color: #FFFFFF;
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#cloudAccountModal .cloud-offer-card.yearly-recommended:not(.selected) {
+    border-color: #FDBA74;
+    background: #FFFBF5;
 }
 
 .cloud-offer-meta {

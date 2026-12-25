@@ -38,6 +38,19 @@
         <CloudAccountModal :class="{ active: uiStore.cloudAccountModalVisible }" />
         <CookieImportModal :class="{ active: uiStore.cookieImportModalVisible }" />
         <FingerprintCheckModal :class="{ active: uiStore.fingerprintCheckModalVisible }" />
+        <RecycleBinModal
+            :visible="uiStore.recycleBinModalVisible"
+            @update:visible="(value) => { if (!value) uiStore.closeRecycleBinModal(); }"
+            @restored="handleRecycleRestored"
+            @changed="uiStore.refreshRecycleBinCount()"
+            @count-change="uiStore.setRecycleBinCount($event)"
+            @guard-blocked="handleRecycleGuardBlocked"
+        />
+        <BatchImportProfilesModal
+            :visible="uiStore.batchImportModalVisible"
+            @update:visible="(value) => { if (!value) uiStore.closeBatchImportModal(); }"
+            @imported="handleBatchImported"
+        />
     </div>
 </template>
 
@@ -64,6 +77,8 @@ import LaunchFailureModal from './components/LaunchFailureModal.vue';
 import CloudAccountModal from './components/CloudAccountModal.vue';
 import CookieImportModal from './components/CookieImportModal.vue';
 import FingerprintCheckModal from './components/FingerprintCheckModal.vue';
+import RecycleBinModal from './components/RecycleBinModal.vue';
+import BatchImportProfilesModal from './components/BatchImportProfilesModal.vue';
 import { profileService } from './services/profile.service';
 import { ipcService } from './services/ipc.service';
 import { useUIStore } from './store/useUIStore';
@@ -72,6 +87,7 @@ import { useSettingsStore } from './store/useSettingsStore';
 import { useProfileStore } from './store/useProfileStore';
 import { useCloudAuthStore } from './store/useCloudAuthStore';
 import { mergeBatchLaunchReport } from './utils/batchLaunch';
+import { resolveQuotaPrompt, promptCloudGuard } from './utils/cloudGuard';
 
 const uiStore = useUIStore();
 const proxyStore = useProxyStore();
@@ -122,6 +138,7 @@ onMounted(async () => {
     try {
         unsubscribeCloudAuth = cloudAuthStore.subscribeStateChanges();
         cloudAuthStore.refreshState().catch(() => { });
+        uiStore.refreshRecycleBinCount().catch(() => { });
         unsubscribeSync = window.electronAPI?.onSyncSettingsApplied?.(async settings => {
             uiStore.setTheme(false);
             uiStore.setLanguage(settings.lang, false, settings.systemLanguage);
@@ -139,6 +156,7 @@ onMounted(async () => {
         profileService.onRefreshProfiles(() => {
             profileStore.loadProfiles();
             proxyStore.loadSettings();
+            uiStore.refreshRecycleBinCount().catch(() => { });
         });
 
         profileService.onApiLaunchProfile(async (id) => {
@@ -252,13 +270,71 @@ function handleBatchDelete() {
     if (ids.length === 0) return;
     uiStore.showConfirm(`${translate('batchDeleteConfirm')} (${ids.length})`, async () => {
         const results = await profileService.deleteBatch(ids);
-        const failedCount = results.filter(item => !item.success).length;
+        const failedItems = results.filter(item => !item.success);
+        const succeededCount = results.length - failedItems.length;
         await profileStore.loadProfiles();
+        await uiStore.refreshRecycleBinCount();
         profileStore.clearSelection();
-        if (failedCount > 0) {
-            uiStore.showAlert(`${translate('batchDelete')} ${results.length - failedCount}/${results.length}, ${translate('msgUpdateFailed')} ${failedCount}`);
+        if (failedItems.length > 0) {
+            const hasRunning = failedItems.some(item => item.code === 'PROFILE_RUNNING');
+            const detail = hasRunning ? translate('recycleBinProfileRunning') : '';
+            uiStore.showAlert({
+                kind: 'error',
+                message: `${translate('batchDelete')} ${succeededCount}/${results.length}, ${translate('msgUpdateFailed')} ${failedItems.length}`,
+                detail
+            });
         } else {
-            uiStore.showAlert(`${translate('batchDelete')} OK: ${results.length}`);
+            uiStore.showAlert({
+                kind: 'success',
+                message: translate('recycleBinBatchMovedNotice')
+                    .replace('{count}', String(succeededCount))
+                    .replace('{days}', '30')
+            });
+        }
+    });
+}
+
+async function handleRecycleRestored() {
+    await profileStore.loadProfiles();
+    await uiStore.refreshRecycleBinCount();
+}
+
+async function handleBatchImported() {
+    await profileStore.loadProfiles();
+}
+
+async function handleRecycleGuardBlocked(result) {
+    const code = String(result?.code || '');
+    if (!code) return;
+    await cloudAuthStore.loadPlans().catch(() => { });
+    const quotaPrompt = resolveQuotaPrompt({
+        code,
+        rawMessage: result?.message || code,
+        currentProfiles: result?.currentProfiles ?? profileStore.profiles.length,
+        maxProfiles: result?.maxProfiles ?? cloudAuthStore.maxProfiles ?? 0,
+        additionalCount: 1,
+        planOffers: cloudAuthStore.offers || [],
+        currentPlanId: cloudAuthStore.state?.entitlement?.planId || ''
+    });
+    const guardResult = quotaPrompt.guardResult || { code, message: quotaPrompt.message || result?.message || code };
+    let promptMessage = quotaPrompt.summaryText || guardResult.message;
+    if (quotaPrompt.recommendedOffer) {
+        const recommendedText = translate('quotaUxRecommendedOffer')
+            .replace('{plan}', String(quotaPrompt.recommendedOffer.name || ''))
+            .replace('{target}', String(quotaPrompt.recommendedOffer.maxProfiles || ''));
+        promptMessage = `${promptMessage}\n${recommendedText}`;
+    }
+    promptCloudGuard(uiStore, guardResult, {
+        message: promptMessage,
+        openAccount: () => {
+            uiStore.closeRecycleBinModal();
+            if (code === 'PROFILE_LIMIT_EXCEEDED') {
+                cloudAuthStore.requestAccountModalTab('upgrade', quotaPrompt.recommendedOffer?.id || '');
+            }
+            uiStore.openCloudAccount();
+        },
+        onRefresh: () => {
+            cloudAuthStore.refreshState().catch(() => { });
         }
     });
 }

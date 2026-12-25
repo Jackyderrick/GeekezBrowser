@@ -456,8 +456,11 @@ export const useProfileStore = defineStore('profile', () => {
 
     const deleteProfile = async (id) => {
         try {
-            await profileService.deleteProfile(id);
-            await loadProfiles();
+            const result = await profileService.deleteProfile(id);
+            if (result?.success !== false) {
+                await loadProfiles();
+            }
+            return result;
         } catch (e) {
             console.error('Failed to delete profile:', e);
             throw e;

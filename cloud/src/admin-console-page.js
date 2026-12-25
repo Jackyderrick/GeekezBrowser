@@ -40,7 +40,12 @@ tbody tr:hover { background: #f8fafd; }
 .tag-active { background: #e7f6ec; color: #1d7a3c; border-color: #bfe6cc; }
 .tag-banned { background: #fdeaea; color: #b52f2f; border-color: #f3c9c9; }
 .tag-cancelled { background: #eef1f5; color: #5c6b80; border-color: #d6dce6; }
+.tag-warning { background: #fff4e5; color: #b45309; border-color: #f5d1a1; }
 .tag-plan { background: #eaf1ff; color: #2458c4; border-color: #ccdcff; }
+.readiness-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.readiness-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid #e2e7ef; border-radius: 8px; background: #f8fafd; }
+.readiness-label { font-size: 11px; color: #5c6b80; font-weight: 600; }
+.readiness-value { font-size: 13px; color: #16202e; font-weight: 600; }
 .message { min-height: 18px; margin: 10px 0 0; font-size: 12px; }
 .message-info { color: #2458c4; }
 .message-error { color: #b52f2f; }
@@ -80,6 +85,25 @@ code { font-family: ui-monospace, Consolas, monospace; }
   </section>
 
   <section class="hidden" id="consolePanel">
+    <section class="card" id="readinessCard">
+      <h2>运营就绪状态</h2>
+      <div class="toolbar">
+        <button type="button" class="secondary" id="refreshReadinessButton">刷新状态</button>
+      </div>
+      <div class="readiness-grid">
+        <div class="readiness-item">
+          <span class="readiness-label">免费档配额</span>
+          <span class="readiness-value" id="freePlanSummary">加载中...</span>
+        </div>
+        <div class="readiness-item">
+          <span class="readiness-label">线上收银状态</span>
+          <span><span class="tag tag-cancelled" id="paymentReadinessTag">检查中</span></span>
+          <span class="hint" id="paymentSecretHint"></span>
+        </div>
+      </div>
+      <p class="message" id="readinessMessage"></p>
+    </section>
+
     <section class="card">
       <h2>用户管理</h2>
       <div class="toolbar">
@@ -364,6 +388,37 @@ code { font-family: ui-monospace, Consolas, monospace; }
     element('banToggleButton').textContent = userRecord.status === 'banned' ? '解封' : '封禁';
   }
 
+  function renderReadiness(data) {
+    var freePlan = data && data.freePlan ? data.freePlan : null;
+    if (freePlan) {
+      element('freePlanSummary').textContent = '永久免费 · ' + Number(freePlan.maxProfiles || 0) +
+        ' 个环境 / ' + Number(freePlan.maxDevices || 0) + ' 台设备，无到期日';
+    } else {
+      element('freePlanSummary').textContent = '免费档配额数据不可用，请先应用 0005 迁移。';
+    }
+    var configured = Boolean(data && data.paymentConfigured);
+    var tagElement = element('paymentReadinessTag');
+    if (configured) {
+      tagElement.className = 'tag tag-active';
+      tagElement.textContent = '已配置';
+      element('paymentSecretHint').textContent = '易支付 3 个 Secret 已写入，可发起线上收款。';
+    } else {
+      tagElement.className = 'tag tag-warning';
+      tagElement.textContent = '待配置';
+      element('paymentSecretHint').textContent = '请在 cloud/ 目录写入 3 个 Secret：PAYMENT_API_BASE、PAYMENT_PID、PAYMENT_KEY。';
+    }
+  }
+
+  async function loadReadiness() {
+    var result = await callApi('/api/plans');
+    if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+      setMessage('readinessMessage', readErrorMessage(result.payload, '加载运营就绪状态失败。'), true);
+      return;
+    }
+    renderReadiness(result.payload.data || {});
+    setMessage('readinessMessage', '', false);
+  }
+
   async function loadUsers() {
     var emailFilter = element('searchInput').value.trim();
     var requestPath = '/api/admin/users';
@@ -412,7 +467,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
     sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
     setMessage('loginMessage', '', false);
     applySessionState();
-    await Promise.all([loadUsers(), loadOffers(), loadOrders()]);
+    await Promise.all([loadReadiness(), loadUsers(), loadOffers(), loadOrders()]);
   }
 
   async function saveSelectedUser(event) {
@@ -615,6 +670,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
 
   element('loginForm').addEventListener('submit', performLogin);
   element('logoutButton').addEventListener('click', clearSession);
+  element('refreshReadinessButton').addEventListener('click', loadReadiness);
   element('searchButton').addEventListener('click', loadUsers);
   element('refreshButton').addEventListener('click', loadUsers);
   element('searchInput').addEventListener('keydown', function (event) {
@@ -653,6 +709,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
 
   applySessionState();
   if (accessToken) {
+    loadReadiness();
     loadUsers();
     loadOffers();
     loadOrders();

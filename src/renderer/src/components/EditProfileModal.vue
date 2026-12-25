@@ -106,6 +106,26 @@
                                 :class="row.ok ? 'ok' : 'failed'"
                             >{{ row.text }}</div>
                         </div>
+
+                        <div v-if="proxyMode !== 'direct'" class="form-field change-ip-field" data-field="change-ip-url">
+                            <label class="field-label">{{ $t('ipRefreshChangeUrlLabel') }}</label>
+                            <div class="change-ip-row">
+                                <input v-model="changeIpUrl" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('ipRefreshChangeUrlPlaceholder')">
+                                <button
+                                    type="button"
+                                    class="outline proxy-test-button"
+                                    data-action="refresh-proxy-ip"
+                                    :disabled="ipRefreshState.refreshing || !String(changeIpUrl || '').trim()"
+                                    @click="handleRefreshProxyIp"
+                                >{{ ipRefreshState.refreshing ? $t('ipRefreshRefreshing') : $t('ipRefreshNow') }}</button>
+                            </div>
+                            <label class="change-ip-auto">
+                                <input v-model="autoRefreshIpOnLaunch" type="checkbox">
+                                <span>{{ $t('ipRefreshAutoOnLaunch') }}</span>
+                            </label>
+                            <p class="field-hint">{{ $t('ipRefreshChangeUrlHint') }}</p>
+                            <p v-if="ipRefreshState.message" class="ip-refresh-result" :class="ipRefreshState.tone" data-ip-refresh-result="true">{{ ipRefreshState.message }}</p>
+                        </div>
                     </div>
 
                     <div class="form-field" data-field="startup-urls">
@@ -259,6 +279,9 @@ const isSaving = ref(false);
 const startupUrlsText = ref('');
 const customProxyText = ref('');
 const selectedProxyNodeId = ref('');
+const changeIpUrl = ref('');
+const autoRefreshIpOnLaunch = ref(false);
+const ipRefreshState = ref({ refreshing: false, tone: '', message: '' });
 const proxyMode = ref('direct');
 const modalBody = ref(null);
 const formNotice = ref({ kind: '', text: '' });
@@ -482,6 +505,9 @@ watch(() => uiStore.editModalVisible, async (visible) => {
     form.language = fingerprint.language || 'auto';
 
     startupUrlsText.value = (profile.startupUrls || []).join('\n');
+    changeIpUrl.value = String(profile.changeIpUrl || '');
+    autoRefreshIpOnLaunch.value = profile.autoRefreshIpOnLaunch === true;
+    ipRefreshState.value = { refreshing: false, tone: '', message: '' };
     const resolvedProxy = resolveProxyMode(profile);
     proxyMode.value = resolvedProxy.mode;
     customProxyText.value = resolvedProxy.customText;
@@ -630,6 +656,62 @@ async function handleClearCookies() {
     }
 }
 
+function describeIpRefreshFailure(result) {
+    const code = String(result?.reasonCode || '');
+    const keyMap = {
+        invalid_url: 'ipRefreshReasonInvalidUrl',
+        invalid_protocol: 'ipRefreshReasonInvalidUrl',
+        missing_hostname: 'ipRefreshReasonInvalidUrl',
+        url_too_long: 'ipRefreshReasonTooLong',
+        blocked_address: 'ipRefreshReasonBlocked',
+        dns_failed: 'ipRefreshReasonDns',
+        timeout: 'ipRefreshReasonTimeout',
+        http_status: 'ipRefreshReasonHttpStatus',
+        redirect_blocked: 'ipRefreshReasonRedirect',
+        network_error: 'ipRefreshReasonNetwork',
+        fetch_unavailable: 'ipRefreshReasonNetwork'
+    };
+    const key = keyMap[code] || 'ipRefreshReasonUnknown';
+    if (key === 'ipRefreshReasonHttpStatus') {
+        return translateWithParams(key, { status: Number(result?.status) || 0 });
+    }
+    return translate(key);
+}
+
+async function handleRefreshProxyIp() {
+    const url = String(changeIpUrl.value || '').trim();
+    if (!url) {
+        ipRefreshState.value = { refreshing: false, tone: 'error', message: translate('ipRefreshUrlRequired') };
+        return;
+    }
+    if (ipRefreshState.value.refreshing) return;
+    ipRefreshState.value = { refreshing: true, tone: 'info', message: translate('ipRefreshRefreshing') };
+    try {
+        const refreshFn = window.electronAPI?.refreshProxyIp;
+        if (typeof refreshFn !== 'function') throw new Error('unavailable');
+        const result = await refreshFn(url);
+        if (result?.ok) {
+            ipRefreshState.value = {
+                refreshing: false,
+                tone: 'success',
+                message: translateWithParams('ipRefreshSuccess', { status: Number(result.status) || 0, host: result.host || '' })
+            };
+            return;
+        }
+        ipRefreshState.value = {
+            refreshing: false,
+            tone: 'error',
+            message: translateWithParams('ipRefreshFailed', { reason: describeIpRefreshFailure(result) })
+        };
+    } catch {
+        ipRefreshState.value = {
+            refreshing: false,
+            tone: 'error',
+            message: translateWithParams('ipRefreshFailed', { reason: translate('ipRefreshReasonUnknown') })
+        };
+    }
+}
+
 async function handleSave() {
     showNotice('', '');
     const startupResult = parseStartupUrls();
@@ -660,6 +742,8 @@ async function handleSave() {
             name: form.name,
             proxyStr,
             startupUrls: startupResult.urls,
+            changeIpUrl: proxyMode.value === 'direct' ? '' : String(changeIpUrl.value || '').trim(),
+            autoRefreshIpOnLaunch: proxyMode.value !== 'direct' && Boolean(autoRefreshIpOnLaunch.value),
             tags: String(form.tags || '').split(/[,，]/).map(item => item.trim()).filter(Boolean),
             notes: form.notes,
             preProxyOverride: form.preProxyOverride,
@@ -907,6 +991,65 @@ async function handleSave() {
 }
 
 .proxy-test-line.failed {
+    color: #B42318;
+}
+
+.change-ip-field {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.change-ip-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.change-ip-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.change-ip-row .proxy-test-button {
+    flex-shrink: 0;
+}
+
+.change-ip-auto {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 6px;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.change-ip-auto input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+}
+
+.ip-refresh-result {
+    margin: 4px 0 0;
+    padding: 7px 9px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface-hover);
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    word-break: break-word;
+}
+
+.ip-refresh-result.success {
+    border-color: #B7EBC1;
+    background: var(--success-soft);
+    color: #00701F;
+}
+
+.ip-refresh-result.error {
+    border-color: #FBC9C2;
+    background: var(--danger-soft);
     color: #B42318;
 }
 

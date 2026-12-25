@@ -133,6 +133,11 @@ const main = async () => {
     }
   })
   expectValue('register buyer status', registerRes.status, 200)
+  const buyerUserId = registerRes.json?.data?.user?.id || ''
+  expectValue('registered buyer starts on free plan', registerRes.json?.data?.entitlement?.planId, 'free')
+  expectValue('free plan grants 3 profiles', registerRes.json?.data?.entitlement?.maxProfiles, 3)
+  expectValue('free plan grants 1 device', registerRes.json?.data?.entitlement?.maxDevices, 1)
+  expectValue('free plan has no expiry date', registerRes.json?.data?.entitlement?.expiresAt, null)
   const buyerToken = registerRes.json?.data?.accessToken || ''
   const buyerHeaders = { Authorization: `Bearer ${buyerToken}` }
 
@@ -162,6 +167,34 @@ const main = async () => {
   expectValue('plans unconfigured status', plansUnconfigured.status, 200)
   expectValue('plans unconfigured flag', plansUnconfigured.json?.data?.paymentConfigured, false)
   expectValue('plans count', plansUnconfigured.json?.data?.offers?.length, 6)
+  const publicFreePlan = plansUnconfigured.json?.data?.freePlan
+  expectValue('plans expose free plan id', publicFreePlan?.planId, 'free')
+  expectValue('plans expose free plan 3 profiles', publicFreePlan?.maxProfiles, 3)
+  expectValue('plans expose free plan 1 device', publicFreePlan?.maxDevices, 1)
+  expectValue('plans expose free plan perpetual flag', publicFreePlan?.perpetual, true)
+  expectValue('plans expose free plan null expiry', publicFreePlan?.expiresAt, null)
+  const initialOffers = plansUnconfigured.json?.data?.offers || []
+  const findPublicOffer = (offerList, offerId) => offerList.find((item) => item.id === offerId)
+  const initialProMonthly = findPublicOffer(initialOffers, 'pro_monthly')
+  const initialProQuarterly = findPublicOffer(initialOffers, 'pro_quarterly')
+  const initialProYearly = findPublicOffer(initialOffers, 'pro_yearly')
+  const initialMaxYearly = findPublicOffer(initialOffers, 'max_yearly')
+  expectValue('pro monthly billing cycle', initialProMonthly?.billingCycle, 'monthly')
+  expectValue('pro monthly equivalent fen', initialProMonthly?.monthlyEquivalentFen, 2900)
+  expectValue('pro monthly discount percent', initialProMonthly?.discountPercent, 0)
+  expectValue('pro quarterly billing cycle', initialProQuarterly?.billingCycle, 'quarterly')
+  expectValue('pro quarterly equivalent fen', initialProQuarterly?.monthlyEquivalentFen, 2633)
+  expectValue('pro quarterly discount percent', initialProQuarterly?.discountPercent, 9)
+  expectValue('pro yearly billing cycle', initialProYearly?.billingCycle, 'yearly')
+  expectValue('pro yearly equivalent fen', initialProYearly?.monthlyEquivalentFen, 2458)
+  expectValue('pro yearly discount percent', initialProYearly?.discountPercent, 15)
+  expectValue('max yearly equivalent fen', initialMaxYearly?.monthlyEquivalentFen, 8211)
+  expectValue('max yearly discount percent', initialMaxYearly?.discountPercent, 17)
+  const adminConsoleRes = await callWorker('/admin')
+  expectValue('admin console status', adminConsoleRes.status, 200)
+  reportCheck(adminConsoleRes.text.includes('运营就绪状态'), 'admin console includes readiness panel')
+  reportCheck(adminConsoleRes.text.includes('永久免费'), 'admin console mentions perpetual free tier')
+  reportCheck(adminConsoleRes.text.includes('PAYMENT_API_BASE'), 'admin console lists payment secrets')
 
   const unconfiguredOrder = await callWorker('/api/orders', {
     method: 'POST',
@@ -322,13 +355,38 @@ const main = async () => {
   expectValue('admin patch offer amount', adminPatchOffer.json?.data?.offer?.amountCents, 3900)
 
   const plansAfterPatch = await callWorker('/api/plans')
-  const patchedPro = (plansAfterPatch.json?.data?.offers || []).find((item) => item.id === 'pro_monthly')
+  const patchedOffers = plansAfterPatch.json?.data?.offers || []
+  const patchedPro = findPublicOffer(patchedOffers, 'pro_monthly')
+  const patchedProQuarterly = findPublicOffer(patchedOffers, 'pro_quarterly')
   expectValue('public plans reflect new price', patchedPro?.amountCents, 3900)
   expectValue('public plans reflect new days', patchedPro?.days, 31)
+  expectValue('patched monthly equivalent recalculated', patchedPro?.monthlyEquivalentFen, 3774)
+  expectValue('patched monthly discount stays zero', patchedPro?.discountPercent, 0)
+  expectValue('quarterly discount recalculated after monthly repricing', patchedProQuarterly?.discountPercent, 30)
 
   const adminOrders = await callWorker('/api/admin/orders?status=paid', { headers: adminHeaders })
   expectValue('admin orders status', adminOrders.status, 200)
   expectValue('admin paid orders count', adminOrders.json?.data?.orders?.length, 4)
+
+  const migration0005Sql = fs.readFileSync(
+    path.join(migrationsDirectory, '0005_free_tier_and_pricing_meta.sql'),
+    'utf8'
+  )
+  database.sqlite.exec(migration0005Sql)
+  database.sqlite.exec(migration0005Sql)
+  const freePlanAfterReapply = database.sqlite
+    .prepare("SELECT max_profiles, max_devices FROM plans WHERE id = 'free'")
+    .get()
+  expectValue('0005 idempotent reapply keeps 3 profiles', Number(freePlanAfterReapply?.max_profiles), 3)
+  expectValue('0005 idempotent reapply keeps 1 device', Number(freePlanAfterReapply?.max_devices), 1)
+  const buyerSubscriptionAfterReapply = database.sqlite
+    .prepare('SELECT plan_id FROM subscriptions WHERE user_id = ?')
+    .get(buyerUserId)
+  expectValue('0005 reapply keeps paid user plan unchanged', buyerSubscriptionAfterReapply?.plan_id, 'max')
+  const paidOrderCountAfterReapply = database.sqlite
+    .prepare("SELECT COUNT(*) AS paid_count FROM payment_orders WHERE status = 'paid'")
+    .get()
+  expectValue('0005 reapply keeps paid order history unchanged', Number(paidOrderCountAfterReapply?.paid_count), 4)
 
   console.log(`SUMMARY | checks=${checkCount} failures=${failureCount}`)
   if (failureCount > 0) process.exit(1)

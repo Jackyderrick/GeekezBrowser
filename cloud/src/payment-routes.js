@@ -114,7 +114,41 @@ export const buildOrderCheckoutUrl = (request, env, orderNo) =>
 
 const formatAmountYuan = (amountCents) => (Number(amountCents || 0) / 100).toFixed(2)
 
-const toPublicOffer = (row) => ({
+export const resolveBillingCycle = (offerRow) => {
+  const offerId = String(offerRow?.id ?? '').toLowerCase()
+  if (offerId.endsWith('_yearly')) return 'yearly'
+  if (offerId.endsWith('_quarterly')) return 'quarterly'
+  if (offerId.endsWith('_monthly')) return 'monthly'
+  const days = Number(offerRow?.days ?? 0)
+  if (days >= 300) return 'yearly'
+  if (days >= 60) return 'quarterly'
+  return 'monthly'
+}
+
+export const calculateMonthlyEquivalentFen = (amountCents, days) => {
+  const normalizedAmount = Number(amountCents)
+  const normalizedDays = Number(days)
+  if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) return 0
+  if (!Number.isFinite(normalizedDays) || normalizedDays <= 0) return 0
+  return Math.round((normalizedAmount * 30) / normalizedDays)
+}
+
+const toPublicFreePlan = (planRow) => {
+  if (!planRow) return null
+  return {
+    planId: planRow.id,
+    planName: planRow.name,
+    maxProfiles: Number(planRow.max_profiles),
+    maxDevices: Number(planRow.max_devices),
+    allowPlatformR2: Number(planRow.allow_platform_r2) === 1,
+    allowByocR2: Number(planRow.allow_byoc_r2) === 1,
+    storageQuotaMb: Number(planRow.storage_quota_mb),
+    perpetual: true,
+    expiresAt: null
+  }
+}
+
+const toPublicOffer = (row, presentation) => ({
   id: row.id,
   planId: row.plan_id,
   name: row.name,
@@ -127,8 +161,41 @@ const toPublicOffer = (row) => ({
   maxProfiles: Number(row.max_profiles ?? 0),
   maxDevices: Number(row.max_devices ?? 0),
   allowPlatformR2: Number(row.allow_platform_r2) === 1,
-  storageQuotaMb: Number(row.storage_quota_mb ?? 0)
+  storageQuotaMb: Number(row.storage_quota_mb ?? 0),
+  billingCycle: presentation.billingCycle,
+  monthlyEquivalentFen: presentation.monthlyEquivalentFen,
+  discountPercent: presentation.discountPercent
 })
+
+export const buildPublicOffers = (offerRows) => {
+  const preparedRows = (offerRows || []).map((row) => ({
+    row,
+    billingCycle: resolveBillingCycle(row),
+    monthlyEquivalentFen: calculateMonthlyEquivalentFen(row.amount_cents, row.days)
+  }))
+  const monthlyBaselineByPlan = new Map()
+  preparedRows.forEach((entry) => {
+    if (entry.billingCycle !== 'monthly') return
+    if (!monthlyBaselineByPlan.has(entry.row.plan_id)) {
+      monthlyBaselineByPlan.set(entry.row.plan_id, entry.monthlyEquivalentFen)
+    }
+  })
+  return preparedRows
+    .filter((entry) => Number(entry.row.enabled) === 1)
+    .map((entry) => {
+      const baselineFen = monthlyBaselineByPlan.get(entry.row.plan_id) ?? entry.monthlyEquivalentFen
+      const hasDiscount =
+        entry.billingCycle !== 'monthly' && baselineFen > 0 && entry.monthlyEquivalentFen < baselineFen
+      const discountPercent = hasDiscount
+        ? Math.max(0, Math.round(((baselineFen - entry.monthlyEquivalentFen) * 100) / baselineFen))
+        : 0
+      return toPublicOffer(entry.row, {
+        billingCycle: entry.billingCycle,
+        monthlyEquivalentFen: entry.monthlyEquivalentFen,
+        discountPercent
+      })
+    })
+}
 
 const toPublicOrder = (request, env, row) => ({
   orderNo: row.order_no,
@@ -446,14 +513,20 @@ paymentRoutes.get('/api/plans', async (context) => {
       `SELECT o.id, o.plan_id, o.name, o.days, o.amount_cents, o.currency, o.enabled, o.sort_order,
               p.name AS plan_name, p.max_profiles, p.max_devices, p.allow_platform_r2, p.storage_quota_mb
        FROM plan_offers o JOIN plans p ON p.id = o.plan_id
-       WHERE o.enabled = 1
        ORDER BY o.sort_order ASC, o.id ASC`
     )
     .all()
+  const freePlanRow = await context.env.DB
+    .prepare(
+      'SELECT id, name, max_profiles, max_devices, allow_platform_r2, allow_byoc_r2, storage_quota_mb FROM plans WHERE id = ?'
+    )
+    .bind('free')
+    .first()
 
   return respondSuccess(context, {
     paymentConfigured: isPaymentConfigured(context.env),
-    offers: (offerRows.results || []).map(toPublicOffer)
+    freePlan: toPublicFreePlan(freePlanRow),
+    offers: buildPublicOffers(offerRows.results || [])
   })
 })
 
