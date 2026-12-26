@@ -885,29 +885,47 @@ async function handleSave(options = {}) {
     try {
         const tags = plainTags(form.tags);
         const browserPreset = parseBrowserVersionPreset(form.browserVersionPreset);
+        const createdProfiles = [];
         let firstCreatedProfile = null;
         let createdCount = 0;
+
+        const rollbackCreatedProfiles = async () => {
+            if (firstCreatedProfile?.id) {
+                await profileService.deleteProfile(firstCreatedProfile.id, { permanent: true }).catch(() => {});
+            }
+            for (const created of createdProfiles) {
+                if (!created?.id || created.id === firstCreatedProfile?.id) continue;
+                await profileService.deleteProfile(created.id, { permanent: true }).catch(() => {});
+            }
+            await profileStore.loadProfiles().catch(() => {});
+        };
 
         for (const [index, proxyStr] of proxyStrings.entries()) {
             const name = buildProfileName(index, proxyStrings.length, proxyStr);
             const payload = buildCreateProfilePayload({ name, proxyStr, tags, browserPreset, startupUrls: startupResult.urls });
             const createdProfile = await profileService.saveProfile(JSON.parse(JSON.stringify(payload)));
+            createdProfiles.push(createdProfile);
             if (!firstCreatedProfile) firstCreatedProfile = createdProfile;
             createdCount += 1;
         }
 
         if (hasAccountEntry.value && firstCreatedProfile?.id) {
-            await accountVaultStore.saveAccount(firstCreatedProfile.id, {
-                platform: accountForm.platform,
-                username: accountForm.username,
-                password: accountForm.password,
-                totpSecret: accountForm.totpSecret,
-                totpDigits: accountForm.totpDigits,
-                totpPeriod: accountForm.totpPeriod,
-                totpAlgorithm: accountForm.totpAlgorithm,
-                totpIssuer: accountForm.totpIssuer,
-                note: accountForm.note
-            });
+            try {
+                await accountVaultStore.saveAccount(firstCreatedProfile.id, {
+                    platform: accountForm.platform,
+                    username: accountForm.username,
+                    password: accountForm.password,
+                    totpSecret: accountForm.totpSecret,
+                    totpDigits: accountForm.totpDigits,
+                    totpPeriod: accountForm.totpPeriod,
+                    totpAlgorithm: accountForm.totpAlgorithm,
+                    totpIssuer: accountForm.totpIssuer,
+                    note: accountForm.note
+                });
+            } catch (accountError) {
+                await rollbackCreatedProfiles();
+                throw accountError;
+            }
         }
 
         if (hasInitialCookies && firstCreatedProfile?.id) {
@@ -919,8 +937,7 @@ async function handleSave(options = {}) {
                     true
                 );
             } catch (cookieError) {
-                await profileService.deleteProfile(firstCreatedProfile.id, { permanent: true }).catch(() => {});
-                await profileStore.loadProfiles().catch(() => {});
+                await rollbackCreatedProfiles();
                 throw cookieError;
             }
         }

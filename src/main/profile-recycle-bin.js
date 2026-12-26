@@ -194,10 +194,17 @@ function createProfileRecycleBin(options = {}) {
         : null;
 
     async function purgeVaultRecords(profileIds) {
-        if (!notifyPurgedProfiles || !Array.isArray(profileIds) || profileIds.length === 0) return;
+        if (!notifyPurgedProfiles || !Array.isArray(profileIds) || profileIds.length === 0) {
+            return { ok: true, error: '' };
+        }
         try {
-            await notifyPurgedProfiles([...new Set(profileIds)]);
+            const result = await notifyPurgedProfiles([...new Set(profileIds)]);
+            if (result && result.success === false) {
+                return { ok: false, error: String(result.message || result.error || 'account vault cleanup failed') };
+            }
+            return { ok: true, error: '' };
         } catch (error) {
+            return { ok: false, error: String(error?.message || error || 'account vault cleanup failed') };
         }
     }
 
@@ -470,13 +477,22 @@ function createProfileRecycleBin(options = {}) {
                 remaining.push(entry);
             }
         }
+        let accountCleanupError = '';
         if (removedIds.length) {
             index.entries = remaining;
             index.updatedAt = currentTime;
             await writeJsonAtomic(indexFile, index);
-            await purgeVaultRecords(removedIds);
+            const vaultCleanup = await purgeVaultRecords(removedIds);
+            if (!vaultCleanup.ok) accountCleanupError = vaultCleanup.error;
         }
-        return { removedCount: removedIds.length, removedIds };
+        if (accountCleanupError) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', accountCleanupError, {
+                removedCount: removedIds.length,
+                removedIds,
+                accountCleanupError
+            });
+        }
+        return { success: true, removedCount: removedIds.length, removedIds };
     }
 
     async function list() {
@@ -486,6 +502,15 @@ function createProfileRecycleBin(options = {}) {
         const entries = index.entries
             .map((entry) => toPublicEntry(entry, currentTime))
             .sort((left, right) => right.deletedAt - left.deletedAt);
+        if (cleanup.accountCleanupError) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', cleanup.accountCleanupError, {
+                entries,
+                count: entries.length,
+                defaultRetentionDays,
+                cleanedExpiredCount: cleanup.removedCount,
+                accountCleanupError: cleanup.accountCleanupError
+            });
+        }
         return {
             success: true,
             entries,
@@ -704,7 +729,14 @@ function createProfileRecycleBin(options = {}) {
         } catch (error) {
             return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to update recycle bin index');
         }
-        await purgeVaultRecords([entry.id]);
+        const vaultCleanup = await purgeVaultRecords([entry.id]);
+        if (!vaultCleanup.ok) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
+                id,
+                removed: toPublicEntry(entry, Number(now())),
+                accountCleanupError: vaultCleanup.error
+            });
+        }
         return { success: true, id, removed: toPublicEntry(entry, Number(now())) };
     }
 
@@ -738,12 +770,22 @@ function createProfileRecycleBin(options = {}) {
                 removedIds
             });
         }
-        await purgeVaultRecords(removedIds);
+        const vaultCleanup = await purgeVaultRecords(removedIds);
+        const accountCleanupError = vaultCleanup.ok ? (cleanup.accountCleanupError || '') : vaultCleanup.error;
         if (remainingEntries.length) {
             return failResult('RECYCLE_EMPTY_FAILED', 'some recycle entries could not be deleted', {
                 removedCount: removedIds.length,
                 removedIds,
-                failedCount: remainingEntries.length
+                failedCount: remainingEntries.length,
+                ...(accountCleanupError ? { accountCleanupError } : {})
+            });
+        }
+        if (accountCleanupError) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', accountCleanupError, {
+                removedCount: removedIds.length,
+                removedIds,
+                expiredRemovedCount: cleanup.removedCount,
+                accountCleanupError
             });
         }
         return {
@@ -775,7 +817,14 @@ function createProfileRecycleBin(options = {}) {
                 await removePathResilient(sourceDir, 3);
             }
             await writeJsonAtomic(profilesFile, remainingProfiles);
-            await purgeVaultRecords([id]);
+            const vaultCleanup = await purgeVaultRecords([id]);
+            if (!vaultCleanup.ok) {
+                return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
+                    id,
+                    permanent: true,
+                    accountCleanupError: vaultCleanup.error
+                });
+            }
             return { success: true, id, permanent: true };
         } catch (error) {
             return failResult('PROFILE_PERMANENT_DELETE_FAILED', error?.message || 'failed to permanently delete profile');

@@ -12,6 +12,7 @@ const VAULT_FILE_NAME = 'account-vault.json';
 const VAULT_KEY_FILE_NAME = 'account-vault.key';
 const VAULT_VERSION = 1;
 const PROFILE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,160}$/;
+const FORBIDDEN_PROFILE_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function createVaultError(code, message) {
     const error = new Error(message || code);
@@ -187,18 +188,27 @@ function generateTotp(secretInput, nowMs = Date.now(), options = {}) {
 
 function normalizeProfileId(profileId) {
     const value = String(profileId || '').trim();
-    if (!PROFILE_ID_PATTERN.test(value)) {
+    if (!PROFILE_ID_PATTERN.test(value) || FORBIDDEN_PROFILE_IDS.has(value)) {
         throw createVaultError('INVALID_PROFILE_ID', 'Profile id is invalid');
     }
     return value;
+}
+
+function createNullRecordMap() {
+    return Object.create(null);
+}
+
+function hasOwnRecord(records, profileId) {
+    return Boolean(records) && Object.prototype.hasOwnProperty.call(records, profileId);
 }
 
 function normalizeText(value, maxLength) {
     return String(value === undefined || value === null ? '' : value).slice(0, maxLength);
 }
 
-function normalizeRecordInput(input, nowValue) {
+function normalizeRecordInput(input, nowValue, existingRecord = null) {
     const source = input && typeof input === 'object' ? input : {};
+    const existing = existingRecord && typeof existingRecord === 'object' ? existingRecord : null;
     const platform = normalizeText(source.platform, 64).trim() || 'Custom';
     let username = normalizeText(source.username, 256).trim();
     const password = normalizeText(source.password, 2048);
@@ -212,16 +222,24 @@ function normalizeRecordInput(input, nowValue) {
         const isOtpAuthUri = source.totpSecret.trim().toLowerCase().startsWith('otpauth://');
         const parsed = parseTotpInput(source.totpSecret);
         totpSecret = parsed.secret;
+        const preserveExisting = !isOtpAuthUri && Boolean(existing && existing.totpSecret === parsed.secret);
+        const hasExplicitDigits = source.totpDigits !== undefined && source.totpDigits !== null && source.totpDigits !== '';
+        const hasExplicitPeriod = source.totpPeriod !== undefined && source.totpPeriod !== null && source.totpPeriod !== '';
+        const hasExplicitAlgorithm = source.totpAlgorithm !== undefined && source.totpAlgorithm !== null && String(source.totpAlgorithm).trim() !== '';
         totpDigits = isOtpAuthUri
             ? parsed.digits
-            : normalizeTotpDigits(source.totpDigits !== undefined ? source.totpDigits : parsed.digits);
+            : normalizeTotpDigits(hasExplicitDigits ? source.totpDigits : (preserveExisting ? existing.totpDigits : parsed.digits));
         totpPeriod = isOtpAuthUri
             ? parsed.period
-            : normalizeTotpPeriod(source.totpPeriod !== undefined ? source.totpPeriod : parsed.period);
+            : normalizeTotpPeriod(hasExplicitPeriod ? source.totpPeriod : (preserveExisting ? existing.totpPeriod : parsed.period));
         totpAlgorithm = isOtpAuthUri
             ? parsed.algorithm
-            : normalizeTotpAlgorithm(source.totpAlgorithm !== undefined ? source.totpAlgorithm : parsed.algorithm);
-        if (!totpIssuer && parsed.issuer) totpIssuer = parsed.issuer;
+            : normalizeTotpAlgorithm(hasExplicitAlgorithm ? source.totpAlgorithm : (preserveExisting ? existing.totpAlgorithm : parsed.algorithm));
+        if (isOtpAuthUri) {
+            if (parsed.issuer) totpIssuer = parsed.issuer;
+        } else if (!totpIssuer && preserveExisting && existing.totpIssuer) {
+            totpIssuer = normalizeText(existing.totpIssuer, 128).trim();
+        }
         if (!username && parsed.account) username = normalizeText(parsed.account, 256).trim();
     }
     return {
@@ -396,7 +414,7 @@ function createAccountVault(options = {}) {
         try {
             raw = await fs.promises.readFile(vaultFile, 'utf8');
         } catch (error) {
-            if (error?.code === 'ENOENT') return { version: VAULT_VERSION, records: {} };
+            if (error?.code === 'ENOENT') return { version: VAULT_VERSION, records: createNullRecordMap() };
             throw error;
         }
         let parsed;
@@ -408,19 +426,29 @@ function createAccountVault(options = {}) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw createVaultError('VAULT_CORRUPT', 'Account vault file is corrupt');
         }
-        const records = parsed.records && typeof parsed.records === 'object' && !Array.isArray(parsed.records)
-            ? parsed.records
-            : {};
+        if (!parsed.records || typeof parsed.records !== 'object' || Array.isArray(parsed.records)) {
+            throw createVaultError('VAULT_CORRUPT', 'Account vault records structure is invalid');
+        }
+        const records = createNullRecordMap();
+        for (const key of Object.keys(parsed.records)) {
+            if (!PROFILE_ID_PATTERN.test(key) || FORBIDDEN_PROFILE_IDS.has(key)) continue;
+            records[key] = parsed.records[key];
+        }
         return { version: VAULT_VERSION, records };
     }
 
     async function writeVaultDocument(document) {
         const directory = path.dirname(vaultFile);
         await fs.promises.mkdir(directory, { recursive: true });
+        const serializedRecords = createNullRecordMap();
+        for (const key of Object.keys(document.records)) {
+            if (!PROFILE_ID_PATTERN.test(key) || FORBIDDEN_PROFILE_IDS.has(key)) continue;
+            serializedRecords[key] = document.records[key];
+        }
         const payload = {
             version: VAULT_VERSION,
             updatedAt: Number(now()),
-            records: document.records
+            records: serializedRecords
         };
         const tempPath = path.join(
             directory,
@@ -440,18 +468,25 @@ function createAccountVault(options = {}) {
 
     async function loadRecord(profileId) {
         const document = await readVaultDocument();
-        const storedEntry = document.records[profileId];
-        if (!storedEntry) return null;
-        return await decryptRecord(profileId, storedEntry);
+        if (!hasOwnRecord(document.records, profileId)) return null;
+        return await decryptRecord(profileId, document.records[profileId]);
     }
 
     async function saveAccount(profileIdRaw, accountInput) {
         return enqueue(async () => {
             const profileId = normalizeProfileId(profileIdRaw);
             const timestamp = Number(now());
-            const record = normalizeRecordInput(accountInput, timestamp);
             const document = await readVaultDocument();
-            const hadExistingRecord = Boolean(document.records[profileId]);
+            const hadExistingRecord = hasOwnRecord(document.records, profileId);
+            let existingRecord = null;
+            if (hadExistingRecord) {
+                try {
+                    existingRecord = await decryptRecord(profileId, document.records[profileId]);
+                } catch (error) {
+                    existingRecord = null;
+                }
+            }
+            const record = normalizeRecordInput(accountInput, timestamp, existingRecord);
             const hasSensitivePayload = Boolean(record.username || record.password || record.totpSecret);
             if (!hasSensitivePayload) {
                 if (hadExistingRecord) {
@@ -475,7 +510,7 @@ function createAccountVault(options = {}) {
         return enqueue(async () => {
             const profileId = normalizeProfileId(profileIdRaw);
             const document = await readVaultDocument();
-            if (!document.records[profileId]) {
+            if (!hasOwnRecord(document.records, profileId)) {
                 return { success: true, deleted: false, summary: createEmptySummary(profileId) };
             }
             delete document.records[profileId];
@@ -488,12 +523,12 @@ function createAccountVault(options = {}) {
         return enqueue(async () => {
             const requestedIds = (Array.isArray(profileIds) ? profileIds : [profileIds])
                 .map(value => String(value || '').trim())
-                .filter(value => PROFILE_ID_PATTERN.test(value));
+                .filter(value => PROFILE_ID_PATTERN.test(value) && !FORBIDDEN_PROFILE_IDS.has(value));
             if (!requestedIds.length) return { success: true, removedIds: [] };
             const document = await readVaultDocument();
             const removedIds = [];
             for (const profileId of requestedIds) {
-                if (!document.records[profileId]) continue;
+                if (!hasOwnRecord(document.records, profileId)) continue;
                 delete document.records[profileId];
                 removedIds.push(profileId);
             }
@@ -536,8 +571,16 @@ function createAccountVault(options = {}) {
             const document = await readVaultDocument();
             const summaries = [];
             for (const profileId of Object.keys(document.records).sort()) {
-                const record = await decryptRecord(profileId, document.records[profileId]);
-                summaries.push(summarizeRecord(profileId, record));
+                try {
+                    const record = await decryptRecord(profileId, document.records[profileId]);
+                    summaries.push(summarizeRecord(profileId, record));
+                } catch (error) {
+                    summaries.push({
+                        ...createEmptySummary(profileId),
+                        corrupted: true,
+                        errorCode: String(error?.code || 'VAULT_RECORD_CORRUPT')
+                    });
+                }
             }
             return summaries;
         });

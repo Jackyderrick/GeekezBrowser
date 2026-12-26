@@ -66,7 +66,7 @@ function getGuardConfig() {
             if (typeof config.profileId !== 'string' || !config.profileId ||
                 !Number.isInteger(config.apiPort) || config.apiPort < 1 || config.apiPort > 65535 ||
                 typeof config.apiToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(config.apiToken) ||
-                !Array.isArray(config.passwords) || typeof config.snapshotRevision !== 'string') {
+                typeof config.snapshotRevision !== 'string') {
                 throw new Error('密码管理器配置无效');
             }
             return config;
@@ -166,16 +166,34 @@ async function handleAccountVaultMenuClick(menuItemId, info, tab) {
     }
 }
 
+async function fetchServerPasswords(config) {
+    if (Array.isArray(config.passwords)) {
+        return {
+            passwords: config.passwords,
+            snapshotRevision: typeof config.snapshotRevision === 'string' ? config.snapshotRevision : ''
+        };
+    }
+    const result = await postApi('/api/passwords/list', {});
+    return {
+        passwords: Array.isArray(result.passwords) ? result.passwords : [],
+        snapshotRevision: typeof result.snapshotRevision === 'string'
+            ? result.snapshotRevision
+            : (typeof config.snapshotRevision === 'string' ? config.snapshotRevision : '')
+    };
+}
+
 async function getPasswords() {
     const config = await getGuardConfig();
+    const serverState = await fetchServerPasswords(config);
+    const seededPasswords = serverState.passwords;
     const stored = await chrome.storage.local.get([PASSWORDS_KEY, LEGACY_PASSWORDS_KEY, API_REVISIONS_KEY, SNAPSHOT_REVISION_KEY]);
-    const snapshotRevision = config.snapshotRevision;
+    const snapshotRevision = serverState.snapshotRevision;
     const replaceSnapshot = snapshotRevision && stored[SNAPSHOT_REVISION_KEY] !== snapshotRevision;
     const storedPasswords = Array.isArray(stored[PASSWORDS_KEY])
         ? stored[PASSWORDS_KEY]
         : stored[LEGACY_PASSWORDS_KEY];
     let changed = replaceSnapshot || !Array.isArray(stored[PASSWORDS_KEY]);
-    const passwords = replaceSnapshot || !Array.isArray(storedPasswords) ? structuredClone(config.passwords) : storedPasswords;
+    const passwords = replaceSnapshot || !Array.isArray(storedPasswords) ? structuredClone(seededPasswords) : storedPasswords;
     const ids = new Set();
     for (const entry of passwords) {
         if (typeof entry.id !== 'string' || !entry.id || ids.has(entry.id)) {
@@ -192,7 +210,7 @@ async function getPasswords() {
     }
     const revisions = replaceSnapshot ? {} : { ...stored[API_REVISIONS_KEY] };
     const apiFields = new Set(['url', 'origin', 'username', 'password', 'name', 'notes', 'twoFactorEnabled', 'twoFactorSecret']);
-    for (const seeded of config.passwords) {
+    for (const seeded of seededPasswords) {
         const update = seeded.apiUpdate;
         if (!update?.revision || revisions[seeded.id] === update.revision) continue;
         const incoming = { ...seeded };

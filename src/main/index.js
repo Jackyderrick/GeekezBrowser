@@ -25,7 +25,8 @@ const {
     createAccountVault,
     parseTotpInput,
     generateTotp,
-    normalizeTotpSecret: normalizeAccountVaultTotpSecret
+    normalizeTotpSecret: normalizeAccountVaultTotpSecret,
+    normalizeTotpAlgorithm: normalizeAccountVaultTotpAlgorithm
 } = require('./account-vault');
 const windowManager = require('./window-manager');
 const {
@@ -614,7 +615,7 @@ function createInternalApiServer() {
             });
         }
 
-        if (req.method === 'POST' && ['/api/passkeys/manage', '/generate-totp', '/validate-totp', '/api/passwords/sync', '/api/account-vault/guard-totp', '/api/account-vault/guard-credential'].includes(url.pathname)) {
+        if (req.method === 'POST' && ['/api/passkeys/manage', '/generate-totp', '/validate-totp', '/api/passwords/list', '/api/passwords/sync', '/api/account-vault/guard-totp', '/api/account-vault/guard-credential'].includes(url.pathname)) {
             try {
                 const bodyLimit = url.pathname === '/api/passwords/sync' ? 32 * 1024 * 1024 : 256 * 1024;
                 const data = JSON.parse(await readRequestBody(req, bodyLimit) || '{}');
@@ -635,6 +636,18 @@ function createInternalApiServer() {
                     else if (data.action === 'delete') result = await runtime.manager.remove(data.credentialId);
                     else throw Object.assign(new Error('无效的 Passkey 操作'), { statusCode: 400 });
                     return sendJson(200, { success: true, ...result });
+                }
+
+                if (url.pathname === '/api/passwords/list') {
+                    const pwFile = path.join(DATA_PATH, data.profileId, 'passwords.json');
+                    const syncStateFile = path.join(DATA_PATH, data.profileId, 'passwords-sync-state.json');
+                    const passwords = await readEncryptedPasswords(pwFile, data.profileId);
+                    const syncState = fs.existsSync(syncStateFile) ? await fs.readJson(syncStateFile) : null;
+                    return sendJson(200, {
+                        success: true,
+                        passwords,
+                        snapshotRevision: syncState?.revision || ''
+                    });
                 }
 
                 if (url.pathname === '/api/account-vault/guard-totp') {
@@ -4008,9 +4021,6 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
     if (!runtime) throw new Error('Waimao Guard runtime is not ready');
     runtime.extensionOrigin = extensionOriginForPath(await fs.realpath(extDir));
 
-    // 读取已保存的密码 (解密)
-    const pwFile = path.join(DATA_PATH, profileId, 'passwords.json');
-    const passwords = await readEncryptedPasswords(pwFile, profileId);
     const syncStateFile = path.join(DATA_PATH, profileId, 'passwords-sync-state.json');
     const syncState = fs.existsSync(syncStateFile) ? await fs.readJson(syncStateFile) : null;
 
@@ -4029,7 +4039,6 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
         profileId: profileId || '',
         apiPort,
         apiToken,
-        passwords,
         snapshotRevision: syncState?.revision || '',
         humanTypingSpeed,
         accountVaultAvailable: true,
@@ -5093,6 +5102,14 @@ function resolveWindowArrangementDisplay(displayId) {
     return displays.find(display => String(display.id) === String(displayId)) || primaryDisplay;
 }
 
+function resolveArrangementWorkArea(display) {
+    const targetDisplay = display || screen.getPrimaryDisplay();
+    const dipToScreenRect = process.platform === 'win32' && typeof screen.dipToScreenRect === 'function'
+        ? (rect) => screen.dipToScreenRect(null, rect)
+        : null;
+    return windowManager.resolveDisplayPhysicalWorkArea(targetDisplay, dipToScreenRect);
+}
+
 ipcMain.handle('get-window-displays', () => {
     const primaryDisplay = screen.getPrimaryDisplay();
     const displays = screen.getAllDisplays().map((display, index) => ({
@@ -5114,15 +5131,18 @@ ipcMain.handle('arrange-profile-windows', async (_event, payload = {}) => {
     try {
         const mode = payload?.mode === 'cascade' ? 'cascade' : 'grid';
         const display = resolveWindowArrangementDisplay(payload?.displayId);
-        const workArea = display?.workArea || screen.getPrimaryDisplay().workArea;
-        const scaleFactor = Number(display?.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+        const resolvedArea = resolveArrangementWorkArea(display);
         const targets = buildRunningWindowTargets();
         const layoutRects = mode === 'cascade'
-            ? windowManager.computeCascadeLayout(targets.length, workArea, { scaleFactor })
-            : windowManager.computeGridLayout(targets.length, workArea, {
+            ? windowManager.computeCascadeLayout(targets.length, resolvedArea.workArea, {
+                scaleFactor: resolvedArea.scaleFactor,
+                spacingScaleFactor: resolvedArea.spacingScaleFactor
+            })
+            : windowManager.computeGridLayout(targets.length, resolvedArea.workArea, {
                 cols: payload?.cols === undefined ? 'auto' : payload.cols,
                 gap: payload?.gap,
-                scaleFactor
+                scaleFactor: resolvedArea.scaleFactor,
+                spacingScaleFactor: resolvedArea.spacingScaleFactor
             });
         const result = await windowManager.arrangeRunningWindows(targets, layoutRects);
         return {
@@ -5159,9 +5179,12 @@ ipcMain.handle('focus-profile-window', async (_event, payload = {}) => {
         };
         const centerRequested = payload?.center === true;
         const display = resolveWindowArrangementDisplay(payload?.displayId);
-        const scaleFactor = Number(display?.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+        const resolvedArea = resolveArrangementWorkArea(display);
         const centerRect = centerRequested
-            ? windowManager.computeCenterLayout(display.workArea, { scaleFactor })
+            ? windowManager.computeCenterLayout(resolvedArea.workArea, {
+                scaleFactor: resolvedArea.scaleFactor,
+                spacingScaleFactor: resolvedArea.spacingScaleFactor
+            })
             : null;
         const result = await windowManager.focusProfileWindow(target, centerRect);
         return {
@@ -5305,14 +5328,15 @@ ipcMain.handle('account-vault-parse-totp', (event, rawInput) => {
         const isOtpAuthUri = String(rawValue).trim().toLowerCase().startsWith('otpauth://');
         const digits = !isOtpAuthUri && isOptionsObject && rawInput.digits !== undefined ? rawInput.digits : parsed.digits;
         const period = !isOtpAuthUri && isOptionsObject && rawInput.period !== undefined ? rawInput.period : parsed.period;
-        const algorithm = !isOtpAuthUri && isOptionsObject && rawInput.algorithm !== undefined ? rawInput.algorithm : parsed.algorithm;
+        const algorithm = normalizeAccountVaultTotpAlgorithm(!isOtpAuthUri && isOptionsObject && rawInput.algorithm !== undefined ? rawInput.algorithm : parsed.algorithm);
         const generated = generateTotp(parsed.secret, Date.now(), { digits, period, algorithm });
         return {
             success: true,
             parsed: {
                 ...parsed,
                 digits: generated.digits,
-                period: generated.period
+                period: generated.period,
+                algorithm
             },
             totp: {
                 code: generated.code,

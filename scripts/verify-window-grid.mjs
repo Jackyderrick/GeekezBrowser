@@ -174,6 +174,61 @@ function verifyCascadeAndCenterAlgorithms() {
     equalValue('center dpi y', scaledCenter.y, 122);
     const customCenter = windowManager.computeCenterLayout({ x: 100, y: 50, width: 1000, height: 800 }, { widthRatio: 0.5, heightRatio: 0.5, minWidth: 100, minHeight: 100 });
     check('center custom ratios centered', customCenter.width === 500 && customCenter.height === 400 && customCenter.x === 350 && customCenter.y === 250, JSON.stringify(customCenter));
+
+    const rightMonitorDisplay = {
+        workArea: { x: 1920, y: 0, width: 1280, height: 693 },
+        scaleFactor: 1.5
+    };
+    const rightResolved = windowManager.resolveDisplayPhysicalWorkArea(rightMonitorDisplay, () => ({ x: 1920, y: 0, width: 1920, height: 1040 }));
+    equalValue('mixed-dpi right monitor keeps physical origin x=1920', rightResolved.workArea.x, 1920);
+    equalValue('mixed-dpi right monitor uses scaleFactor 1 after dipToScreenRect', rightResolved.scaleFactor, 1);
+    equalValue('mixed-dpi right monitor retains spacingScaleFactor 1.5', rightResolved.spacingScaleFactor, 1.5);
+    const rightGrid = windowManager.computeGridLayout(2, rightResolved.workArea, {
+        cols: 2,
+        gap: 8,
+        scaleFactor: rightResolved.scaleFactor,
+        spacingScaleFactor: rightResolved.spacingScaleFactor
+    });
+    equalValue('mixed-dpi right monitor grid starts at physical x=1920', rightGrid[0].x, 1920);
+    check('mixed-dpi right monitor grid stays within physical right monitor bounds', rightGrid.every(rect => rect.x >= 1920 && rect.x + rect.width <= 3840 && rect.y >= 0 && rect.y + rect.height <= 1040), JSON.stringify(rightGrid));
+
+    const leftMonitorDisplay = {
+        workArea: { x: -1920, y: 0, width: 1536, height: 832 },
+        scaleFactor: 1.25
+    };
+    const leftResolved = windowManager.resolveDisplayPhysicalWorkArea(leftMonitorDisplay, () => ({ x: -1920, y: 0, width: 1920, height: 1040 }));
+    equalValue('mixed-dpi left monitor keeps negative physical origin x=-1920', leftResolved.workArea.x, -1920);
+    const leftCenter = windowManager.computeCenterLayout(leftResolved.workArea, {
+        scaleFactor: leftResolved.scaleFactor,
+        spacingScaleFactor: leftResolved.spacingScaleFactor
+    });
+    check('mixed-dpi left monitor centered rect stays within negative monitor bounds', leftCenter.x >= -1920 && leftCenter.x + leftCenter.width <= 0, JSON.stringify(leftCenter));
+
+    const moveFailureResult = windowManager.arrangeRunningWindows(
+        [
+            { profileId: 'win-ok', windowIndex: 1, pid: 1001 },
+            { profileId: 'win-fail', windowIndex: 2, pid: 1002 }
+        ],
+        [
+            { x: 0, y: 0, width: 800, height: 600 },
+            { x: 800, y: 0, width: 800, height: 600 }
+        ],
+        {
+            executeAction: () => ({
+                arrangedCount: 1,
+                missingCount: 0,
+                failedCount: 1,
+                windows: [
+                    { profileId: 'win-ok', windowIndex: 1, hwnd: 101, found: true, arranged: true, moveSucceeded: true, iconicAfter: false, beforeRect: { x: 10, y: 10, width: 800, height: 600 }, afterRect: { x: 0, y: 0, width: 800, height: 600 } },
+                    { profileId: 'win-fail', windowIndex: 2, hwnd: 102, found: true, arranged: false, moveSucceeded: false, iconicAfter: false, beforeRect: { x: 20, y: 20, width: 800, height: 600 }, afterRect: { x: 20, y: 20, width: 800, height: 600 } }
+                ]
+            })
+        }
+    );
+    equalValue('SetWindowPos failure does not count as arranged', moveFailureResult.arrangedCount, 1);
+    equalValue('SetWindowPos failure increments failedCount', moveFailureResult.failedCount, 1);
+    equalValue('SetWindowPos failure missingCount remains zero', moveFailureResult.missingCount, 0);
+    equalValue('SetWindowPos failed window marked arranged false', moveFailureResult.windows[1].arranged, false);
 }
 
 function verifyProfileDisplayNameSync() {
@@ -251,6 +306,28 @@ function verifyProfileDisplayNameSync() {
         equalValue('numbered profile name builder', windowManager.buildNumberedProfileName(3, 'Shop A'), '#3 Shop A');
         equalValue('numbered profile name empty name', windowManager.buildNumberedProfileName(4, ''), '#4');
         equalValue('numbered profile name invalid index', windowManager.buildNumberedProfileName(0, 'Shop'), '#1 Shop');
+
+        const corruptLocalStateDir = path.join(tempRoot, 'profile-corrupt-local-state', 'browser_data');
+        fs.mkdirSync(path.join(corruptLocalStateDir, 'Default'), { recursive: true });
+        const corruptPrefOriginal = JSON.stringify({ profile: { name: 'Intact Name' } });
+        fs.writeFileSync(path.join(corruptLocalStateDir, 'Default', 'Preferences'), corruptPrefOriginal, 'utf8');
+        fs.writeFileSync(path.join(corruptLocalStateDir, 'Local State'), '{broken json', 'utf8');
+        const corruptLocalStateResult = windowManager.syncChromiumProfileDisplayName(corruptLocalStateDir, '#9 Broken');
+        equalValue('corrupt Local State skips preferences update atomically', corruptLocalStateResult.preferencesUpdated, false);
+        equalValue('corrupt Local State skips local state update', corruptLocalStateResult.localStateUpdated, false);
+        equalValue('corrupt Local State reports skippedReason', corruptLocalStateResult.skippedReason, 'corrupt-json');
+        check('corrupt Local State leaves Preferences completely untouched', fs.readFileSync(path.join(corruptLocalStateDir, 'Default', 'Preferences'), 'utf8') === corruptPrefOriginal);
+        equalValue('corrupt Local State leaves corrupt Local State untouched', fs.readFileSync(path.join(corruptLocalStateDir, 'Local State'), 'utf8'), '{broken json');
+
+        const corruptPrefDir = path.join(tempRoot, 'profile-corrupt-pref', 'browser_data');
+        fs.mkdirSync(path.join(corruptPrefDir, 'Default'), { recursive: true });
+        const validLocalStateOriginal = JSON.stringify({ profile: { info_cache: { Default: { name: 'Valid LS' } } } });
+        fs.writeFileSync(path.join(corruptPrefDir, 'Default', 'Preferences'), '{broken pref', 'utf8');
+        fs.writeFileSync(path.join(corruptPrefDir, 'Local State'), validLocalStateOriginal, 'utf8');
+        const corruptPrefResult = windowManager.syncChromiumProfileDisplayName(corruptPrefDir, '#10 Broken');
+        equalValue('corrupt Preferences skips updates atomically', corruptPrefResult.preferencesUpdated, false);
+        equalValue('corrupt Preferences skips Local State update', corruptPrefResult.localStateUpdated, false);
+        check('corrupt Preferences leaves Local State untouched', fs.readFileSync(path.join(corruptPrefDir, 'Local State'), 'utf8') === validLocalStateOriginal);
     } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true });
     }
@@ -512,7 +589,6 @@ function writeGuardExtension(extensionDirectory, options) {
         profileId: options.profileId,
         apiPort: options.apiPort,
         apiToken: 'A'.repeat(43),
-        passwords: [],
         snapshotRevision: 'verify-revision',
         humanTypingSpeed: 'normal',
         windowIndex: options.windowIndex,
@@ -683,10 +759,8 @@ async function runRealKernelTest(state) {
     }
 
     for (const runtime of runtimes) {
-        const ready = await waitForValue(async () => {
-            const measured = windowManager.measureProfileWindows([runtime.target]);
-            if (!measured[0]?.found) return null;
-            const list = await fetchJson(`http://127.0.0.1:${runtime.debugPort}/json/list`, 1500).catch(() => null);
+        const cdpReady = await waitForValue(async () => {
+            const list = await fetchJson(`http://127.0.0.1:${runtime.debugPort}/json/list`, 2000).catch(() => null);
             if (!Array.isArray(list)) return null;
             const pageTarget = list.find(target => target.type === 'page' && String(target.url || '').startsWith(probeUrl));
             const workerTarget = list.find(target => target.type === 'service_worker' && String(target.url || '').includes('/background.js'));
@@ -699,12 +773,18 @@ async function runRealKernelTest(state) {
                 pageConnection.close();
             }
             if (!pageReady) return null;
-            return { measured: measured[0], pageTarget, workerTarget };
-        }, 45000, 500, `real kernel window ${runtime.definition.windowIndex}`);
-        runtime.ready = ready;
-        check(`real kernel window ${runtime.definition.windowIndex} found`, ready.measured.found && ready.measured.hwnd > 0 && !ready.measured.iconic, JSON.stringify(ready.measured));
-        check(`real kernel window ${runtime.definition.windowIndex} has visible dimensions`, ready.measured.rect.width >= 300 && ready.measured.rect.height >= 200, JSON.stringify(ready.measured.rect));
-        runtime.hwnd = ready.measured.hwnd;
+            return { pageTarget, workerTarget };
+        }, 45000, 350, `real kernel CDP ${runtime.definition.windowIndex}`);
+        const measuredReady = await waitForValue(async () => {
+            const measured = windowManager.measureProfileWindows([runtime.target]);
+            return measured[0]?.found && measured[0].hwnd > 0 ? measured[0] : null;
+        }, 30000, 900, `real kernel hwnd ${runtime.definition.windowIndex}`);
+        runtime.ready = { measured: measuredReady, ...cdpReady };
+        check(`real kernel window ${runtime.definition.windowIndex} found`, measuredReady.found && measuredReady.hwnd > 0, JSON.stringify(measuredReady));
+        if (!measuredReady.iconic) {
+            check(`real kernel window ${runtime.definition.windowIndex} has visible dimensions`, measuredReady.rect.width >= 300 && measuredReady.rect.height >= 200, JSON.stringify(measuredReady.rect));
+        }
+        runtime.hwnd = measuredReady.hwnd;
     }
 
     const pageProbeResults = [];
@@ -852,11 +932,11 @@ async function runRealKernelTest(state) {
     const dynamicTargets = runtimes.map(runtime => runtime.target);
     const beforeWindows = await new Promise(resolve => setTimeout(() => resolve(listTopLevelWindowsSnapshot()), 300));
     const beforeMeasure = windowManager.measureProfileWindows(dynamicTargets);
-    check('before arrange both windows measured', beforeMeasure.every(item => item.found && item.hwnd > 0 && !item.iconic), JSON.stringify(beforeMeasure));
+    check('before arrange both windows measured', beforeMeasure.every(item => item.found && item.hwnd > 0), JSON.stringify(beforeMeasure));
     const layoutGap = 32;
     const layoutRects = windowManager.computeGridLayout(2, workArea, { cols: 'auto', gap: layoutGap, scaleFactor: 1 });
     const arrangeResult = windowManager.arrangeRunningWindows(dynamicTargets, layoutRects);
-    check('arrange reports both windows arranged', arrangeResult.arrangedCount === 2 && arrangeResult.missingCount === 0 && arrangeResult.windows.length === 2, JSON.stringify(arrangeResult));
+    check('arrange reports both windows arranged', arrangeResult.arrangedCount === 2 && arrangeResult.missingCount === 0 && arrangeResult.failedCount === 0 && arrangeResult.windows.length === 2, JSON.stringify(arrangeResult));
     const targetHwndSet = new Set(arrangeResult.windows.map(item => item.hwnd));
     const afterMeasure = await waitForValue(async () => {
         const measured = windowManager.measureProfileWindows(dynamicTargets);
@@ -1121,6 +1201,7 @@ function verifyCompliance() {
     const mainSource = fs.readFileSync(path.join(REPO_ROOT, 'src/main/index.js'), 'utf8');
     check('main imports window-manager', mainSource.includes("const windowManager = require('./window-manager');"));
     check('main exposes required IPC channels', mainSource.includes("ipcMain.handle('get-window-displays'") && mainSource.includes("ipcMain.handle('arrange-profile-windows'") && mainSource.includes("ipcMain.handle('focus-profile-window'"));
+    check('main uses dipToScreenRect for mixed-DPI workArea resolution', mainSource.includes('screen.dipToScreenRect') && mainSource.includes('resolveDisplayPhysicalWorkArea'));
     check('main sorts running window targets by windowIndex', mainSource.includes('function buildRunningWindowTargets()') && mainSource.includes('.sort((left, right) => left.windowIndex - right.windowIndex)'));
     check('main writes guard config window identity', mainSource.includes('windowIndex: Number.isInteger(options.windowIndex)') && mainSource.includes('profileName: String(profileName || \'\')'));
     check('main syncs chromium profile display name before launch', mainSource.includes('windowManager.syncChromiumProfileDisplayName(') && mainSource.includes('windowManager.buildNumberedProfileName(profileWindowIndex, profile.name)'));

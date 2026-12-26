@@ -203,8 +203,8 @@ async function copyValue(value, labelKey) {
 
 watch(() => props.form.totpSecret, scheduleTotpRefresh);
 
-watch(() => props.form.totpDigits, () => {
-    if (!totpPreview.value) refreshTotpPreview();
+watch(() => [props.form.totpDigits, props.form.totpPeriod, props.form.totpAlgorithm], () => {
+    if (String(props.form.totpSecret || '').trim()) scheduleTotpRefresh();
 });
 
 onMounted(() => {

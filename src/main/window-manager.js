@@ -60,15 +60,54 @@ function resolveGridDimensions(count, colsOption) {
     return { cols, rows: Math.ceil(count / cols) };
 }
 
+function resolveDisplayPhysicalWorkArea(display, dipToScreenRect) {
+    const sourceDisplay = display && typeof display === 'object' ? display : {};
+    const dipWorkArea = sourceDisplay.workArea && typeof sourceDisplay.workArea === 'object'
+        ? sourceDisplay.workArea
+        : DEFAULT_WORK_AREA;
+    const spacingScaleFactor = normalizeScaleFactor(sourceDisplay.scaleFactor);
+    if (typeof dipToScreenRect === 'function') {
+        try {
+            const physical = dipToScreenRect(dipWorkArea);
+            if (
+                physical &&
+                Number.isFinite(Number(physical.x)) &&
+                Number.isFinite(Number(physical.y)) &&
+                Number(physical.width) > 0 &&
+                Number(physical.height) > 0
+            ) {
+                return {
+                    workArea: {
+                        x: Math.round(Number(physical.x)),
+                        y: Math.round(Number(physical.y)),
+                        width: Math.max(1, Math.round(Number(physical.width))),
+                        height: Math.max(1, Math.round(Number(physical.height)))
+                    },
+                    scaleFactor: 1,
+                    spacingScaleFactor
+                };
+            }
+        } catch (error) { }
+    }
+    return {
+        workArea: dipWorkArea,
+        scaleFactor: spacingScaleFactor,
+        spacingScaleFactor
+    };
+}
+
 function computeGridLayout(count, workArea, options = {}) {
     const total = normalizeWindowCount(count);
     if (total === 0) return [];
     const scaleFactor = normalizeScaleFactor(options.scaleFactor);
+    const spacingScale = options.spacingScaleFactor !== undefined
+        ? normalizeScaleFactor(options.spacingScaleFactor)
+        : scaleFactor;
     const area = toPhysicalWorkArea(workArea, scaleFactor);
     const rawGap = options.gap === undefined || options.gap === null ? DEFAULT_GRID_GAP : Number(options.gap);
-    const gap = Number.isFinite(rawGap) ? Math.max(0, Math.round(rawGap * scaleFactor)) : Math.round(DEFAULT_GRID_GAP * scaleFactor);
-    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * scaleFactor));
-    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * scaleFactor));
+    const gap = Number.isFinite(rawGap) ? Math.max(0, Math.round(rawGap * spacingScale)) : Math.round(DEFAULT_GRID_GAP * spacingScale);
+    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * spacingScale));
+    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * spacingScale));
     const dimensions = resolveGridDimensions(total, options.cols);
     const fittedWidth = Math.floor((area.width - gap * (dimensions.cols - 1)) / dimensions.cols);
     const fittedHeight = Math.floor((area.height - gap * (dimensions.rows - 1)) / dimensions.rows);
@@ -96,14 +135,17 @@ function computeCascadeLayout(count, workArea, options = {}) {
     const total = normalizeWindowCount(count);
     if (total === 0) return [];
     const scaleFactor = normalizeScaleFactor(options.scaleFactor);
+    const spacingScale = options.spacingScaleFactor !== undefined
+        ? normalizeScaleFactor(options.spacingScaleFactor)
+        : scaleFactor;
     const area = toPhysicalWorkArea(workArea, scaleFactor);
-    const step = Math.max(1, Math.round(normalizePositiveNumber(options.step, DEFAULT_CASCADE_STEP) * scaleFactor));
-    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * scaleFactor));
-    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * scaleFactor));
+    const step = Math.max(1, Math.round(normalizePositiveNumber(options.step, DEFAULT_CASCADE_STEP) * spacingScale));
+    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * spacingScale));
+    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * spacingScale));
     const defaultWidth = Math.round(area.width * DEFAULT_CASCADE_WIDTH_RATIO);
     const defaultHeight = Math.round(area.height * DEFAULT_CASCADE_HEIGHT_RATIO);
-    const requestedWidth = options.width === undefined || options.width === null ? defaultWidth : Math.round(normalizePositiveNumber(options.width, DEFAULT_CASCADE_WIDTH_RATIO) * scaleFactor);
-    const requestedHeight = options.height === undefined || options.height === null ? defaultHeight : Math.round(normalizePositiveNumber(options.height, DEFAULT_CASCADE_HEIGHT_RATIO) * scaleFactor);
+    const requestedWidth = options.width === undefined || options.width === null ? defaultWidth : Math.round(normalizePositiveNumber(options.width, DEFAULT_CASCADE_WIDTH_RATIO) * spacingScale);
+    const requestedHeight = options.height === undefined || options.height === null ? defaultHeight : Math.round(normalizePositiveNumber(options.height, DEFAULT_CASCADE_HEIGHT_RATIO) * spacingScale);
     const width = Math.min(area.width, Math.max(Math.min(minWidth, area.width), requestedWidth));
     const height = Math.min(area.height, Math.max(Math.min(minHeight, area.height), requestedHeight));
     const maxOffsetX = Math.max(0, area.width - width);
@@ -124,11 +166,14 @@ function computeCascadeLayout(count, workArea, options = {}) {
 
 function computeCenterLayout(workArea, options = {}) {
     const scaleFactor = normalizeScaleFactor(options.scaleFactor);
+    const spacingScale = options.spacingScaleFactor !== undefined
+        ? normalizeScaleFactor(options.spacingScaleFactor)
+        : scaleFactor;
     const area = toPhysicalWorkArea(workArea, scaleFactor);
     const widthRatio = normalizePositiveNumber(options.widthRatio, DEFAULT_CENTER_WIDTH_RATIO);
     const heightRatio = normalizePositiveNumber(options.heightRatio, DEFAULT_CENTER_HEIGHT_RATIO);
-    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * scaleFactor));
-    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * scaleFactor));
+    const minWidth = Math.max(1, Math.round(normalizePositiveNumber(options.minWidth, DEFAULT_MIN_WINDOW_WIDTH) * spacingScale));
+    const minHeight = Math.max(1, Math.round(normalizePositiveNumber(options.minHeight, DEFAULT_MIN_WINDOW_HEIGHT) * spacingScale));
     const width = Math.min(area.width, Math.max(Math.min(minWidth, area.width), Math.round(area.width * widthRatio)));
     const height = Math.min(area.height, Math.max(Math.min(minHeight, area.height), Math.round(area.height * heightRatio)));
     return {
@@ -145,13 +190,17 @@ function buildNumberedProfileName(windowIndex, profileName) {
     return name ? `#${index} ${name}` : `#${index}`;
 }
 
-function readJsonObjectFile(filePath) {
-    const rawText = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(rawText);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error(`Invalid JSON object file: ${filePath}`);
+function tryReadJsonObjectFile(filePath) {
+    try {
+        const rawText = fs.readFileSync(filePath, 'utf8');
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { ok: false, error: `Invalid JSON object file: ${filePath}`, value: null };
+        }
+        return { ok: true, error: '', value: parsed };
+    } catch (error) {
+        return { ok: false, error: error?.message || String(error), value: null };
     }
-    return parsed;
 }
 
 function writeJsonFileAtomically(filePath, value) {
@@ -180,9 +229,35 @@ function syncChromiumProfileDisplayName(userDataDir, badgeLabel) {
     if (!displayName) throw new Error('badgeLabel is required');
     const defaultDirectory = path.join(userDataDir, 'Default');
     const preferencesPath = path.join(defaultDirectory, 'Preferences');
-    fs.mkdirSync(defaultDirectory, { recursive: true });
+    const localStatePath = path.join(userDataDir, 'Local State');
     const preferencesExisted = fs.existsSync(preferencesPath);
-    const preferences = preferencesExisted ? readJsonObjectFile(preferencesPath) : {};
+    const localStateExisted = fs.existsSync(localStatePath);
+    const effectiveLocalStatePath = localStateExisted ? localStatePath : null;
+    const corruptFiles = [];
+    let preferences = {};
+    if (preferencesExisted) {
+        const parsedPreferences = tryReadJsonObjectFile(preferencesPath);
+        if (!parsedPreferences.ok) corruptFiles.push('Preferences');
+        else preferences = parsedPreferences.value;
+    }
+    let localState = null;
+    if (localStateExisted) {
+        const parsedLocalState = tryReadJsonObjectFile(localStatePath);
+        if (!parsedLocalState.ok) corruptFiles.push('Local State');
+        else localState = parsedLocalState.value;
+    }
+    if (corruptFiles.length > 0) {
+        return {
+            displayName,
+            preferencesPath,
+            preferencesUpdated: false,
+            localStatePath: effectiveLocalStatePath,
+            localStateUpdated: false,
+            skippedReason: 'corrupt-json',
+            corruptFiles
+        };
+    }
+    fs.mkdirSync(defaultDirectory, { recursive: true });
     const currentName = preferences.profile && typeof preferences.profile === 'object' && !Array.isArray(preferences.profile)
         ? preferences.profile.name
         : undefined;
@@ -195,12 +270,8 @@ function syncChromiumProfileDisplayName(userDataDir, badgeLabel) {
         writeJsonFileAtomically(preferencesPath, preferences);
         preferencesUpdated = true;
     }
-    const localStatePath = path.join(userDataDir, 'Local State');
     let localStateUpdated = false;
-    let effectiveLocalStatePath = null;
-    if (fs.existsSync(localStatePath)) {
-        effectiveLocalStatePath = localStatePath;
-        const localState = readJsonObjectFile(localStatePath);
+    if (localStateExisted && localState) {
         if (!localState.profile || typeof localState.profile !== 'object' || Array.isArray(localState.profile)) {
             localState.profile = {};
         }
@@ -228,7 +299,9 @@ function syncChromiumProfileDisplayName(userDataDir, badgeLabel) {
         preferencesPath,
         preferencesUpdated,
         localStatePath: effectiveLocalStatePath,
-        localStateUpdated
+        localStateUpdated,
+        skippedReason: '',
+        corruptFiles: []
     };
 }
 
@@ -368,7 +441,16 @@ public static class WaimaoWin32WindowApi
 
     public static bool RestoreWindow(long hwnd)
     {
-        return ShowWindow(new IntPtr(hwnd), 9);
+        IntPtr handle = new IntPtr(hwnd);
+        if (!IsIconic(handle) && !IsZoomed(handle)) return true;
+        ShowWindow(handle, 9);
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            if (!IsIconic(handle) && !IsZoomed(handle)) return true;
+            System.Threading.Thread.Sleep(50);
+            if (IsIconic(handle) || IsZoomed(handle)) ShowWindow(handle, 9);
+        }
+        return !IsIconic(handle);
     }
 
     public static bool MoveWindow(long hwnd, int x, int y, int width, int height, bool activate)
@@ -381,7 +463,7 @@ public static class WaimaoWin32WindowApi
     public static bool FocusWindow(long hwnd)
     {
         IntPtr handle = new IntPtr(hwnd);
-        if (IsIconic(handle) || IsZoomed(handle)) ShowWindow(handle, 9);
+        RestoreWindow(hwnd);
         ShowWindow(handle, 5);
         IntPtr foreground = GetForegroundWindow();
         uint ignoredPid;
@@ -481,12 +563,13 @@ if ($resultMode -eq 'arrange') {
     $windowResults = New-Object 'System.Collections.Generic.List[object]'
     $arrangedCount = 0
     $missingCount = 0
+    $failedCount = 0
     $layoutRects = @($config.layoutRects)
     for ($targetIndex = 0; $targetIndex -lt $config.targets.Count; $targetIndex++) {
         $target = $config.targets[$targetIndex]
         if (-not $matchedByIndex.ContainsKey($targetIndex)) {
             $missingCount++
-            $windowResults.Add([pscustomobject]@{ profileId = [string]$target.profileId; windowIndex = [int]$target.windowIndex; hwnd = 0; found = $false; beforeRect = $null; afterRect = $null })
+            $windowResults.Add([pscustomobject]@{ profileId = [string]$target.profileId; windowIndex = [int]$target.windowIndex; hwnd = 0; found = $false; arranged = $false; moveSucceeded = $false; iconicAfter = $false; beforeRect = $null; afterRect = $null })
             continue
         }
         $hwnd = [long]$matchedByIndex[$targetIndex].Hwnd
@@ -496,25 +579,36 @@ if ($resultMode -eq 'arrange') {
             [void][WaimaoWin32WindowApi]::RestoreWindow($hwnd)
             [System.Threading.Thread]::Sleep(80)
         }
-        [void][WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$layoutRect.x, [int]$layoutRect.y, [int]$layoutRect.width, [int]$layoutRect.height, $false)
+        $moveSucceeded = [WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$layoutRect.x, [int]$layoutRect.y, [int]$layoutRect.width, [int]$layoutRect.height, $false)
         [System.Threading.Thread]::Sleep(60)
+        if (-not $moveSucceeded -or [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)) {
+            [void][WaimaoWin32WindowApi]::RestoreWindow($hwnd)
+            [System.Threading.Thread]::Sleep(100)
+            $moveSucceeded = [WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$layoutRect.x, [int]$layoutRect.y, [int]$layoutRect.width, [int]$layoutRect.height, $false)
+            [System.Threading.Thread]::Sleep(60)
+        }
+        $iconicAfter = [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)
         $afterRect = [WaimaoWin32WindowApi]::ReadRect($hwnd)
-        $arrangedCount++
+        $arranged = [bool]($moveSucceeded -and (-not $iconicAfter))
+        if ($arranged) { $arrangedCount++ } else { $failedCount++ }
         $windowResults.Add([pscustomobject]@{
             profileId = [string]$target.profileId
             windowIndex = [int]$target.windowIndex
             hwnd = $hwnd
             found = $true
+            arranged = $arranged
+            moveSucceeded = [bool]$moveSucceeded
+            iconicAfter = [bool]$iconicAfter
             beforeRect = (Convert-RectObject $beforeRect)
             afterRect = (Convert-RectObject $afterRect)
         })
     }
-    $outputObject = [pscustomobject]@{ arrangedCount = $arrangedCount; missingCount = $missingCount; windows = $windowResults.ToArray() }
+    $outputObject = [pscustomobject]@{ arrangedCount = $arrangedCount; missingCount = $missingCount; failedCount = $failedCount; windows = $windowResults.ToArray() }
     [Console]::Out.WriteLine((ConvertTo-Json -InputObject $outputObject -Depth 6 -Compress))
 } elseif ($resultMode -eq 'focus') {
     $target = $config.targets[0]
     if (-not $matchedByIndex.ContainsKey(0)) {
-        $outputObject = [pscustomobject]@{ focused = $false; found = $false; hwnd = 0; wasIconic = $false; isIconicAfter = $false; centered = $false; beforeRect = $null; afterRect = $null }
+        $outputObject = [pscustomobject]@{ focused = $false; found = $false; hwnd = 0; wasIconic = $false; isIconicAfter = $false; centered = $false; moveSucceeded = $false; beforeRect = $null; afterRect = $null }
         [Console]::Out.WriteLine((ConvertTo-Json -InputObject $outputObject -Depth 6 -Compress))
     } else {
         $hwnd = [long]$matchedByIndex[0].Hwnd
@@ -525,10 +619,17 @@ if ($resultMode -eq 'arrange') {
             [System.Threading.Thread]::Sleep(100)
         }
         $centered = $false
+        $moveSucceeded = $true
         if ($null -ne $config.centerRect) {
-            [void][WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$config.centerRect.x, [int]$config.centerRect.y, [int]$config.centerRect.width, [int]$config.centerRect.height, $true)
-            $centered = $true
+            $moveSucceeded = [WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$config.centerRect.x, [int]$config.centerRect.y, [int]$config.centerRect.width, [int]$config.centerRect.height, $true)
             [System.Threading.Thread]::Sleep(60)
+            if (-not $moveSucceeded -or [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)) {
+                [void][WaimaoWin32WindowApi]::RestoreWindow($hwnd)
+                [System.Threading.Thread]::Sleep(100)
+                $moveSucceeded = [WaimaoWin32WindowApi]::MoveWindow($hwnd, [int]$config.centerRect.x, [int]$config.centerRect.y, [int]$config.centerRect.width, [int]$config.centerRect.height, $true)
+                [System.Threading.Thread]::Sleep(60)
+            }
+            $centered = [bool]($moveSucceeded -and (-not [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)))
         }
         $focused = [WaimaoWin32WindowApi]::FocusWindow($hwnd)
         [System.Threading.Thread]::Sleep(80)
@@ -541,6 +642,7 @@ if ($resultMode -eq 'arrange') {
             wasIconic = [bool]$wasIconic
             isIconicAfter = [bool]$isIconicAfter
             centered = [bool]$centered
+            moveSucceeded = [bool]$moveSucceeded
             beforeRect = (Convert-RectObject $beforeRect)
             afterRect = (Convert-RectObject $afterRect)
         }
@@ -657,9 +759,9 @@ function resolveLayoutRect(layoutRects, target, index) {
     return null;
 }
 
-function arrangeRunningWindows(targets, layoutRects) {
+function arrangeRunningWindows(targets, layoutRects, options = {}) {
     const targetList = Array.isArray(targets) ? targets : [];
-    if (targetList.length === 0) return { arrangedCount: 0, missingCount: 0, windows: [] };
+    if (targetList.length === 0) return { arrangedCount: 0, missingCount: 0, failedCount: 0, windows: [] };
     const actionableTargets = [];
     const actionableRects = [];
     let skippedCount = 0;
@@ -673,33 +775,45 @@ function arrangeRunningWindows(targets, layoutRects) {
         actionableRects.push(normalizeRectValue(rect));
     });
     if (actionableTargets.length === 0) {
-        return { arrangedCount: 0, missingCount: targetList.length, windows: [] };
+        return { arrangedCount: 0, missingCount: targetList.length, failedCount: 0, windows: [] };
     }
-    const response = executeWin32WindowAction({
+    const executor = typeof options.executeAction === 'function' ? options.executeAction : executeWin32WindowAction;
+    const response = executor({
         action: 'arrange',
         targets: actionableTargets,
         layoutRects: actionableRects
     });
-    const windows = normalizeWindowArray(response.windows).map(item => ({
-        profileId: String(item?.profileId || ''),
-        windowIndex: Number(item?.windowIndex) || 0,
-        hwnd: Number(item?.hwnd) || 0,
-        found: item?.found !== false,
-        beforeRect: normalizeRectValue(item?.beforeRect),
-        afterRect: normalizeRectValue(item?.afterRect)
-    }));
-    const arrangedCount = Number(response.arrangedCount) || windows.filter(item => item.found).length;
-    const missingFromNative = Number(response.missingCount) || 0;
+    const windows = normalizeWindowArray(response.windows).map(item => {
+        const found = item?.found === true;
+        const moveSucceeded = found && item?.moveSucceeded !== false;
+        const iconicAfter = item?.iconicAfter === true;
+        const arranged = found && (item?.arranged !== undefined ? item.arranged === true : (moveSucceeded && !iconicAfter));
+        return {
+            profileId: String(item?.profileId || ''),
+            windowIndex: Number(item?.windowIndex) || 0,
+            hwnd: Number(item?.hwnd) || 0,
+            found,
+            arranged,
+            moveSucceeded,
+            iconicAfter,
+            beforeRect: normalizeRectValue(item?.beforeRect),
+            afterRect: normalizeRectValue(item?.afterRect)
+        };
+    });
+    const arrangedCount = windows.filter(item => item.arranged).length;
+    const missingFromWindows = windows.filter(item => !item.found).length;
+    const failedCount = windows.filter(item => item.found && !item.arranged).length;
     return {
         arrangedCount,
-        missingCount: missingFromNative + skippedCount,
+        missingCount: missingFromWindows + skippedCount,
+        failedCount,
         windows
     };
 }
 
-function focusProfileWindow(target, centerRect) {
+function focusProfileWindow(target, centerRect, options = {}) {
     if (!target || typeof target !== 'object') {
-        return { focused: false, found: false, missing: true, hwnd: 0, wasIconic: false, isIconicAfter: false, centered: false, beforeRect: null, afterRect: null };
+        return { focused: false, found: false, missing: true, hwnd: 0, wasIconic: false, isIconicAfter: false, centered: false, moveSucceeded: false, beforeRect: null, afterRect: null };
     }
     const normalizedTarget = normalizeWindowTarget(target, 0);
     const payload = {
@@ -707,7 +821,8 @@ function focusProfileWindow(target, centerRect) {
         targets: [normalizedTarget],
         centerRect: isValidRect(centerRect) ? normalizeRectValue(centerRect) : null
     };
-    const response = executeWin32WindowAction(payload);
+    const executor = typeof options.executeAction === 'function' ? options.executeAction : executeWin32WindowAction;
+    const response = executor(payload);
     const found = response.found === true;
     return {
         focused: response.focused === true,
@@ -717,6 +832,7 @@ function focusProfileWindow(target, centerRect) {
         wasIconic: response.wasIconic === true,
         isIconicAfter: response.isIconicAfter === true,
         centered: response.centered === true,
+        moveSucceeded: response.moveSucceeded !== false,
         beforeRect: normalizeRectValue(response.beforeRect),
         afterRect: normalizeRectValue(response.afterRect)
     };
@@ -738,6 +854,7 @@ function measureProfileWindows(targets) {
 }
 
 module.exports = {
+    resolveDisplayPhysicalWorkArea,
     computeGridLayout,
     computeCascadeLayout,
     computeCenterLayout,

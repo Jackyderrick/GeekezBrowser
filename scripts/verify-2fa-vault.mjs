@@ -18,8 +18,10 @@ const RECYCLE_BIN_PATH = path.join(REPO_ROOT, 'src', 'main', 'profile-recycle-bi
 const GUARD_DIR = path.join(REPO_ROOT, 'src', 'main', 'guard');
 const BACKGROUND_PATH = path.join(GUARD_DIR, 'background.js');
 const CONTENT_PATH = path.join(GUARD_DIR, 'content-human-typing.js');
+const CONTENT_PW_PATH = path.join(GUARD_DIR, 'content-passwords.js');
 const POPUP_HTML_PATH = path.join(GUARD_DIR, 'popup.html');
 const POPUP_JS_PATH = path.join(GUARD_DIR, 'popup.js');
+const JSQR_PATH = require.resolve('jsqr');
 const I18N_PATH = path.join(REPO_ROOT, 'src', 'renderer', 'i18n.js');
 const ZH_LOCALE_PATH = path.join(REPO_ROOT, 'src', 'renderer', 'locales', 'zh-CN.js');
 const ELECTRON_CONFIG_PATH = path.join(REPO_ROOT, 'electron.vite.config.js');
@@ -411,6 +413,129 @@ async function verifyVaultEncryptionAndLifecycle() {
         equalValue('permanent delete removes vault account', await lifecycleVault.getAccountDetails('profile-c'), null);
         const remainingSummaries = await lifecycleVault.getAllAccountSummaries();
         equalValue('vault has no accounts after permanent lifecycle cleanup', remainingSummaries.length, 0);
+
+        const nonDefaultSecret = encodeBase32(Buffer.from('12345678901234567890123456789012', 'utf8'));
+        const nonDefaultUri = `otpauth://totp/CustomCorp:ops@example.test?secret=${nonDefaultSecret}&issuer=CustomCorp&algorithm=SHA256&digits=8&period=60`;
+        const nonDefaultVault = createAccountVault({ storageDir: path.join(tempRoot, 'non-default-totp') });
+        await nonDefaultVault.saveAccount('profile-sha256', {
+            platform: 'Custom',
+            username: 'ops@example.test',
+            password: 'NonDefaultPass!123',
+            totpSecret: nonDefaultUri,
+            note: 'initial note'
+        });
+        const beforeEditDetails = await nonDefaultVault.getAccountDetails('profile-sha256');
+        equalValue('non-default TOTP digits saved as 8', beforeEditDetails.totpDigits, 8);
+        equalValue('non-default TOTP period saved as 60', beforeEditDetails.totpPeriod, 60);
+        equalValue('non-default TOTP algorithm saved as SHA256', beforeEditDetails.totpAlgorithm, 'SHA256');
+        equalValue('non-default TOTP issuer saved as CustomCorp', beforeEditDetails.totpIssuer, 'CustomCorp');
+        const expectedSha256Code = generateTotp(nonDefaultSecret, 59000, { digits: 8, period: 60, algorithm: 'SHA256' }).code;
+        equalValue('non-default TOTP initial code matches RFC SHA256 8-digit', (await nonDefaultVault.getTotpCode('profile-sha256', 59000)).code, expectedSha256Code);
+        await nonDefaultVault.saveAccount('profile-sha256', {
+            platform: beforeEditDetails.platform,
+            username: beforeEditDetails.username,
+            password: beforeEditDetails.password,
+            totpSecret: beforeEditDetails.totpSecret,
+            note: 'edited note only'
+        });
+        const afterEditDetails = await nonDefaultVault.getAccountDetails('profile-sha256');
+        equalValue('re-save bare Base32 preserves 8 digits', afterEditDetails.totpDigits, 8);
+        equalValue('re-save bare Base32 preserves 60s period', afterEditDetails.totpPeriod, 60);
+        equalValue('re-save bare Base32 preserves SHA256 algorithm', afterEditDetails.totpAlgorithm, 'SHA256');
+        equalValue('re-save bare Base32 preserves issuer', afterEditDetails.totpIssuer, 'CustomCorp');
+        equalValue('re-save bare Base32 updates note', afterEditDetails.note, 'edited note only');
+        equalValue('re-save bare Base32 keeps identical SHA256 8-digit code', (await nonDefaultVault.getTotpCode('profile-sha256', 59000)).code, expectedSha256Code);
+
+        const protoVault = createAccountVault({ storageDir: path.join(tempRoot, 'proto-defense') });
+        for (const forbiddenId of ['__proto__', 'constructor', 'prototype']) {
+            let rejectedCode = '';
+            try {
+                await protoVault.saveAccount(forbiddenId, { username: 'bad@example.test' });
+            } catch (error) {
+                rejectedCode = error?.code || '';
+            }
+            equalValue(`reject forbidden profile id ${forbiddenId} on save`, rejectedCode, 'INVALID_PROFILE_ID');
+            let getRejectedCode = '';
+            try {
+                await protoVault.getAccountDetails(forbiddenId);
+            } catch (error) {
+                getRejectedCode = error?.code || '';
+            }
+            equalValue(`reject forbidden profile id ${forbiddenId} on get`, getRejectedCode, 'INVALID_PROFILE_ID');
+        }
+
+        const corruptRecordsDir = path.join(tempRoot, 'corrupt-records');
+        fs.mkdirSync(corruptRecordsDir, { recursive: true });
+        const corruptVaultPath = path.join(corruptRecordsDir, 'account-vault.json');
+        const originalCorruptPayload = JSON.stringify({ version: 1, records: ['invalid-array'] });
+        fs.writeFileSync(corruptVaultPath, originalCorruptPayload, 'utf8');
+        const corruptVault = createAccountVault({ storageDir: corruptRecordsDir });
+        let corruptReadCode = '';
+        try {
+            await corruptVault.saveAccount('profile-new', { username: 'x@example.test' });
+        } catch (error) {
+            corruptReadCode = error?.code || '';
+        }
+        equalValue('corrupt records array throws VAULT_CORRUPT instead of silent wipe', corruptReadCode, 'VAULT_CORRUPT');
+        equalValue('corrupt vault file preserved untouched on disk', fs.readFileSync(corruptVaultPath, 'utf8'), originalCorruptPayload);
+
+        const isolateDir = path.join(tempRoot, 'summary-isolation');
+        const isolateVault = createAccountVault({ storageDir: isolateDir });
+        await isolateVault.saveAccount('healthy-one', { platform: 'Amazon', username: 'ok@example.test', password: 'OkPassword!1' });
+        await isolateVault.saveAccount('broken-one', { platform: 'Google', username: 'bad@example.test', password: 'BadPassword!1' });
+        const isolateVaultPath = path.join(isolateDir, 'account-vault.json');
+        const isolateDoc = JSON.parse(fs.readFileSync(isolateVaultPath, 'utf8'));
+        isolateDoc.records['broken-one'].ciphertext = 'v1:AAAA:BBBB:CCCC';
+        fs.writeFileSync(isolateVaultPath, JSON.stringify(isolateDoc, null, 2), 'utf8');
+        const isolatedSummaries = await isolateVault.getAllAccountSummaries();
+        equalValue('getAllAccountSummaries returns both healthy and degraded entries', isolatedSummaries.length, 2);
+        const healthySummary = isolatedSummaries.find(item => item.profileId === 'healthy-one');
+        const brokenSummary = isolatedSummaries.find(item => item.profileId === 'broken-one');
+        check('healthy summary stays intact alongside corrupted record', Boolean(healthySummary && healthySummary.hasAccount === true && healthySummary.username === 'ok@example.test'));
+        check('corrupted record degrades cleanly without aborting summary list', Boolean(brokenSummary && brokenSummary.corrupted === true && brokenSummary.hasAccount === false));
+
+        const failRecycleDir = path.join(tempRoot, 'recycle-purge-error');
+        fs.mkdirSync(failRecycleDir, { recursive: true });
+        const failProfilesFile = path.join(failRecycleDir, 'profiles.json');
+        let failClock = 1700000000000;
+        const failSeeds = ['fail-purge', 'fail-empty', 'fail-perm', 'fail-expired'].map(id => ({ id, name: id, tags: [], proxyStr: '', createdAt: 1 }));
+        fs.writeFileSync(failProfilesFile, JSON.stringify(failSeeds, null, 2), 'utf8');
+        for (const seed of failSeeds) {
+            fs.mkdirSync(path.join(failRecycleDir, seed.id), { recursive: true });
+            fs.writeFileSync(path.join(failRecycleDir, seed.id, 'data.txt'), seed.id, 'utf8');
+        }
+        const throwingRecycleBin = createProfileRecycleBin({
+            dataPath: failRecycleDir,
+            profilesFile: failProfilesFile,
+            retentionDays: 1,
+            now: () => failClock,
+            onProfilesPurged: async () => {
+                throw new Error('simulated vault purge IO error');
+            }
+        });
+        await throwingRecycleBin.deleteProfile('fail-purge');
+        const failedPurge = await throwingRecycleBin.purgeProfile('fail-purge');
+        equalValue('purgeProfile surfaces onProfilesPurged error as success false', failedPurge.success, false);
+        equalValue('purgeProfile returns ACCOUNT_VAULT_CLEANUP_FAILED code', failedPurge.code, 'ACCOUNT_VAULT_CLEANUP_FAILED');
+        check('purgeProfile includes accountCleanupError detail', String(failedPurge.accountCleanupError || '').includes('simulated vault purge IO error'));
+
+        await throwingRecycleBin.deleteProfile('fail-empty');
+        const failedEmpty = await throwingRecycleBin.emptyRecycleBin();
+        equalValue('emptyRecycleBin surfaces onProfilesPurged error as success false', failedEmpty.success, false);
+        equalValue('emptyRecycleBin returns ACCOUNT_VAULT_CLEANUP_FAILED code', failedEmpty.code, 'ACCOUNT_VAULT_CLEANUP_FAILED');
+        check('emptyRecycleBin includes accountCleanupError detail', String(failedEmpty.accountCleanupError || '').includes('simulated vault purge IO error'));
+
+        const failedPermanent = await throwingRecycleBin.deleteProfilePermanent('fail-perm');
+        equalValue('deleteProfilePermanent surfaces onProfilesPurged error as success false', failedPermanent.success, false);
+        equalValue('deleteProfilePermanent returns ACCOUNT_VAULT_CLEANUP_FAILED code', failedPermanent.code, 'ACCOUNT_VAULT_CLEANUP_FAILED');
+        check('deleteProfilePermanent includes accountCleanupError detail', String(failedPermanent.accountCleanupError || '').includes('simulated vault purge IO error'));
+
+        await throwingRecycleBin.deleteProfile('fail-expired');
+        failClock += 2 * 24 * 60 * 60 * 1000;
+        const failedExpiredList = await throwingRecycleBin.list();
+        equalValue('expired cleanup in list surfaces onProfilesPurged error as success false', failedExpiredList.success, false);
+        equalValue('expired cleanup returns ACCOUNT_VAULT_CLEANUP_FAILED code', failedExpiredList.code, 'ACCOUNT_VAULT_CLEANUP_FAILED');
+        check('expired cleanup includes accountCleanupError detail', String(failedExpiredList.accountCleanupError || '').includes('simulated vault purge IO error'));
     } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
     }
@@ -629,7 +754,27 @@ async function verifyRealKernelGuardFlow() {
         const vaultSecret = encodeBase32(Buffer.from('GeekezGuardTotpKey20', 'utf8'));
         const vaultUsername = 'guard.user@example.test';
         const vaultPassword = 'GuardPass!24680';
+        const legacyPassword = 'LegacyStoredPassword!999';
+        const legacyTotpSecret = encodeBase32(Buffer.from('LegacyGuardTotpKey20', 'utf8'));
         const profileId = 'e2e-profile';
+        const seededLegacyPasswords = [{
+            id: 'legacy-pw-1',
+            name: 'Legacy Seller Portal',
+            url: 'https://seller.example.test/login',
+            origin: 'https://seller.example.test',
+            username: 'legacy.seller@example.test',
+            password: legacyPassword,
+            notes: 'legacy note',
+            twoFactorEnabled: true,
+            twoFactorSecret: legacyTotpSecret
+        }];
+        const seededPasskeys = [{
+            credentialId: 'pk-cred-1',
+            rpId: 'passkey.example.test',
+            userName: 'pk.user@example.test',
+            userDisplayName: 'Passkey Seller',
+            signCount: 3
+        }];
         const vault = createAccountVault({ storageDir: vaultStorageDir });
         await vault.saveAccount(profileId, {
             platform: 'Google',
@@ -644,27 +789,51 @@ async function verifyRealKernelGuardFlow() {
         check('real kernel vault file has no plaintext password', !vaultFileRaw.includes(vaultPassword));
         check('real kernel vault file has no plaintext totpSecret', !vaultFileRaw.includes(vaultSecret));
 
+        fs.writeFileSync(path.join(extensionDir, 'content.js'), 'void 0;\n', 'utf8');
         fs.writeFileSync(path.join(extensionDir, 'background.js'), fs.readFileSync(BACKGROUND_PATH));
+        fs.writeFileSync(path.join(extensionDir, 'content_pw.js'), fs.readFileSync(CONTENT_PW_PATH));
         fs.writeFileSync(path.join(extensionDir, 'content-human-typing.js'), fs.readFileSync(CONTENT_PATH));
         fs.writeFileSync(path.join(extensionDir, 'popup.html'), fs.readFileSync(POPUP_HTML_PATH));
         fs.writeFileSync(path.join(extensionDir, 'popup.js'), fs.readFileSync(POPUP_JS_PATH));
+        fs.writeFileSync(path.join(extensionDir, 'jsqr.js'), fs.readFileSync(JSQR_PATH));
         const manifest = {
             manifest_version: 3,
-            name: 'Account Vault Guard E2E',
-            version: '1.0.0',
+            name: '外贸指纹浏览器守护',
+            version: '1.3.1',
+            description: 'Privacy & Password Protection',
             permissions: ['storage', 'activeTab', 'contextMenus', 'clipboardRead'],
             host_permissions: ['http://127.0.0.1/' + '*', 'http://localhost/' + '*'],
             background: { service_worker: 'background.js' },
             action: { default_popup: 'popup.html', default_title: '外贸指纹浏览器守护' },
-            content_scripts: [{
-                matches: ['<all_urls>'],
-                js: ['content-human-typing.js'],
-                run_at: 'document_idle',
-                all_frames: true,
-                match_about_blank: true,
-                match_origin_as_fallback: true,
-                world: 'ISOLATED'
-            }]
+            content_scripts: [
+                {
+                    matches: ['<all_urls>'],
+                    js: ['content.js'],
+                    run_at: 'document_start',
+                    all_frames: true,
+                    match_about_blank: true,
+                    match_origin_as_fallback: true,
+                    world: 'MAIN'
+                },
+                {
+                    matches: ['<all_urls>'],
+                    js: ['content_pw.js'],
+                    run_at: 'document_idle',
+                    all_frames: false,
+                    match_about_blank: true,
+                    match_origin_as_fallback: true,
+                    world: 'ISOLATED'
+                },
+                {
+                    matches: ['<all_urls>'],
+                    js: ['content-human-typing.js'],
+                    run_at: 'document_idle',
+                    all_frames: true,
+                    match_about_blank: true,
+                    match_origin_as_fallback: true,
+                    world: 'ISOLATED'
+                }
+            ]
         };
         fs.writeFileSync(path.join(extensionDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
         check('real kernel extension manifest has no declarativeNetRequest', !JSON.stringify(manifest).includes('declarativeNetRequest'));
@@ -715,6 +884,25 @@ async function verifyRealKernelGuardFlow() {
                 return sendJson(400, { success: false, error: error.message });
             }
             if (data.profileId !== profileId) return sendJson(403, { success: false, error: 'Forbidden' });
+            if (requestUrl.pathname === '/api/passwords/list') {
+                apiRequestLog.push({ path: requestUrl.pathname, authorized: true, status: 200 });
+                return sendJson(200, { success: true, passwords: seededLegacyPasswords, snapshotRevision: 'e2e-revision' });
+            }
+            if (requestUrl.pathname === '/api/passwords/sync') {
+                apiRequestLog.push({ path: requestUrl.pathname, authorized: true, status: 200 });
+                return sendJson(200, { success: true, count: Array.isArray(data.passwords) ? data.passwords.length : 0 });
+            }
+            if (requestUrl.pathname === '/api/passkeys/manage') {
+                apiRequestLog.push({ path: requestUrl.pathname, authorized: true, status: 200, action: data.action });
+                return sendJson(200, { success: true, enabled: true, credentials: seededPasskeys, pages: [] });
+            }
+            if (requestUrl.pathname === '/generate-totp') {
+                const now = Date.now();
+                const generated = generateTotp(data.secret, now, { digits: 6, period: 30, algorithm: 'SHA1' });
+                const expiresAt = (Math.floor(now / 30000) + 1) * 30 * 1000;
+                apiRequestLog.push({ path: requestUrl.pathname, authorized: true, status: 200 });
+                return sendJson(200, { success: true, code: generated.code, expiresAt });
+            }
             if (requestUrl.pathname === '/api/account-vault/guard-totp') {
                 const issuedAt = Date.now();
                 const result = await vault.getTotpCode(profileId);
@@ -746,7 +934,6 @@ async function verifyRealKernelGuardFlow() {
             profileId,
             apiPort,
             apiToken,
-            passwords: [],
             snapshotRevision: 'e2e-revision',
             humanTypingSpeed: 'fast',
             accountVaultAvailable: true,
@@ -754,8 +941,9 @@ async function verifyRealKernelGuardFlow() {
             profileName: 'E2E Vault'
         };
         const guardConfigText = JSON.stringify(guardConfig);
-        check('real kernel guard config has no plaintext password', !guardConfigText.includes(vaultPassword));
-        check('real kernel guard config has no plaintext totpSecret', !guardConfigText.includes(vaultSecret));
+        check('real kernel guard config omits passwords array', !Object.prototype.hasOwnProperty.call(guardConfig, 'passwords'));
+        check('real kernel guard config has no plaintext password', !guardConfigText.includes(vaultPassword) && !guardConfigText.includes(legacyPassword));
+        check('real kernel guard config has no plaintext totpSecret', !guardConfigText.includes(vaultSecret) && !guardConfigText.includes(legacyTotpSecret));
         fs.writeFileSync(path.join(extensionDir, 'guard-config.json'), guardConfigText, 'utf8');
 
         const unauthorizedNoToken = await requestJson(apiPort, '/api/account-vault/guard-totp', {
@@ -964,7 +1152,49 @@ async function verifyRealKernelGuardFlow() {
         }
         check('guard popup displays window badge alongside 2FA bar', Boolean(popupState && popupState.badge === '#1' && popupState.name === 'E2E Vault'), JSON.stringify(popupState ? { badge: popupState.badge, name: popupState.name } : null));
         check('guard popup displays live 6 digit TOTP code and countdown', Boolean(popupState && /^\d{6}$/.test(popupState.code) && /^\d+s$/.test(popupState.countdown)), JSON.stringify(popupState ? { code: popupState.code, countdown: popupState.countdown } : null));
-        check('guard popup DOM never contains plaintext password or totpSecret', Boolean(popupState && !popupState.html.includes(vaultPassword) && !popupState.html.includes(vaultSecret)));
+        check('guard popup DOM never contains plaintext password or totpSecret', Boolean(popupState && !popupState.html.includes(vaultPassword) && !popupState.html.includes(vaultSecret) && !popupState.html.includes(legacyPassword) && !popupState.html.includes(legacyTotpSecret)));
+        const legacyPasswordDeadline = Date.now() + 6000;
+        let legacyPopupState = null;
+        while (Date.now() < legacyPasswordDeadline) {
+            legacyPopupState = await evaluate(cdp, popupSession, `(() => {
+                const count = document.getElementById('count')?.textContent?.trim() || '';
+                const itemName = document.querySelector('#list .item-name')?.textContent?.trim() || '';
+                const itemUser = document.querySelector('#list .item-user')?.textContent?.trim() || '';
+                if (!itemName) return null;
+                return { count, itemName, itemUser };
+            })()`);
+            if (legacyPopupState) break;
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        check('guard popup loads legacy passwords via authenticated internal API', Boolean(legacyPopupState && legacyPopupState.itemName === 'Legacy Seller Portal' && legacyPopupState.itemUser === 'legacy.seller@example.test'), JSON.stringify(legacyPopupState));
+        await evaluate(cdp, popupSession, `(() => {
+            const buttons = Array.from(document.querySelectorAll('#list .actions button'));
+            const viewButton = buttons.find(btn => btn.textContent.trim() === '查看验证码');
+            if (viewButton) viewButton.click();
+        })()`);
+        const legacyTotpDeadline = Date.now() + 5000;
+        let legacyTotpCode = '';
+        while (Date.now() < legacyTotpDeadline) {
+            legacyTotpCode = await evaluate(cdp, popupSession, 'document.querySelector("#list .code-value")?.textContent?.trim() || ""');
+            if (/^\d{6}$/.test(legacyTotpCode)) break;
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        check('guard popup legacy password 2FA code renders via authenticated API', /^\d{6}$/.test(legacyTotpCode), legacyTotpCode);
+        await evaluate(cdp, popupSession, 'document.getElementById("passkeyTab").click()');
+        const passkeyDeadline = Date.now() + 5000;
+        let passkeyPopupState = null;
+        while (Date.now() < passkeyDeadline) {
+            passkeyPopupState = await evaluate(cdp, popupSession, `(() => {
+                const site = document.querySelector('#passkeyCredentials .passkey-entry-site')?.textContent?.trim() || '';
+                const name = document.querySelector('#passkeyCredentials .passkey-entry-name')?.textContent?.trim() || '';
+                if (!site) return null;
+                return { name, site };
+            })()`);
+            if (passkeyPopupState) break;
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        check('guard popup Passkey view loads credentials alongside 2FA bar', Boolean(passkeyPopupState && passkeyPopupState.name === 'Passkey Seller' && passkeyPopupState.site.includes('passkey.example.test')), JSON.stringify(passkeyPopupState));
+        await evaluate(cdp, popupSession, 'document.getElementById("passwordTab").click()');
         await evaluate(cdp, pageSession, 'document.getElementById("plain").value = ""; document.getElementById("plain").focus();');
         await evaluate(cdp, popupSession, 'document.getElementById("vaultTotpFill").click()');
         const popupFilledValue = await waitForInputValue('plain', popupState?.code || '', 8000);
@@ -1110,8 +1340,13 @@ async function verifyComplianceAndRegression() {
     }
     check('main exposes guard totp endpoint', mainSource.includes('/api/account-vault/guard-totp'));
     check('main exposes guard credential endpoint', mainSource.includes('/api/account-vault/guard-credential'));
+    check('main exposes authenticated passwords list endpoint', mainSource.includes('/api/passwords/list'));
     check('main guard config enables account vault flag', mainSource.includes('accountVaultAvailable: true'));
-    check('main guard config block avoids account secrets', !/backgroundConfig\s*=\s*\{[\s\S]*?(totpSecret|accountPassword|accountVaultSecret)/.test(mainSource));
+    check('main guard config block avoids plaintext passwords and secrets', !/backgroundConfig\s*=\s*\{[^}]*(passwords,|passwords\s*:|totpSecret|accountPassword|accountVaultSecret)/.test(mainSource));
+    const modalSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'components', 'AccountVaultModal.vue'), 'utf8');
+    check('AccountVaultModal preserves non-default TOTP params for bare Base32', modalSource.includes('isOtpAuthUri') && modalSource.includes('digits: accountForm.totpDigits') && modalSource.includes('algorithm: accountForm.totpAlgorithm'));
+    const createModalSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'components', 'CreateProfileModal.vue'), 'utf8');
+    check('CreateProfileModal rolls back profile when account vault save fails', createModalSource.includes('rollbackCreatedProfiles') && createModalSource.includes('catch (accountError)'));
     check('main keeps minimal guard permissions literal', mainSource.includes('permissions: ["storage", "activeTab"]'));
     check('main keeps contextMenus permission push', mainSource.includes('manifest.permissions.push("contextMenus")'));
     check('main keeps clipboardRead permission push', mainSource.includes('manifest.permissions.push("clipboardRead")'));

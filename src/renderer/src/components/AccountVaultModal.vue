@@ -120,15 +120,26 @@ async function handleSave() {
     showNotice('', '');
     const rawTotp = String(accountForm.totpSecret || '').trim();
     if (rawTotp) {
-        const parsed = await accountVaultStore.parseTotp(rawTotp);
+        const isOtpAuthUri = rawTotp.toLowerCase().startsWith('otpauth://');
+        const parsePayload = isOtpAuthUri
+            ? rawTotp
+            : {
+                raw: rawTotp,
+                digits: accountForm.totpDigits,
+                period: accountForm.totpPeriod,
+                algorithm: accountForm.totpAlgorithm
+            };
+        const parsed = await accountVaultStore.parseTotp(parsePayload);
         if (!parsed || parsed.success === false) {
             showNotice('error', translate('accountVaultTotpInvalid'));
             return;
         }
-        accountForm.totpDigits = Number(parsed.parsed?.digits) || accountForm.totpDigits;
-        accountForm.totpPeriod = Number(parsed.parsed?.period) || accountForm.totpPeriod;
-        accountForm.totpAlgorithm = String(parsed.parsed?.algorithm || accountForm.totpAlgorithm || 'SHA1');
-        if (!String(accountForm.totpIssuer || '').trim()) accountForm.totpIssuer = String(parsed.parsed?.issuer || '');
+        if (isOtpAuthUri) {
+            accountForm.totpDigits = Number(parsed.parsed?.digits) || 6;
+            accountForm.totpPeriod = Number(parsed.parsed?.period) || 30;
+            accountForm.totpAlgorithm = String(parsed.parsed?.algorithm || 'SHA1');
+            if (parsed.parsed?.issuer) accountForm.totpIssuer = String(parsed.parsed.issuer);
+        }
     }
     saving.value = true;
     try {
