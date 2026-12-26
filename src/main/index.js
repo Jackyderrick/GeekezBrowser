@@ -4116,7 +4116,13 @@ app.whenReady().then(async () => {
         })
     });
     cloudAuth.init().catch(() => { });
-    profileRecycleBin.cleanupExpired().catch(() => { });
+    profileRecycleBin.cleanupExpired().then((cleanupResult) => {
+        if (cleanupResult && cleanupResult.success === false) {
+            console.warn('[RecycleBin] Startup expired cleanup incomplete:', cleanupResult.accountCleanupError || cleanupResult.message || cleanupResult.code);
+        }
+    }).catch((cleanupError) => {
+        console.warn('[RecycleBin] Startup expired cleanup failed:', cleanupError?.message || cleanupError);
+    });
 
     configSync = createProfileSync({
         app, safeStorage, cloudAuth, ipcMain, dialog,

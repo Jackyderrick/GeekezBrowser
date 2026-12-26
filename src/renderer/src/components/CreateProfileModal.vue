@@ -263,8 +263,8 @@
 
             <div class="modal-footer">
                 <button type="button" class="outline" @click="uiStore.closeAddModal">{{ $t('cancel') }}</button>
-                <button v-if="!isBatchCreateMode" type="button" class="outline" :disabled="isSaving" data-action="save-only" @click="handleSave({ launchAfterCreate: false })">{{ $t('onboardSaveOnly') }}</button>
-                <button type="button" class="primary" :disabled="isSaving" data-action="create-primary" @click="handleSave({ launchAfterCreate: !isBatchCreateMode })">{{ isSaving ? '...' : primaryCreateLabel }}</button>
+                <button v-if="!isBatchCreateMode" type="button" class="outline" :disabled="isSaving || rollbackBlocked" data-action="save-only" @click="handleSave({ launchAfterCreate: false })">{{ $t('onboardSaveOnly') }}</button>
+                <button type="button" class="primary" :disabled="isSaving || rollbackBlocked" data-action="create-primary" @click="handleSave({ launchAfterCreate: !isBatchCreateMode })">{{ isSaving ? '...' : primaryCreateLabel }}</button>
             </div>
         </div>
     </div>
@@ -296,6 +296,7 @@ const cloudAuthStore = useCloudAuthStore();
 const accountVaultStore = useAccountVaultStore();
 
 const isSaving = ref(false);
+const rollbackBlocked = ref(false);
 const profileSettings = ref({});
 const showUaWebglModify = ref(false);
 const customLaunchArgsEnabled = computed(() => !!profileSettings.value?.enableCustomArgs);
@@ -545,6 +546,7 @@ watch(() => uiStore.addModalVisible, async (visible) => {
     loginCookieExpanded.value = false;
     supplementExpanded.value = false;
     accountExpanded.value = false;
+    rollbackBlocked.value = false;
     Object.assign(accountForm, {
         platform: 'Custom',
         username: '',
@@ -879,6 +881,7 @@ async function handleSave(options = {}) {
         showNotice('error', translate('batchCookieConflict'));
         return;
     }
+    if (isSaving.value || rollbackBlocked.value) return;
     if (!assertQuotaAllows(proxyStrings.length)) return;
 
     isSaving.value = true;
@@ -890,14 +893,28 @@ async function handleSave(options = {}) {
         let createdCount = 0;
 
         const rollbackCreatedProfiles = async () => {
+            const failedIds = [];
+            const rollbackOne = async (targetId, useFirstRef) => {
+                try {
+                    const deleteResult = useFirstRef
+                        ? await profileService.deleteProfile(firstCreatedProfile.id, { permanent: true })
+                        : await profileService.deleteProfile(targetId, { permanent: true });
+                    if (!deleteResult || deleteResult.success !== true) {
+                        failedIds.push(targetId);
+                    }
+                } catch {
+                    failedIds.push(targetId);
+                }
+            };
             if (firstCreatedProfile?.id) {
-                await profileService.deleteProfile(firstCreatedProfile.id, { permanent: true }).catch(() => {});
+                await rollbackOne(firstCreatedProfile.id, true);
             }
             for (const created of createdProfiles) {
                 if (!created?.id || created.id === firstCreatedProfile?.id) continue;
-                await profileService.deleteProfile(created.id, { permanent: true }).catch(() => {});
+                await rollbackOne(created.id, false);
             }
             await profileStore.loadProfiles().catch(() => {});
+            return { ok: failedIds.length === 0, failedIds };
         };
 
         for (const [index, proxyStr] of proxyStrings.entries()) {
@@ -923,7 +940,14 @@ async function handleSave(options = {}) {
                     note: accountForm.note
                 });
             } catch (accountError) {
-                await rollbackCreatedProfiles();
+                const rollback = await rollbackCreatedProfiles();
+                if (!rollback.ok) {
+                    rollbackBlocked.value = true;
+                    const alertMessage = translateWithParams('createRollbackFailed', { reason: accountError?.message || String(accountError) });
+                    showNotice('error', alertMessage);
+                    uiStore.showAlert({ message: alertMessage, kind: 'error' });
+                    return;
+                }
                 throw accountError;
             }
         }
@@ -937,7 +961,14 @@ async function handleSave(options = {}) {
                     true
                 );
             } catch (cookieError) {
-                await rollbackCreatedProfiles();
+                const rollback = await rollbackCreatedProfiles();
+                if (!rollback.ok) {
+                    rollbackBlocked.value = true;
+                    const alertMessage = translateWithParams('createRollbackFailed', { reason: cookieError?.message || String(cookieError) });
+                    showNotice('error', alertMessage);
+                    uiStore.showAlert({ message: alertMessage, kind: 'error' });
+                    return;
+                }
                 throw cookieError;
             }
         }

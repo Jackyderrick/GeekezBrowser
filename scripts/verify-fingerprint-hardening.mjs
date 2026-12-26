@@ -20,6 +20,14 @@ const PROFILE_SERVICE_PATH = path.join(REPO_ROOT, 'src', 'renderer', 'src', 'ser
 const SETTINGS_STORE_PATH = path.join(REPO_ROOT, 'src', 'renderer', 'src', 'store', 'useSettingsStore.js');
 const GUARD_DIR = path.join(REPO_ROOT, 'src', 'main', 'guard');
 
+const PACKAGED_XRAY_CANDIDATES = [
+    process.env.XRAY_BIN_NEW,
+    path.join(REPO_ROOT, 'dist', 'build-v186', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe'),
+    path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe'),
+    path.join(REPO_ROOT, 'resources', 'bin', 'win32-x64', 'xray.exe')
+].filter(Boolean);
+const PACKAGED_XRAY_PATH = PACKAGED_XRAY_CANDIDATES.find(candidate => fs.existsSync(candidate)) || PACKAGED_XRAY_CANDIDATES[PACKAGED_XRAY_CANDIDATES.length - 1];
+
 const XRAY_BINARIES = [
     {
         label: 'installed',
@@ -29,7 +37,7 @@ const XRAY_BINARIES = [
     {
         label: 'packaged',
         expectedVersion: '26.12.22',
-        binPath: process.env.XRAY_BIN_NEW || path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe')
+        binPath: PACKAGED_XRAY_PATH
     }
 ];
 

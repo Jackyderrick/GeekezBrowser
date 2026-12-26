@@ -434,12 +434,17 @@ async function arrangeWindows(payload) {
         }
         const count = Number(result.arrangedCount) || 0;
         const missing = Number(result.missingCount) || 0;
-        uiStore.showAlert({
-            message: missing > 0
-                ? translate('windowGridArrangeDoneMissing').replace('{count}', String(count)).replace('{missing}', String(missing))
-                : translate('windowGridArrangeDone').replace('{count}', String(count)),
-            kind: 'success'
-        });
+        const failed = Number(result.failedCount) || 0;
+        let message = translate('windowGridArrangeDone').replace('{count}', String(count));
+        let kind = 'success';
+        if (failed > 0 && missing === 0) {
+            message = translate('windowGridArrangeDoneFailed').replace('{count}', String(count)).replace('{failed}', String(failed));
+            kind = count > 0 ? 'warning' : 'error';
+        } else if (missing > 0 || failed > 0) {
+            message = translate('windowGridArrangeDoneMissing').replace('{count}', String(count)).replace('{missing}', String(missing + failed));
+            kind = count > 0 ? 'warning' : 'error';
+        }
+        uiStore.showAlert({ message, kind });
     } finally {
         arrangingWindows.value = false;
     }

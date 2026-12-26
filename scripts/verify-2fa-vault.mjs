@@ -34,13 +34,32 @@ const KERNEL_CANDIDATES = [
 ].filter(Boolean);
 const KERNEL_PATH = KERNEL_CANDIDATES.find(candidate => fs.existsSync(candidate)) || KERNEL_CANDIDATES[0];
 const INSTALLED_XRAY_PATH = 'E:/Users/Administrator/AppData/Local/Programs/外贸指纹浏览器/resources/bin/win32-x64/xray.exe';
-const PACKAGED_XRAY_PATH = path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe');
+const PACKAGED_XRAY_CANDIDATES = [
+    process.env.XRAY_BIN_NEW,
+    path.join(REPO_ROOT, 'dist', 'build-v186', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe'),
+    path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'bin', 'win32-x64', 'xray.exe'),
+    path.join(REPO_ROOT, 'resources', 'bin', 'win32-x64', 'xray.exe')
+].filter(Boolean);
+const PACKAGED_XRAY_PATH = PACKAGED_XRAY_CANDIDATES.find(candidate => fs.existsSync(candidate)) || '';
 
 const accountVaultModule = require('../src/main/account-vault.js');
 const recycleBinModule = require('../src/main/profile-recycle-bin.js');
 const localApiSecurity = require('../src/main/local-api-security.js');
 const { parseTotpInput, validateTotpSecret, generateTotp, createAccountVault } = accountVaultModule;
 const { createProfileRecycleBin } = recycleBinModule;
+
+function loadProductionFingerprintModule() {
+    const filePath = path.join(REPO_ROOT, 'src', 'main', 'fingerprint.js');
+    const source = fs.readFileSync(filePath, 'utf8')
+        .replace(/export\s*\{([^}]+)\}\s*;?\s*$/, 'module.exports = {$1};');
+    const mod = { exports: {} };
+    const localRequire = createRequire(filePath);
+    const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', source);
+    fn(localRequire, mod, mod.exports, filePath, path.dirname(filePath));
+    return mod.exports;
+}
+
+const fingerprintModule = loadProductionFingerprintModule();
 
 let passed = 0;
 let failed = 0;
@@ -120,6 +139,71 @@ function extractObjectKeys(source, startMarker) {
     const keys = [];
     for (const match of block.matchAll(/^\s{4}([A-Za-z0-9_]+):/gm)) keys.push(match[1]);
     return keys;
+}
+
+function extractFunctionSource(fileContent, signature) {
+    const startIndex = fileContent.indexOf(signature);
+    assert.notEqual(startIndex, -1, `Function signature not found: ${signature}`);
+    const openBraceIndex = fileContent.indexOf('{', startIndex + signature.length);
+    assert.notEqual(openBraceIndex, -1, `Opening brace not found for: ${signature}`);
+    let depth = 0;
+    let inSingleQuote = false;
+    let inDoubleQuote = false;
+    let inTemplate = false;
+    let escaped = false;
+    for (let index = openBraceIndex; index < fileContent.length; index += 1) {
+        const ch = fileContent[index];
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\' && (inSingleQuote || inDoubleQuote || inTemplate)) {
+            escaped = true;
+            continue;
+        }
+        if (!inDoubleQuote && !inTemplate && ch === '\'') {
+            inSingleQuote = !inSingleQuote;
+            continue;
+        }
+        if (!inSingleQuote && !inTemplate && ch === '"') {
+            inDoubleQuote = !inDoubleQuote;
+            continue;
+        }
+        if (!inSingleQuote && !inDoubleQuote && ch === '`') {
+            inTemplate = !inTemplate;
+            continue;
+        }
+        if (inSingleQuote || inDoubleQuote || inTemplate) continue;
+        if (ch === '{') depth += 1;
+        if (ch === '}') {
+            depth -= 1;
+            if (depth === 0) return fileContent.slice(startIndex, index + 1);
+        }
+    }
+    throw new Error(`Closing brace not found for: ${signature}`);
+}
+
+function loadProductionGenerateExtension(sandbox) {
+    const mainSource = fs.readFileSync(MAIN_INDEX_PATH, 'utf8');
+    const generateSource = extractFunctionSource(
+        mainSource,
+        'async function generateExtension(profilePath, fingerprint, profileName, watermarkStyle, profileId, options = {})'
+    );
+    return vm.runInNewContext(`(${generateSource})`, sandbox);
+}
+
+function createProductionFsBridge() {
+    return {
+        ensureDir: async dir => { fs.mkdirSync(dir, { recursive: true }); },
+        realpath: async value => fs.realpathSync(value),
+        existsSync: value => fs.existsSync(value),
+        readJson: async filePath => JSON.parse(fs.readFileSync(filePath, 'utf8')),
+        writeFile: async (filePath, content) => { fs.writeFileSync(filePath, String(content), 'utf8'); },
+        writeJson: async (filePath, value) => { fs.writeFileSync(filePath, JSON.stringify(value, null, 2), 'utf8'); },
+        copy: async (source, destination) => { fs.copyFileSync(source, destination); },
+        readdir: async dir => fs.readdirSync(dir),
+        remove: async target => { fs.rmSync(target, { force: true, recursive: true }); }
+    };
 }
 
 async function verifyRfcTotp() {
@@ -536,6 +620,62 @@ async function verifyVaultEncryptionAndLifecycle() {
         equalValue('expired cleanup in list surfaces onProfilesPurged error as success false', failedExpiredList.success, false);
         equalValue('expired cleanup returns ACCOUNT_VAULT_CLEANUP_FAILED code', failedExpiredList.code, 'ACCOUNT_VAULT_CLEANUP_FAILED');
         check('expired cleanup includes accountCleanupError detail', String(failedExpiredList.accountCleanupError || '').includes('simulated vault purge IO error'));
+
+        const orphanGuardDir = path.join(tempRoot, 'recycle-expired-orphan-guard');
+        fs.mkdirSync(orphanGuardDir, { recursive: true });
+        const orphanProfilesFile = path.join(orphanGuardDir, 'profiles.json');
+        const orphanVault = createAccountVault({ storageDir: orphanGuardDir });
+        const hourMs = 60 * 60 * 1000;
+        let orphanClock = 1700000000000;
+        const orphanSeeds = ['expired-a', 'fresh-b', 'fresh-c'].map(id => ({ id, name: id, tags: [], proxyStr: '', createdAt: 1 }));
+        fs.writeFileSync(orphanProfilesFile, JSON.stringify(orphanSeeds, null, 2), 'utf8');
+        for (const seed of orphanSeeds) {
+            fs.mkdirSync(path.join(orphanGuardDir, seed.id), { recursive: true });
+            fs.writeFileSync(path.join(orphanGuardDir, seed.id, 'data.txt'), seed.id, 'utf8');
+            await orphanVault.saveAccount(seed.id, {
+                platform: 'Amazon',
+                username: `${seed.id}@example.test`,
+                password: `OrphanGuard!${seed.id}`,
+                totpSecret: recycleSecret
+            });
+        }
+        let failExpiredA = true;
+        const orphanRecycleBin = createProfileRecycleBin({
+            dataPath: orphanGuardDir,
+            profilesFile: orphanProfilesFile,
+            retentionDays: 1,
+            now: () => orphanClock,
+            onProfilesPurged: async (profileIds) => {
+                if (failExpiredA && profileIds.includes('expired-a')) {
+                    throw new Error('vault locked for expired-a');
+                }
+                await orphanVault.purgeProfiles(profileIds);
+            }
+        });
+        await orphanRecycleBin.deleteProfile('expired-a');
+        orphanClock += 12 * hourMs;
+        await orphanRecycleBin.deleteProfile('fresh-b');
+        await orphanRecycleBin.deleteProfile('fresh-c');
+        orphanClock += 14 * hourMs;
+        const purgeBWhileAFails = await orphanRecycleBin.purgeProfile('fresh-b');
+        equalValue('purgeProfile fresh-b succeeds while surfacing expired-a failure', purgeBWhileAFails.success, true);
+        check('purgeProfile fresh-b exposes expiredCleanupError for expired-a', String(purgeBWhileAFails.expiredCleanupError || '').includes('vault locked for expired-a'));
+        check('purgeProfile fresh-b includes expired-a in expiredFailedIds', Array.isArray(purgeBWhileAFails.expiredFailedIds) && purgeBWhileAFails.expiredFailedIds.includes('expired-a'));
+        equalValue('fresh-b account purged from vault', await orphanVault.getAccountDetails('fresh-b'), null);
+        check('expired-a remains in vault when callback failed', Boolean(await orphanVault.getAccountDetails('expired-a')));
+        const indexAfterPurgeB = JSON.parse(fs.readFileSync(path.join(orphanGuardDir, '.recycle-bin', 'index.json'), 'utf8'));
+        check('expired-a stays in recycle index for retry instead of becoming orphan', indexAfterPurgeB.entries.some(entry => entry.id === 'expired-a'));
+
+        const restoreCWhileAFails = await orphanRecycleBin.restoreProfile('fresh-c');
+        equalValue('restoreProfile fresh-c succeeds while surfacing expired-a failure', restoreCWhileAFails.success, true);
+        check('restoreProfile fresh-c exposes expiredCleanupError for expired-a', String(restoreCWhileAFails.expiredCleanupError || '').includes('vault locked for expired-a'));
+        check('expired-a still stays in recycle index after restore fresh-c', JSON.parse(fs.readFileSync(path.join(orphanGuardDir, '.recycle-bin', 'index.json'), 'utf8')).entries.some(entry => entry.id === 'expired-a'));
+
+        failExpiredA = false;
+        const retryAfterRecovery = await orphanRecycleBin.list();
+        equalValue('expired-a cleanup succeeds automatically once callback recovers', retryAfterRecovery.success, true);
+        equalValue('expired-a removed from recycle index on retry', retryAfterRecovery.entries.length, 0);
+        equalValue('expired-a account removed from vault on retry', await orphanVault.getAccountDetails('expired-a'), null);
     } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
     }
@@ -547,6 +687,7 @@ class CdpClient {
         this.nextId = 1;
         this.pending = new Map();
         this.listeners = new Map();
+        this.closed = false;
     }
     async open() {
         this.ws = new WebSocket(this.url);
@@ -554,33 +695,64 @@ class CdpClient {
             this.ws.addEventListener('open', () => resolve(), { once: true });
             this.ws.addEventListener('error', () => reject(new Error('CDP WebSocket connection failed')), { once: true });
         });
+        this.ws.addEventListener('error', () => {
+            this.rejectPending(new Error('CDP WebSocket error'));
+        });
+        this.ws.addEventListener('close', () => {
+            this.closed = true;
+            this.rejectPending(new Error('CDP WebSocket closed'));
+        });
         this.ws.addEventListener('message', event => {
-            const text = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8');
-            const data = JSON.parse(text);
-            if (data.id && this.pending.has(data.id)) {
-                const entry = this.pending.get(data.id);
-                this.pending.delete(data.id);
-                if (data.error) entry.reject(new Error(data.error.message || 'CDP command failed'));
-                else entry.resolve(data.result);
-                return;
-            }
-            if (data.method) {
-                const handlers = this.listeners.get(data.method) || [];
-                for (const handler of handlers) handler(data.params);
-            }
+            try {
+                const text = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8');
+                const data = JSON.parse(text);
+                if (data.id && this.pending.has(data.id)) {
+                    const entry = this.pending.get(data.id);
+                    this.pending.delete(data.id);
+                    if (data.error) entry.reject(new Error(data.error.message || 'CDP command failed'));
+                    else entry.resolve(data.result);
+                    return;
+                }
+                if (data.method) {
+                    const handlers = this.listeners.get(data.method) || [];
+                    for (const handler of handlers) {
+                        try {
+                            handler(data.params);
+                        } catch {}
+                    }
+                }
+            } catch {}
         });
     }
+    rejectPending(error) {
+        for (const [id, entry] of this.pending) {
+            this.pending.delete(id);
+            entry.reject(error);
+        }
+    }
     send(method, params = {}, sessionId) {
+        if (this.closed || !this.ws || this.ws.readyState !== 1) {
+            return Promise.reject(new Error('CDP WebSocket is not open'));
+        }
         const id = this.nextId;
         this.nextId += 1;
-        return new Promise((resolve, reject) => {
+        const pendingPromise = new Promise((resolve, reject) => {
             this.pending.set(id, { resolve, reject });
             const payload = { id, method, params };
             if (sessionId) payload.sessionId = sessionId;
-            this.ws.send(JSON.stringify(payload));
+            try {
+                this.ws.send(JSON.stringify(payload));
+            } catch (error) {
+                this.pending.delete(id);
+                reject(error);
+            }
         });
+        pendingPromise.catch(() => {});
+        return pendingPromise;
     }
     close() {
+        this.closed = true;
+        this.rejectPending(new Error('CDP client closed'));
         try {
             this.ws.close();
         } catch {}
@@ -613,9 +785,11 @@ async function waitForDebugger(port, timeoutMs) {
 async function waitForTarget(cdp, predicate, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const result = await cdp.send('Target.getTargets');
-        const target = (result.targetInfos || []).find(predicate);
-        if (target) return target;
+        try {
+            const result = await cdp.send('Target.getTargets');
+            const target = (result.targetInfos || []).find(predicate);
+            if (target) return target;
+        } catch {}
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     throw new Error('Expected CDP target not found');
@@ -633,11 +807,33 @@ async function evaluate(cdp, sessionId, expression) {
     return result.result ? result.result.value : undefined;
 }
 
+async function evaluateOptional(cdp, sessionId, expression) {
+    try {
+        return await evaluate(cdp, sessionId, expression);
+    } catch {
+        return undefined;
+    }
+}
+
+async function waitForDocumentComplete(cdp, sessionId, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        try {
+            const state = await evaluate(cdp, sessionId, 'document.readyState');
+            if (state === 'complete') return;
+        } catch {}
+        await new Promise(resolve => setTimeout(resolve, 120));
+    }
+    throw new Error('Document did not finish loading');
+}
+
 async function waitForPageReady(cdp, pageSession, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const state = await evaluate(cdp, pageSession, 'document.readyState');
-        if (state === 'complete') return;
+        try {
+            const ready = await evaluate(cdp, pageSession, 'document.readyState === "complete" && Boolean(window.__baseline && Array.isArray(window.__baseline.windowKeys))');
+            if (ready === true) return;
+        } catch {}
         await new Promise(resolve => setTimeout(resolve, 120));
     }
     throw new Error('Test page did not finish loading');
@@ -789,58 +985,9 @@ async function verifyRealKernelGuardFlow() {
         check('real kernel vault file has no plaintext password', !vaultFileRaw.includes(vaultPassword));
         check('real kernel vault file has no plaintext totpSecret', !vaultFileRaw.includes(vaultSecret));
 
-        fs.writeFileSync(path.join(extensionDir, 'content.js'), 'void 0;\n', 'utf8');
-        fs.writeFileSync(path.join(extensionDir, 'background.js'), fs.readFileSync(BACKGROUND_PATH));
-        fs.writeFileSync(path.join(extensionDir, 'content_pw.js'), fs.readFileSync(CONTENT_PW_PATH));
-        fs.writeFileSync(path.join(extensionDir, 'content-human-typing.js'), fs.readFileSync(CONTENT_PATH));
-        fs.writeFileSync(path.join(extensionDir, 'popup.html'), fs.readFileSync(POPUP_HTML_PATH));
-        fs.writeFileSync(path.join(extensionDir, 'popup.js'), fs.readFileSync(POPUP_JS_PATH));
-        fs.writeFileSync(path.join(extensionDir, 'jsqr.js'), fs.readFileSync(JSQR_PATH));
-        const manifest = {
-            manifest_version: 3,
-            name: '外贸指纹浏览器守护',
-            version: '1.3.1',
-            description: 'Privacy & Password Protection',
-            permissions: ['storage', 'activeTab', 'contextMenus', 'clipboardRead'],
-            host_permissions: ['http://127.0.0.1/' + '*', 'http://localhost/' + '*'],
-            background: { service_worker: 'background.js' },
-            action: { default_popup: 'popup.html', default_title: '外贸指纹浏览器守护' },
-            content_scripts: [
-                {
-                    matches: ['<all_urls>'],
-                    js: ['content.js'],
-                    run_at: 'document_start',
-                    all_frames: true,
-                    match_about_blank: true,
-                    match_origin_as_fallback: true,
-                    world: 'MAIN'
-                },
-                {
-                    matches: ['<all_urls>'],
-                    js: ['content_pw.js'],
-                    run_at: 'document_idle',
-                    all_frames: false,
-                    match_about_blank: true,
-                    match_origin_as_fallback: true,
-                    world: 'ISOLATED'
-                },
-                {
-                    matches: ['<all_urls>'],
-                    js: ['content-human-typing.js'],
-                    run_at: 'document_idle',
-                    all_frames: true,
-                    match_about_blank: true,
-                    match_origin_as_fallback: true,
-                    world: 'ISOLATED'
-                }
-            ]
-        };
-        fs.writeFileSync(path.join(extensionDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
-        check('real kernel extension manifest has no declarativeNetRequest', !JSON.stringify(manifest).includes('declarativeNetRequest'));
-
         const extensionOrigin = localApiSecurity.extensionOriginForPath(fs.realpathSync(extensionDir));
         const apiToken = localApiSecurity.createApiToken();
-        apiServer = http.createServer(async (request, response) => {
+        const handleApiRequest = async (request, response) => {
             localApiSecurity.setJsonSecurityHeaders(response);
             const origin = localApiSecurity.getRequestOrigin(request);
             if (request.method === 'OPTIONS') {
@@ -924,27 +1071,88 @@ async function verifyRealKernelGuardFlow() {
                 return sendJson(200, { success: true, field, value });
             }
             return sendJson(404, { success: false, error: 'Not Found' });
+        };
+        apiServer = http.createServer((request, response) => {
+            request.on('error', () => {});
+            response.on('error', () => {});
+            Promise.resolve()
+                .then(() => handleApiRequest(request, response))
+                .catch(() => {
+                    try {
+                        if (!response.headersSent) {
+                            response.writeHead(500);
+                            response.end(JSON.stringify({ success: false, error: 'Internal Server Error' }));
+                            return;
+                        }
+                        response.end();
+                    } catch {}
+                });
+        });
+        apiServer.on('clientError', (error, socket) => {
+            try {
+                socket.destroy();
+            } catch {}
         });
         await new Promise((resolve, reject) => {
             apiServer.once('error', reject);
             apiServer.listen(0, '127.0.0.1', resolve);
         });
+        apiServer.on('error', () => {});
         const apiPort = apiServer.address().port;
-        const guardConfig = {
-            profileId,
-            apiPort,
-            apiToken,
-            snapshotRevision: 'e2e-revision',
-            humanTypingSpeed: 'fast',
-            accountVaultAvailable: true,
-            windowIndex: 1,
-            profileName: 'E2E Vault'
+        const productionGuardSources = {
+            guardBackground: fs.readFileSync(BACKGROUND_PATH, 'utf8'),
+            guardPasswordContent: fs.readFileSync(CONTENT_PW_PATH, 'utf8'),
+            guardHumanTypingContent: fs.readFileSync(CONTENT_PATH, 'utf8'),
+            guardPopupHtml: fs.readFileSync(POPUP_HTML_PATH, 'utf8'),
+            guardPopupScript: fs.readFileSync(POPUP_JS_PATH, 'utf8')
         };
+        const generateExtension = loadProductionGenerateExtension({
+            fs: createProductionFsBridge(),
+            path,
+            passkeyRuntimes: new Map([[profileId, { token: apiToken }]]),
+            extensionOriginForPath: localApiSecurity.extensionOriginForPath,
+            DATA_PATH: tempRoot,
+            internalApiPort: apiPort,
+            readSettingsSync: () => ({ humanTypingSpeed: 'fast' }),
+            getInjectScript: fingerprintModule.getInjectScript,
+            ...productionGuardSources,
+            require: { resolve: () => JSQR_PATH }
+        });
+        const generatedExtensionDir = await generateExtension(
+            tempRoot,
+            fingerprintModule.generateFingerprint(),
+            'E2E Vault',
+            'off',
+            profileId,
+            { windowIndex: 1, nativeFingerprintEngine: true }
+        );
+        equalValue('production generateExtension writes into extension directory', path.resolve(generatedExtensionDir), path.resolve(extensionDir));
+        const manifest = JSON.parse(fs.readFileSync(path.join(extensionDir, 'manifest.json'), 'utf8'));
+        check('real kernel extension manifest has no declarativeNetRequest', !JSON.stringify(manifest).includes('declarativeNetRequest'));
+        check('production manifest keeps four permissions', Array.isArray(manifest.permissions) && manifest.permissions.length === 4, JSON.stringify(manifest.permissions));
+        check('production manifest registers production guard files', JSON.stringify(manifest.content_scripts || []).includes('content-human-typing.js') &&
+            JSON.stringify(manifest.content_scripts || []).includes('content_pw.js') && manifest.background?.service_worker === 'background.js');
+        check('production extension writes real guard background', fs.readFileSync(path.join(extensionDir, 'background.js'), 'utf8') === productionGuardSources.guardBackground);
+        check('production extension writes real guard password content', fs.readFileSync(path.join(extensionDir, 'content_pw.js'), 'utf8') === productionGuardSources.guardPasswordContent);
+        check('production extension writes real guard human typing content', fs.readFileSync(path.join(extensionDir, 'content-human-typing.js'), 'utf8') === productionGuardSources.guardHumanTypingContent);
+        check('production extension writes real guard popup html', fs.readFileSync(path.join(extensionDir, 'popup.html'), 'utf8') === productionGuardSources.guardPopupHtml);
+        check('production extension writes real guard popup script', fs.readFileSync(path.join(extensionDir, 'popup.js'), 'utf8') === productionGuardSources.guardPopupScript);
+        const productionContentScript = fs.readFileSync(path.join(extensionDir, 'content.js'), 'utf8');
+        check('production extension writes non-empty MAIN inject script', productionContentScript.trim().length > 0 && productionContentScript !== 'void 0;\n');
+        check('production MAIN inject script comes from production fingerprint module', productionContentScript.includes('geekez-watermark'));
+        check('production extension copies jsqr', fs.existsSync(path.join(extensionDir, 'jsqr.js')));
+        const guardConfig = JSON.parse(fs.readFileSync(path.join(extensionDir, 'guard-config.json'), 'utf8'));
+        equalValue('production guard config profile id', guardConfig.profileId, profileId);
+        equalValue('production guard config api port', guardConfig.apiPort, apiPort);
+        equalValue('production guard config api token', guardConfig.apiToken, apiToken);
+        equalValue('production guard config window index', guardConfig.windowIndex, 1);
+        equalValue('production guard config profile name', guardConfig.profileName, 'E2E Vault');
+        equalValue('production guard config enables account vault', guardConfig.accountVaultAvailable, true);
+        equalValue('production guard config human typing speed', guardConfig.humanTypingSpeed, 'fast');
         const guardConfigText = JSON.stringify(guardConfig);
         check('real kernel guard config omits passwords array', !Object.prototype.hasOwnProperty.call(guardConfig, 'passwords'));
         check('real kernel guard config has no plaintext password', !guardConfigText.includes(vaultPassword) && !guardConfigText.includes(legacyPassword));
         check('real kernel guard config has no plaintext totpSecret', !guardConfigText.includes(vaultSecret) && !guardConfigText.includes(legacyTotpSecret));
-        fs.writeFileSync(path.join(extensionDir, 'guard-config.json'), guardConfigText, 'utf8');
 
         const unauthorizedNoToken = await requestJson(apiPort, '/api/account-vault/guard-totp', {
             body: JSON.stringify({ profileId })
@@ -980,15 +1188,25 @@ async function verifyRealKernelGuardFlow() {
         check('credential API response contains no totpSecret', !authorizedPassword.text.includes('totpSecret') && !authorizedPassword.text.includes(vaultSecret));
 
         pageServer = http.createServer((request, response) => {
-            if (request.url === '/test.html') {
-                response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-                response.end(testHtml);
-                return;
-            }
-            response.writeHead(404, { 'Content-Type': 'text/plain' });
-            response.end('not found');
+            request.on('error', () => {});
+            response.on('error', () => {});
+            try {
+                if (request.url === '/test.html') {
+                    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+                    response.end(testHtml);
+                    return;
+                }
+                response.writeHead(404, { 'Content-Type': 'text/plain' });
+                response.end('not found');
+            } catch {}
+        });
+        pageServer.on('clientError', (error, socket) => {
+            try {
+                socket.destroy();
+            } catch {}
         });
         await new Promise(resolve => pageServer.listen(0, '127.0.0.1', resolve));
+        pageServer.on('error', () => {});
         const pagePort = pageServer.address().port;
         const pageUrl = `http://127.0.0.1:${pagePort}/test.html`;
         const debugPort = await getFreePort();
@@ -1010,6 +1228,7 @@ async function verifyRealKernelGuardFlow() {
             pageUrl
         ];
         chromeProcess = spawn(KERNEL_PATH, chromeArgs, { stdio: 'ignore', windowsHide: true });
+        chromeProcess.on('error', () => {});
         const versionInfo = await waitForDebugger(debugPort, 20000);
         cdp = new CdpClient(versionInfo.webSocketDebuggerUrl);
         await cdp.open();
@@ -1073,12 +1292,13 @@ async function verifyRealKernelGuardFlow() {
 
         const waitForInputValue = async (inputId, expected, timeoutMs = 4000) => {
             const deadline = Date.now() + timeoutMs;
+            let value;
             while (Date.now() < deadline) {
-                const value = await evaluate(cdp, pageSession, `document.getElementById(${JSON.stringify(inputId)}).value`);
+                value = await evaluateOptional(cdp, pageSession, `document.getElementById(${JSON.stringify(inputId)}).value`);
                 if (value === expected) return value;
                 await new Promise(resolve => setTimeout(resolve, 100));
             }
-            return await evaluate(cdp, pageSession, `document.getElementById(${JSON.stringify(inputId)}).value`);
+            return await evaluateOptional(cdp, pageSession, `document.getElementById(${JSON.stringify(inputId)}).value`);
         };
 
         await focusInput('plain');
@@ -1134,11 +1354,11 @@ async function verifyRealKernelGuardFlow() {
         const popupTarget = await waitForTarget(cdp, target => target.type === 'page' && target.url === popupUrl, 10000);
         const popupAttach = await cdp.send('Target.attachToTarget', { targetId: popupTarget.targetId, flatten: true });
         const popupSession = popupAttach.sessionId;
-        await waitForPageReady(cdp, popupSession, 10000);
+        await waitForDocumentComplete(cdp, popupSession, 10000);
         const popupDeadline = Date.now() + 8000;
         let popupState = null;
         while (Date.now() < popupDeadline) {
-            popupState = await evaluate(cdp, popupSession, `(() => {
+            popupState = await evaluateOptional(cdp, popupSession, `(() => {
                 const bar = document.getElementById('vaultTotpBar');
                 const code = document.getElementById('vaultTotpCode')?.textContent?.trim() || '';
                 const countdown = document.getElementById('vaultTotpCountdown')?.textContent?.trim() || '';
@@ -1156,7 +1376,7 @@ async function verifyRealKernelGuardFlow() {
         const legacyPasswordDeadline = Date.now() + 6000;
         let legacyPopupState = null;
         while (Date.now() < legacyPasswordDeadline) {
-            legacyPopupState = await evaluate(cdp, popupSession, `(() => {
+            legacyPopupState = await evaluateOptional(cdp, popupSession, `(() => {
                 const count = document.getElementById('count')?.textContent?.trim() || '';
                 const itemName = document.querySelector('#list .item-name')?.textContent?.trim() || '';
                 const itemUser = document.querySelector('#list .item-user')?.textContent?.trim() || '';
@@ -1175,7 +1395,7 @@ async function verifyRealKernelGuardFlow() {
         const legacyTotpDeadline = Date.now() + 5000;
         let legacyTotpCode = '';
         while (Date.now() < legacyTotpDeadline) {
-            legacyTotpCode = await evaluate(cdp, popupSession, 'document.querySelector("#list .code-value")?.textContent?.trim() || ""');
+            legacyTotpCode = await evaluateOptional(cdp, popupSession, 'document.querySelector("#list .code-value")?.textContent?.trim() || ""') || '';
             if (/^\d{6}$/.test(legacyTotpCode)) break;
             await new Promise(resolve => setTimeout(resolve, 150));
         }
@@ -1184,7 +1404,7 @@ async function verifyRealKernelGuardFlow() {
         const passkeyDeadline = Date.now() + 5000;
         let passkeyPopupState = null;
         while (Date.now() < passkeyDeadline) {
-            passkeyPopupState = await evaluate(cdp, popupSession, `(() => {
+            passkeyPopupState = await evaluateOptional(cdp, popupSession, `(() => {
                 const site = document.querySelector('#passkeyCredentials .passkey-entry-site')?.textContent?.trim() || '';
                 const name = document.querySelector('#passkeyCredentials .passkey-entry-name')?.textContent?.trim() || '';
                 if (!site) return null;
@@ -1200,9 +1420,19 @@ async function verifyRealKernelGuardFlow() {
         const popupFilledValue = await waitForInputValue('plain', popupState?.code || '', 8000);
         equalValue('guard popup fill button types live 6 digit TOTP into focused page input', popupFilledValue, popupState?.code || '');
         await vault.deleteAccount(profileId);
-        await evaluate(cdp, popupSession, 'location.reload()');
+        await evaluateOptional(cdp, popupSession, 'location.reload()');
         await new Promise(resolve => setTimeout(resolve, 700));
-        const unboundPopupHidden = await evaluate(cdp, popupSession, 'Boolean(document.getElementById("vaultTotpBar")?.hidden)');
+        await waitForDocumentComplete(cdp, popupSession, 10000);
+        const unboundDeadline = Date.now() + 6000;
+        let unboundPopupHidden = false;
+        while (Date.now() < unboundDeadline) {
+            const hidden = await evaluateOptional(cdp, popupSession, 'Boolean(document.getElementById("vaultTotpBar")?.hidden)');
+            if (hidden === true) {
+                unboundPopupHidden = true;
+                break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
         check('guard popup hides 2FA bar cleanly when profile has no bound 2FA', unboundPopupHidden === true);
         await cdp.send('Target.closeTarget', { targetId: popupCreated.targetId }).catch(() => {});
 
@@ -1237,6 +1467,62 @@ function extractVueScript(source, filePath) {
     const match = String(source).match(/<script(?:\s+setup)?[^>]*>([\s\S]*?)<\/script>/);
     assert.ok(match, `script block not found in ${filePath}`);
     return match[1];
+}
+
+async function verifyCreateProfileRollbackBehavior(createModalSource) {
+    startGroup('create-profile-rollback-behavior');
+    const rollbackSource = extractFunctionSource(createModalSource, 'const rollbackCreatedProfiles = async () =>');
+    const runRollback = async (deleteImpl, firstCreatedProfile, createdProfiles) => {
+        const deleteCalls = [];
+        const sandbox = {
+            profileService: {
+                deleteProfile: async (id, options) => {
+                    deleteCalls.push({ id, options });
+                    return await deleteImpl(id, options);
+                }
+            },
+            profileStore: { loadProfiles: async () => ({ success: true }) },
+            firstCreatedProfile,
+            createdProfiles
+        };
+        const rollbackCreatedProfiles = vm.runInNewContext(`(() => { ${rollbackSource}; return rollbackCreatedProfiles; })()`, sandbox);
+        const result = await rollbackCreatedProfiles();
+        return { result, deleteCalls };
+    };
+
+    const firstProfile = { id: 'rollback-first' };
+    const secondProfile = { id: 'rollback-second' };
+
+    const allSucceed = await runRollback(async () => ({ success: true }), firstProfile, [firstProfile, secondProfile]);
+    equalValue('rollback reports ok when every permanent delete succeeds', allSucceed.result.ok, true);
+    equalValue('rollback reports empty failedIds on success', allSucceed.result.failedIds.length, 0);
+    equalValue('rollback deletes every created profile permanently', allSucceed.deleteCalls.length, 2);
+    check('rollback passes permanent delete option', allSucceed.deleteCalls.every(call => call.options?.permanent === true));
+
+    const serviceReturnsFailure = await runRollback(async id => (
+        id === 'rollback-second' ? { success: false, message: 'Delete failed' } : { success: true }
+    ), firstProfile, [firstProfile, secondProfile]);
+    equalValue('rollback reports not ok when deleteProfile returns success false', serviceReturnsFailure.result.ok, false);
+    check('rollback collects failed id from success false result', serviceReturnsFailure.result.failedIds.includes('rollback-second'));
+    check('rollback does not collect succeeded id', !serviceReturnsFailure.result.failedIds.includes('rollback-first'));
+
+    const serviceReturnsUndefined = await runRollback(async () => undefined, firstProfile, [firstProfile]);
+    equalValue('rollback reports not ok when deleteProfile returns undefined', serviceReturnsUndefined.result.ok, false);
+    check('rollback collects failed id from undefined result', serviceReturnsUndefined.result.failedIds.includes('rollback-first'));
+
+    const serviceThrows = await runRollback(async () => {
+        throw new Error('ipc failure');
+    }, firstProfile, [firstProfile]);
+    equalValue('rollback reports not ok when deleteProfile throws', serviceThrows.result.ok, false);
+    check('rollback collects failed id from thrown error', serviceThrows.result.failedIds.includes('rollback-first'));
+
+    check('CreateProfileModal blocks duplicate submit after rollback failure',
+        createModalSource.includes('if (isSaving.value || rollbackBlocked.value) return;') &&
+        createModalSource.includes(':disabled="isSaving || rollbackBlocked"'));
+    check('CreateProfileModal resets rollback lock when modal reopens',
+        /rollbackBlocked\.value = false;/.test(createModalSource));
+    check('CreateProfileModal alerts user when rollback fails',
+        createModalSource.includes('createRollbackFailed') && createModalSource.includes("uiStore.showAlert({ message: alertMessage, kind: 'error' })"));
 }
 
 function checkSyntax(tempDir, label, content, extension) {
@@ -1347,6 +1633,9 @@ async function verifyComplianceAndRegression() {
     check('AccountVaultModal preserves non-default TOTP params for bare Base32', modalSource.includes('isOtpAuthUri') && modalSource.includes('digits: accountForm.totpDigits') && modalSource.includes('algorithm: accountForm.totpAlgorithm'));
     const createModalSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'components', 'CreateProfileModal.vue'), 'utf8');
     check('CreateProfileModal rolls back profile when account vault save fails', createModalSource.includes('rollbackCreatedProfiles') && createModalSource.includes('catch (accountError)'));
+    check('CreateProfileModal checks rollback deleteResult success and locks duplicate submit', createModalSource.includes('deleteResult.success !== true') && createModalSource.includes('rollbackBlocked'));
+    const toolbarSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'components', 'Toolbar.vue'), 'utf8');
+    check('Toolbar displays failedCount when window arrangement reports move failures', toolbarSource.includes('result.failedCount') && toolbarSource.includes('windowGridArrangeDoneFailed'));
     check('main keeps minimal guard permissions literal', mainSource.includes('permissions: ["storage", "activeTab"]'));
     check('main keeps contextMenus permission push', mainSource.includes('manifest.permissions.push("contextMenus")'));
     check('main keeps clipboardRead permission push', mainSource.includes('manifest.permissions.push("clipboardRead")'));
@@ -1413,7 +1702,9 @@ async function verifyComplianceAndRegression() {
         `passed=${humanPassedMatch?.[1]} failed=${humanFailedMatch?.[1]}`);
 
     const xrayEnv = { ...process.env };
-    if (!fs.existsSync(PACKAGED_XRAY_PATH) && fs.existsSync(INSTALLED_XRAY_PATH)) {
+    if (PACKAGED_XRAY_PATH) {
+        xrayEnv.XRAY_BIN_NEW = PACKAGED_XRAY_PATH;
+    } else if (fs.existsSync(INSTALLED_XRAY_PATH)) {
         xrayEnv.XRAY_BIN_NEW = INSTALLED_XRAY_PATH;
     }
     const localNodeModules = path.join(REPO_ROOT, 'node_modules');
@@ -1438,6 +1729,9 @@ async function main() {
     await verifyVaultEncryptionAndLifecycle();
     await verifyRealKernelGuardFlow();
     await verifyComplianceAndRegression();
+    await verifyCreateProfileRollbackBehavior(
+        fs.readFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'components', 'CreateProfileModal.vue'), 'utf8')
+    );
     const summary = {
         ok: failed === 0,
         passed,
@@ -1445,7 +1739,8 @@ async function main() {
         failures,
         groups: groupResults,
         realKernelPath: KERNEL_PATH,
-        xrayFallbackUsed: !fs.existsSync(PACKAGED_XRAY_PATH) && fs.existsSync(INSTALLED_XRAY_PATH)
+        xrayBinaryUsed: PACKAGED_XRAY_PATH || INSTALLED_XRAY_PATH,
+        xrayFallbackUsed: !PACKAGED_XRAY_PATH && fs.existsSync(INSTALLED_XRAY_PATH)
     };
     console.log(JSON.stringify(summary, null, 2));
     if (failed > 0) process.exitCode = 1;

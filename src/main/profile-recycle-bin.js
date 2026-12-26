@@ -460,13 +460,22 @@ function createProfileRecycleBin(options = {}) {
         const currentTime = Number(now());
         const hasExpired = index.entries.some((entry) =>
             !Number.isFinite(Number(entry.expiresAt)) || Number(entry.expiresAt) <= currentTime);
-        if (!hasExpired) return { removedCount: 0, removedIds: [] };
+        if (!hasExpired) return { success: true, removedCount: 0, removedIds: [], failedIds: [], expiredCleanupErrors: [] };
         const remaining = [];
         const removedIds = [];
+        const failedIds = [];
+        const expiredCleanupErrors = [];
         for (const entry of index.entries) {
             const expired = !Number.isFinite(Number(entry.expiresAt)) || Number(entry.expiresAt) <= currentTime;
             if (!expired) {
                 remaining.push(entry);
+                continue;
+            }
+            const vaultCleanup = await purgeVaultRecords([entry.id]);
+            if (!vaultCleanup.ok) {
+                remaining.push(entry);
+                failedIds.push(entry.id);
+                expiredCleanupErrors.push({ id: entry.id, error: vaultCleanup.error });
                 continue;
             }
             try {
@@ -475,24 +484,26 @@ function createProfileRecycleBin(options = {}) {
                 removedIds.push(entry.id);
             } catch (error) {
                 remaining.push(entry);
+                failedIds.push(entry.id);
+                expiredCleanupErrors.push({ id: entry.id, error: error?.message || 'failed to delete expired recycle entry' });
             }
         }
-        let accountCleanupError = '';
         if (removedIds.length) {
             index.entries = remaining;
             index.updatedAt = currentTime;
             await writeJsonAtomic(indexFile, index);
-            const vaultCleanup = await purgeVaultRecords(removedIds);
-            if (!vaultCleanup.ok) accountCleanupError = vaultCleanup.error;
         }
-        if (accountCleanupError) {
-            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', accountCleanupError, {
+        if (expiredCleanupErrors.length) {
+            const firstError = expiredCleanupErrors[0].error;
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', firstError, {
                 removedCount: removedIds.length,
                 removedIds,
-                accountCleanupError
+                failedIds,
+                expiredCleanupErrors,
+                accountCleanupError: firstError
             });
         }
-        return { success: true, removedCount: removedIds.length, removedIds };
+        return { success: true, removedCount: removedIds.length, removedIds, failedIds: [], expiredCleanupErrors: [] };
     }
 
     async function list() {
@@ -508,7 +519,10 @@ function createProfileRecycleBin(options = {}) {
                 count: entries.length,
                 defaultRetentionDays,
                 cleanedExpiredCount: cleanup.removedCount,
-                accountCleanupError: cleanup.accountCleanupError
+                accountCleanupError: cleanup.accountCleanupError,
+                expiredCleanupError: cleanup.accountCleanupError,
+                failedIds: cleanup.failedIds || [],
+                expiredCleanupErrors: cleanup.expiredCleanupErrors || []
             });
         }
         return {
@@ -631,40 +645,47 @@ function createProfileRecycleBin(options = {}) {
 
     async function restoreProfile(id) {
         if (!validId(id)) return failResult('INVALID_PROFILE_ID', 'profile id is invalid');
-        await cleanupExpired();
+        const expiredCleanup = await cleanupExpired();
+        const expiredFailureExtra = expiredCleanup.accountCleanupError
+            ? {
+                expiredCleanupError: expiredCleanup.accountCleanupError,
+                expiredFailedIds: expiredCleanup.failedIds || [],
+                expiredCleanupErrors: expiredCleanup.expiredCleanupErrors || []
+            }
+            : {};
         const index = await loadIndex();
         const entry = index.entries.find((item) => item.id === id);
-        if (!entry) return failResult('RECYCLE_ENTRY_NOT_FOUND', 'recycle entry not found');
+        if (!entry) return failResult('RECYCLE_ENTRY_NOT_FOUND', 'recycle entry not found', expiredFailureExtra);
         if (!entry.profileSnapshot || entry.profileSnapshot.id !== id) {
-            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry metadata is invalid');
+            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry metadata is invalid', expiredFailureExtra);
         }
         const profiles = await readProfiles();
         const guardFailure = evaluateRestoreGuard(profiles.length);
-        if (guardFailure) return guardFailure;
+        if (guardFailure) return { ...guardFailure, ...expiredFailureExtra };
         let active = false;
         try {
             active = Boolean(isProfileActive(id));
         } catch (error) {
             active = true;
         }
-        if (active) return failResult('PROFILE_RUNNING', 'profile is currently active', { running: true });
+        if (active) return failResult('PROFILE_RUNNING', 'profile is currently active', { running: true, ...expiredFailureExtra });
         if (profiles.some((item) => item && item.id === id)) {
-            return failResult('PROFILE_ALREADY_EXISTS', 'profile id already exists in profile list');
+            return failResult('PROFILE_ALREADY_EXISTS', 'profile id already exists in profile list', expiredFailureExtra);
         }
         let entryDir;
         try {
             entryDir = resolveEntryDir(entry.entryId);
         } catch (error) {
-            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid');
+            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid', expiredFailureExtra);
         }
         const storedDataDir = path.join(entryDir, ENTRY_DATA_DIR_NAME);
         const targetDir = path.join(dataPath, id);
         const storedDataExists = await pathExists(storedDataDir);
         if (entry.hasData && !storedDataExists) {
-            return failResult('RECYCLE_DATA_MISSING', 'recycled profile data is missing');
+            return failResult('RECYCLE_DATA_MISSING', 'recycled profile data is missing', expiredFailureExtra);
         }
         if (await pathExists(targetDir)) {
-            return failResult('PROFILE_DIRECTORY_CONFLICT', 'profile data directory already exists');
+            return failResult('PROFILE_DIRECTORY_CONFLICT', 'profile data directory already exists', expiredFailureExtra);
         }
         let dataRestored = false;
         let profilesWritten = false;
@@ -684,7 +705,7 @@ function createProfileRecycleBin(options = {}) {
                 await removePathResilient(entryDir, 2);
             } catch (cleanupError) {
             }
-            return { success: true, profile: restoredProfile, entry: toPublicEntry(entry, Number(now())) };
+            return { success: true, profile: restoredProfile, entry: toPublicEntry(entry, Number(now())), ...expiredFailureExtra };
         } catch (error) {
             if (profilesWritten) {
                 try {
@@ -700,44 +721,51 @@ function createProfileRecycleBin(options = {}) {
                 } catch (rollbackError) {
                 }
             }
-            return failResult('RECYCLE_RESTORE_FAILED', error?.message || 'failed to restore profile');
+            return failResult('RECYCLE_RESTORE_FAILED', error?.message || 'failed to restore profile', expiredFailureExtra);
         }
     }
 
     async function purgeProfile(id) {
         if (!validId(id)) return failResult('INVALID_PROFILE_ID', 'profile id is invalid');
-        await cleanupExpired();
+        const expiredCleanup = await cleanupExpired();
+        const expiredFailureExtra = expiredCleanup.accountCleanupError
+            ? {
+                expiredCleanupError: expiredCleanup.accountCleanupError,
+                expiredFailedIds: expiredCleanup.failedIds || [],
+                expiredCleanupErrors: expiredCleanup.expiredCleanupErrors || []
+            }
+            : {};
         const index = await loadIndex();
         const entryIndex = index.entries.findIndex((item) => item.id === id);
-        if (entryIndex < 0) return failResult('RECYCLE_ENTRY_NOT_FOUND', 'recycle entry not found');
+        if (entryIndex < 0) return failResult('RECYCLE_ENTRY_NOT_FOUND', 'recycle entry not found', expiredFailureExtra);
         const entry = index.entries[entryIndex];
         let entryDir;
         try {
             entryDir = resolveEntryDir(entry.entryId);
         } catch (error) {
-            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid');
+            return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid', expiredFailureExtra);
+        }
+        const vaultCleanup = await purgeVaultRecords([entry.id]);
+        if (!vaultCleanup.ok) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
+                id,
+                accountCleanupError: vaultCleanup.error,
+                ...expiredFailureExtra
+            });
         }
         try {
             await removePathResilient(entryDir, 3);
         } catch (error) {
-            return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to delete recycled profile');
+            return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to delete recycled profile', expiredFailureExtra);
         }
         index.entries.splice(entryIndex, 1);
         index.updatedAt = Number(now());
         try {
             await writeJsonAtomic(indexFile, index);
         } catch (error) {
-            return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to update recycle bin index');
+            return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to update recycle bin index', expiredFailureExtra);
         }
-        const vaultCleanup = await purgeVaultRecords([entry.id]);
-        if (!vaultCleanup.ok) {
-            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
-                id,
-                removed: toPublicEntry(entry, Number(now())),
-                accountCleanupError: vaultCleanup.error
-            });
-        }
-        return { success: true, id, removed: toPublicEntry(entry, Number(now())) };
+        return { success: true, id, removed: toPublicEntry(entry, Number(now())), ...expiredFailureExtra };
     }
 
     async function emptyRecycleBin() {
@@ -745,7 +773,16 @@ function createProfileRecycleBin(options = {}) {
         const index = await loadIndex();
         const removedIds = [];
         const remainingEntries = [];
+        const vaultFailureMessages = [];
+        const failedIds = [...(cleanup.failedIds || [])];
         for (const entry of index.entries) {
+            const vaultCleanup = await purgeVaultRecords([entry.id]);
+            if (!vaultCleanup.ok) {
+                remainingEntries.push(entry);
+                if (!failedIds.includes(entry.id)) failedIds.push(entry.id);
+                vaultFailureMessages.push(vaultCleanup.error);
+                continue;
+            }
             let entryDir;
             try {
                 entryDir = resolveEntryDir(entry.entryId);
@@ -758,6 +795,7 @@ function createProfileRecycleBin(options = {}) {
                 removedIds.push(entry.id);
             } catch (error) {
                 remainingEntries.push(entry);
+                if (!failedIds.includes(entry.id)) failedIds.push(entry.id);
             }
         }
         index.entries = remainingEntries;
@@ -770,22 +808,30 @@ function createProfileRecycleBin(options = {}) {
                 removedIds
             });
         }
-        const vaultCleanup = await purgeVaultRecords(removedIds);
-        const accountCleanupError = vaultCleanup.ok ? (cleanup.accountCleanupError || '') : vaultCleanup.error;
+        const accountCleanupError = vaultFailureMessages[0] || cleanup.accountCleanupError || '';
+        const expiredFailureExtra = cleanup.accountCleanupError
+            ? {
+                expiredCleanupError: cleanup.accountCleanupError,
+                expiredCleanupErrors: cleanup.expiredCleanupErrors || []
+            }
+            : {};
+        if (accountCleanupError) {
+            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', accountCleanupError, {
+                removedCount: removedIds.length,
+                removedIds,
+                failedCount: remainingEntries.length,
+                failedIds,
+                expiredRemovedCount: cleanup.removedCount,
+                accountCleanupError,
+                ...expiredFailureExtra
+            });
+        }
         if (remainingEntries.length) {
             return failResult('RECYCLE_EMPTY_FAILED', 'some recycle entries could not be deleted', {
                 removedCount: removedIds.length,
                 removedIds,
                 failedCount: remainingEntries.length,
-                ...(accountCleanupError ? { accountCleanupError } : {})
-            });
-        }
-        if (accountCleanupError) {
-            return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', accountCleanupError, {
-                removedCount: removedIds.length,
-                removedIds,
-                expiredRemovedCount: cleanup.removedCount,
-                accountCleanupError
+                failedIds
             });
         }
         return {
@@ -813,10 +859,6 @@ function createProfileRecycleBin(options = {}) {
         const sourceDir = path.join(dataPath, id);
         const remainingProfiles = profiles.filter((item) => !item || item.id !== id);
         try {
-            if (await pathExists(sourceDir)) {
-                await removePathResilient(sourceDir, 3);
-            }
-            await writeJsonAtomic(profilesFile, remainingProfiles);
             const vaultCleanup = await purgeVaultRecords([id]);
             if (!vaultCleanup.ok) {
                 return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
@@ -825,6 +867,10 @@ function createProfileRecycleBin(options = {}) {
                     accountCleanupError: vaultCleanup.error
                 });
             }
+            if (await pathExists(sourceDir)) {
+                await removePathResilient(sourceDir, 3);
+            }
+            await writeJsonAtomic(profilesFile, remainingProfiles);
             return { success: true, id, permanent: true };
         } catch (error) {
             return failResult('PROFILE_PERMANENT_DELETE_FAILED', error?.message || 'failed to permanently delete profile');

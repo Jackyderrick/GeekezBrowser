@@ -920,6 +920,7 @@ class CdpClient {
         this.nextId = 1;
         this.pending = new Map();
         this.listeners = new Map();
+        this.closed = false;
     }
     async open() {
         this.ws = new WebSocket(this.url);
@@ -927,31 +928,60 @@ class CdpClient {
             this.ws.addEventListener('open', () => resolve(), { once: true });
             this.ws.addEventListener('error', () => reject(new Error('CDP WebSocket connection failed')), { once: true });
         });
+        this.ws.addEventListener('error', () => {
+            this.rejectPending(new Error('CDP WebSocket error'));
+        });
+        this.ws.addEventListener('close', () => {
+            this.closed = true;
+            this.rejectPending(new Error('CDP WebSocket closed'));
+        });
         this.ws.addEventListener('message', event => {
-            const text = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8');
-            const data = JSON.parse(text);
-            if (data.id && this.pending.has(data.id)) {
-                const entry = this.pending.get(data.id);
-                this.pending.delete(data.id);
-                if (data.error) entry.reject(new Error(data.error.message || 'CDP command failed'));
-                else entry.resolve(data.result);
-                return;
-            }
-            if (data.method) {
-                const handlers = this.listeners.get(data.method) || [];
-                for (const handler of handlers) handler(data.params);
-            }
+            try {
+                const text = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8');
+                const data = JSON.parse(text);
+                if (data.id && this.pending.has(data.id)) {
+                    const entry = this.pending.get(data.id);
+                    this.pending.delete(data.id);
+                    if (data.error) entry.reject(new Error(data.error.message || 'CDP command failed'));
+                    else entry.resolve(data.result);
+                    return;
+                }
+                if (data.method) {
+                    const handlers = this.listeners.get(data.method) || [];
+                    for (const handler of handlers) {
+                        try {
+                            handler(data.params);
+                        } catch {}
+                    }
+                }
+            } catch {}
         });
     }
+    rejectPending(error) {
+        for (const [id, entry] of this.pending) {
+            this.pending.delete(id);
+            entry.reject(error);
+        }
+    }
     send(method, params = {}, sessionId) {
+        if (this.closed || !this.ws || this.ws.readyState !== 1) {
+            return Promise.reject(new Error('CDP WebSocket is not open'));
+        }
         const id = this.nextId;
         this.nextId += 1;
-        return new Promise((resolve, reject) => {
+        const pendingPromise = new Promise((resolve, reject) => {
             this.pending.set(id, { resolve, reject });
             const payload = { id, method, params };
             if (sessionId) payload.sessionId = sessionId;
-            this.ws.send(JSON.stringify(payload));
+            try {
+                this.ws.send(JSON.stringify(payload));
+            } catch (error) {
+                this.pending.delete(id);
+                reject(error);
+            }
         });
+        pendingPromise.catch(() => {});
+        return pendingPromise;
     }
     on(method, handler) {
         const list = this.listeners.get(method) || [];
@@ -959,6 +989,8 @@ class CdpClient {
         this.listeners.set(method, list);
     }
     close() {
+        this.closed = true;
+        this.rejectPending(new Error('CDP client closed'));
         try { this.ws.close(); } catch {}
     }
 }
@@ -990,9 +1022,11 @@ async function waitForDebugger(port, timeoutMs) {
 async function waitForTarget(cdp, predicate, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const result = await cdp.send('Target.getTargets');
-        const target = (result.targetInfos || []).find(predicate);
-        if (target) return target;
+        try {
+            const result = await cdp.send('Target.getTargets');
+            const target = (result.targetInfos || []).find(predicate);
+            if (target) return target;
+        } catch {}
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     throw new Error('Expected CDP target not found');
@@ -1005,7 +1039,7 @@ async function evaluate(cdp, sessionId, expression) {
         returnByValue: true
     }, sessionId);
     if (result.exceptionDetails) {
-        throw new Error(result.exceptionDetails.text || 'Runtime.evaluate failed');
+        throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || 'Runtime.evaluate failed');
     }
     return result.result ? result.result.value : undefined;
 }
@@ -1013,8 +1047,10 @@ async function evaluate(cdp, sessionId, expression) {
 async function waitForPageReady(cdp, pageSession, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const state = await evaluate(cdp, pageSession, 'document.readyState');
-        if (state === 'complete') return;
+        try {
+            const ready = await evaluate(cdp, pageSession, 'document.readyState === "complete" && Boolean(window.__baseline && Array.isArray(window.__baseline.windowKeys))');
+            if (ready === true) return;
+        } catch {}
         await new Promise(resolve => setTimeout(resolve, 120));
     }
     throw new Error('Test page did not finish loading');
@@ -1037,13 +1073,20 @@ async function verifyRealKernelDom() {
     let cdp = null;
     try {
         server = http.createServer((request, response) => {
-            if (request.url === '/test.html') {
-                response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-                response.end(testHtml);
-                return;
-            }
-            response.writeHead(404, { 'Content-Type': 'text/plain' });
-            response.end('not found');
+            request.on('error', () => {});
+            response.on('error', () => {});
+            try {
+                if (request.url === '/test.html') {
+                    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+                    response.end(testHtml);
+                    return;
+                }
+                response.writeHead(404, { 'Content-Type': 'text/plain' });
+                response.end('not found');
+            } catch {}
+        });
+        server.on('clientError', (error, socket) => {
+            try { socket.destroy(); } catch {}
         });
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         const pagePort = server.address().port;
@@ -1094,6 +1137,7 @@ async function verifyRealKernelDom() {
             pageUrl
         ];
         chromeProcess = spawn(KERNEL_PATH, chromeArgs, { stdio: 'ignore', windowsHide: true });
+        chromeProcess.on('error', () => {});
         const versionInfo = await waitForDebugger(debugPort, 20000);
         cdp = new CdpClient(versionInfo.webSocketDebuggerUrl);
         await cdp.open();
