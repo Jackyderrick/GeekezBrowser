@@ -75,6 +75,26 @@
                                     <div class="profile-sub-line">
                                         <span class="profile-id">#{{ shortId(profile.id) }}</span>
                                         <span v-if="notesSummary(profile)" class="profile-notes-summary" :title="profile.notes">{{ notesSummary(profile) }}</span>
+                                        <button
+                                            v-if="accountSummaryOf(profile).hasAccount"
+                                            type="button"
+                                            class="account-vault-row-chip"
+                                            data-action="open-account-vault"
+                                            :title="accountSummaryTitle(profile)"
+                                            @click.stop="handleOpenAccountVault(profile)"
+                                        >
+                                            <span class="account-vault-row-platform">{{ accountSummaryOf(profile).platform || $t('accountVaultTagAccount') }}</span>
+                                            <span v-if="accountSummaryOf(profile).username" class="account-vault-row-username">{{ accountSummaryOf(profile).username }}</span>
+                                            <span v-if="accountSummaryOf(profile).hasTotp" class="account-vault-row-tag">{{ $t('accountVaultTagTotp') }}</span>
+                                        </button>
+                                        <button
+                                            v-if="accountSummaryOf(profile).hasTotp"
+                                            type="button"
+                                            class="account-vault-row-copy"
+                                            data-action="copy-totp-code"
+                                            @click.stop="handleCopyTotp(profile)"
+                                        >{{ totpLabel(profile) }}</button>
+                                        <span v-if="totpFeedback(profile)" class="account-vault-row-feedback" role="status">{{ totpFeedback(profile) }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -82,10 +102,10 @@
                         <td class="col-status">
                             <div class="status-cell">
                             <span v-if="profileStore.isLaunching(profile.id)" class="status-chip launching">{{ $t('launchingStatus') }}</span>
-                            <button v-else-if="profileStore.isRunning(profile.id)" class="status-chip running" type="button" :title="runningStatusTitle(profile)" @click="handleBringToFront(profile)">
+                            <button v-else-if="profileStore.isRunning(profile.id)" class="status-chip running" type="button" :title="runningStatusTitle(profile)" data-action="bring-to-front" @click="handleBringToFront(profile)">
                                 <span class="status-dot"></span>{{ $t('runningStatus') }}
-                                <span v-if="profileStore.windowSlotOf(profile.id)" class="window-slot-badge">{{ $t('listUxWindowSlotShort').replace('{slot}', String(profileStore.windowSlotOf(profile.id))) }}</span>
                             </button>
+                            <button v-if="profileStore.isRunning(profile.id) && profileStore.windowSlotOf(profile.id)" class="window-slot-badge window-badge-button" type="button" data-action="focus-window-badge" :title="runningStatusTitle(profile)" :aria-label="badgeAriaLabel(profile)" @click="handleFocusProfileWindow(profile, false)">#{{ profileStore.windowSlotOf(profile.id) }}</button>
                             <template v-else-if="failureOf(profile)">
                                 <div class="failure-stack">
                                     <button class="status-chip failed" type="button" data-action="recent-launch-failure" :title="failureOf(profile).summary" @click="handleOpenRecentFailure(profile)">
@@ -152,13 +172,16 @@
         <teleport to="body">
             <div v-if="menuProfile" class="context-menu" :style="menuStyle" @click.stop>
                 <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleClose(menuProfile)">{{ $t('closeAction') }}</button>
-                <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleBringToFront(menuProfile)">{{ $t('bringToFront') }}</button>
+                <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" @click="handleFocusProfileWindow(menuProfile, false)">{{ $t('bringToFront') }}</button>
+                <button v-if="profileStore.isRunning(menuProfile.id)" class="context-item" data-action="center-profile-window" @click="handleFocusProfileWindow(menuProfile, true)">{{ $t('windowGridCenterFocus') }}</button>
                 <button v-if="hasChangeIpUrl(menuProfile)" class="context-item" data-action="menu-refresh-proxy-ip" @click="handleRefreshProxyIp(menuProfile)">{{ $t('ipRefreshMenuAction') }}</button>
                 <div v-if="profileStore.isRunning(menuProfile.id) || hasChangeIpUrl(menuProfile)" class="context-divider"></div>
                 <button class="context-item" @click="handleImportCookies(menuProfile)">{{ $t('menuImportCookies') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'json')">{{ $t('menuExportCookieJson') }}</button>
                 <button class="context-item" @click="handleExportCookies(menuProfile, 'netscape')">{{ $t('menuExportCookieNetscape') }}</button>
                 <button class="context-item" @click="handleClearCookies(menuProfile)">{{ $t('menuClearCookies') }}</button>
+                <button class="context-item" data-action="menu-account-vault" @click="handleOpenAccountVault(menuProfile)">{{ $t('accountVaultMenuOpen') }}</button>
+                <button v-if="accountSummaryOf(menuProfile).hasTotp" class="context-item" data-action="menu-copy-totp" @click="handleCopyTotp(menuProfile)">{{ $t('accountVaultMenuCopyTotp') }}</button>
                 <div class="context-divider"></div>
                 <button class="context-item" @click="handleFingerprintCheck(menuProfile)">{{ $t('menuFingerprintCheck') }}</button>
                 <button class="context-item" @click="handleCopyId(menuProfile)">{{ $t('menuCopyId') }}</button>
@@ -169,12 +192,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { useAccountVaultStore } from '../store/useAccountVaultStore';
 import { profileService } from '../services/profile.service';
 import ProfileCard from './ProfileCard.vue';
 
@@ -183,8 +207,86 @@ const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
 const cloudAuthStore = useCloudAuthStore();
 const settingsStore = useSettingsStore();
+const accountVaultStore = useAccountVaultStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
+const totpStates = reactive({});
+const totpTimers = new Map();
+
+function accountSummaryOf(profile) {
+    return accountVaultStore.summaryOf(profile?.id);
+}
+
+function accountSummaryTitle(profile) {
+    const summary = accountSummaryOf(profile);
+    return [summary.platform, summary.username, summary.hasTotp ? translate('accountVaultTagTotp') : ''].filter(Boolean).join(' · ');
+}
+
+function totpFeedback(profile) {
+    return String(totpStates[profile?.id]?.feedback || '');
+}
+
+function totpLabel(profile) {
+    const state = totpStates[profile?.id];
+    if (state?.code && state.remainingSeconds > 0) return `${state.code} · ${state.remainingSeconds}s`;
+    return translate('accountVaultQuickTotp');
+}
+
+function stopTotpTimer(profileId) {
+    const timer = totpTimers.get(profileId);
+    if (timer !== undefined) {
+        clearInterval(timer);
+        totpTimers.delete(profileId);
+    }
+}
+
+function handleOpenAccountVault(profile) {
+    closeMenu();
+    if (!profile?.id) return;
+    uiStore.openAccountVaultModal(profile.id);
+}
+
+async function handleCopyTotp(profile) {
+    closeMenu();
+    const profileId = String(profile?.id || '').trim();
+    if (!profileId) return;
+    const result = await accountVaultStore.fetchTotp(profileId);
+    if (!result || result.success === false || !/^\d{6,8}$/.test(String(result.code || ''))) {
+        uiStore.showAlert(translate('accountVaultTotpUnavailable'));
+        return;
+    }
+    const code = String(result.code);
+    const remainingSeconds = Math.max(1, Number(result.remainingSeconds) || 30);
+    const entry = {
+        code,
+        remainingSeconds,
+        expiresAt: Date.now() + remainingSeconds * 1000,
+        feedback: ''
+    };
+    try {
+        await navigator.clipboard.writeText(code);
+        entry.feedback = String(translate('accountVaultCopiedCode')).replace('{code}', code);
+    } catch {
+        entry.feedback = translate('accountVaultCopyFailed');
+    }
+    totpStates[profileId] = entry;
+    stopTotpTimer(profileId);
+    totpTimers.set(profileId, setInterval(() => {
+        const current = totpStates[profileId];
+        if (!current?.code) return;
+        const remaining = Math.ceil((current.expiresAt - Date.now()) / 1000);
+        if (remaining <= 0) {
+            current.code = '';
+            current.remainingSeconds = 0;
+            stopTotpTimer(profileId);
+            return;
+        }
+        current.remainingSeconds = remaining;
+    }, 500));
+    setTimeout(() => {
+        if (totpStates[profileId]) totpStates[profileId].feedback = '';
+    }, 2600);
+}
 
 const profiles = computed(() => profileStore.filteredProfiles);
 const viewMode = computed(() => (profileStore.viewMode === 'grid' ? 'grid' : 'list'));
@@ -346,12 +448,17 @@ function failureOf(profile) {
 
 function runningStatusTitle(profile) {
     const slot = profileStore.windowSlotOf(profile.id);
-    return slot ? translate('listUxWindowSlotTitle').replace('{slot}', String(slot)) : translate('bringToFront');
+    return slot ? translate('windowGridBadgeTitle').replace('{index}', String(slot)) : translate('bringToFront');
+}
+
+function badgeAriaLabel(profile) {
+    const slot = profileStore.windowSlotOf(profile.id);
+    return translate('windowGridBadgeAria').replace('{index}', String(slot));
 }
 
 function bringToFrontLabel(profile) {
     const slot = profileStore.windowSlotOf(profile.id);
-    return slot ? translate('listUxBringToFrontWithSlot').replace('{slot}', String(slot)) : translate('bringToFront');
+    return slot ? translate('windowGridFocusAction').replace('{index}', String(slot)) : translate('bringToFront');
 }
 
 function requireLogin() {
@@ -381,7 +488,28 @@ async function handleClose(profile) {
 
 async function handleBringToFront(profile) {
     if (!requireLogin()) return;
-    await profileStore.launchProfile(profile);
+    await handleFocusProfileWindow(profile, false);
+}
+
+async function handleFocusProfileWindow(profile, center = false) {
+    closeMenu();
+    if (!requireLogin()) return;
+    const result = await profileStore.focusProfileWindow(profile, { center });
+    if (result?.success === false) {
+        if (result?.error === 'profile-not-running') {
+            const launchResult = await profileStore.launchProfile(profile);
+            if (launchResult.success) return;
+            uiStore.openSingleLaunchFailure(profile, {
+                rawMessage: launchResult.message,
+                diagnostic: launchResult.diagnostic || null
+            });
+            return;
+        }
+        uiStore.showAlert({
+            message: translate('windowGridFocusFailed').replace('{reason}', result?.error || ''),
+            kind: 'error'
+        });
+    }
 }
 
 function handleOpenRecentFailure(profile) {
@@ -406,7 +534,7 @@ function openMenu(trigger, profile) {
     const rect = resolveAnchorRect(trigger);
     if (!rect) return;
     const menuWidth = 188;
-    const menuHeight = hasChangeIpUrl(profile) ? 380 : 344;
+    const menuHeight = (hasChangeIpUrl(profile) ? 380 : 344) + 84;
     const margin = 12;
     const anchorRight = Number(rect.right) || margin + menuWidth;
     const anchorBottom = Number(rect.bottom) || margin;
@@ -585,6 +713,7 @@ function handleGlobalKeyDown(event) {
 
 onMounted(async () => {
     profileStore.loadProfiles();
+    accountVaultStore.loadSummaries();
     document.addEventListener('pointerdown', handleGlobalPointerDown);
     document.addEventListener('keydown', handleGlobalKeyDown);
     const appInfo = await window.electronAPI?.invoke?.('get-app-info').catch(() => null);
@@ -599,6 +728,8 @@ watch(() => settingsStore.kernelStatus?.activeKernel, (activeKernel) => {
 onUnmounted(() => {
     document.removeEventListener('pointerdown', handleGlobalPointerDown);
     document.removeEventListener('keydown', handleGlobalKeyDown);
+    totpTimers.forEach(timer => clearInterval(timer));
+    totpTimers.clear();
 });
 </script>
 
@@ -860,6 +991,61 @@ col.col-actions {
     color: var(--text-muted);
 }
 
+.account-vault-row-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+    color: var(--text-secondary);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.account-vault-row-platform {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.account-vault-row-username {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.account-vault-row-tag {
+    flex: 0 0 auto;
+    color: var(--accent);
+}
+
+.account-vault-row-copy {
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+    color: var(--accent);
+    background: var(--card-bg);
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.account-vault-row-feedback {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--accent);
+}
+
 .status-chip {
     display: inline-flex;
     align-items: center;
@@ -907,14 +1093,28 @@ button.status-chip {
     font-variant-numeric: tabular-nums;
     font-size: 9.5px;
     font-weight: 700;
-    padding: 0 4px;
-    height: 15px;
+    padding: 0 5px;
+    height: 18px;
     display: inline-flex;
     align-items: center;
     color: #067647;
     background: #FFFFFF;
     border: 1px solid #ABEFC6;
     border-radius: 999px;
+}
+
+.window-badge-button {
+    cursor: pointer;
+    transition: background-color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.window-badge-button:hover {
+    background: #ECFDF3;
+    border-color: #12B76A;
+}
+
+.window-badge-button:active {
+    transform: scale(0.94);
 }
 
 .status-dot {

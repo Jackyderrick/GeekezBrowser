@@ -10,9 +10,15 @@
                 </div>
                 <span class="card-sub" :title="identityTitle">#{{ shortId }}</span>
             </div>
-            <button v-if="isRunning" class="card-status running" type="button" :title="runningStatusTitle" @click="handleBringToFront">
+            <button v-if="isRunning" class="card-status running" type="button" :title="runningStatusTitle" data-action="bring-to-front" @click="handleBringToFront">
                 <span class="status-dot"></span>{{ $t('runningStatus') }}
-                <span v-if="windowSlot" class="window-slot-badge">{{ $t('listUxWindowSlot').replace('{slot}', String(windowSlot)) }}</span>
+            </button>
+            <button v-if="isRunning && windowSlot" class="window-slot-badge window-badge-button" type="button" data-action="focus-window-badge" :title="runningStatusTitle" :aria-label="windowBadgeAria" @click="handleFocusWindow(false)">#{{ windowSlot }}</button>
+            <button v-if="isRunning && windowSlot" class="window-center-button" type="button" data-action="center-profile-window" :title="centerFocusTitle" :aria-label="$t('windowGridCenterFocus')" @click="handleFocusWindow(true)">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+                </svg>
             </button>
             <span v-else-if="isLaunching" class="card-status launching">
                 <span class="status-dot"></span>{{ $t('launchingStatus') }}
@@ -49,6 +55,27 @@
                     <span v-if="hiddenTagCount > 0" class="tag-chip more">+{{ hiddenTagCount }}</span>
                 </span>
             </div>
+            <div class="panel-row account-vault-row">
+                <span v-if="hasVaultSummary" class="account-vault-chip" :title="accountEntryTitle">
+                    <span class="account-vault-platform">{{ accountSummary.platform || $t('accountVaultTagAccount') }}</span>
+                    <span v-if="accountSummary.username" class="account-vault-username">{{ accountSummary.username }}</span>
+                    <span class="account-vault-badge" :class="{ totp: accountSummary.hasTotp }">{{ accountSummary.hasTotp ? $t('accountVaultTagTotp') : $t('accountVaultTagAccount') }}</span>
+                </span>
+                <button
+                    v-if="accountSummary.hasTotp"
+                    type="button"
+                    class="account-vault-totp-button"
+                    data-action="copy-totp-code"
+                    @click="handleCopyTotp"
+                >{{ totpButtonLabel }}</button>
+                <button
+                    type="button"
+                    class="account-vault-entry"
+                    data-action="open-account-vault"
+                    @click="handleOpenAccountVault"
+                >{{ $t('accountVaultManage') }}</button>
+                <span v-if="totpState.feedback" class="account-vault-feedback" role="status">{{ totpState.feedback }}</span>
+            </div>
         </div>
 
         <p v-if="notesPreview" class="card-notes" :title="profile.notes">{{ notesPreview }}</p>
@@ -72,11 +99,12 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, reactive } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { useAccountVaultStore } from '../store/useAccountVaultStore';
 
 const props = defineProps({
     profile: { type: Object, required: true },
@@ -92,6 +120,7 @@ const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
 const cloudAuthStore = useCloudAuthStore();
+const accountVaultStore = useAccountVaultStore();
 
 const translate = (key) => (window.t ? window.t(key) : key);
 
@@ -102,13 +131,15 @@ const identityTitle = computed(() => `${props.profile.id} · ${props.kernelLabel
 const notesPreview = computed(() => String(props.profile.notes || '').trim());
 const recentFailure = computed(() => profileStore.launchFailureOf(props.profile.id));
 const windowSlot = computed(() => profileStore.windowSlotOf(props.profile.id));
+const windowBadgeAria = computed(() => translate('windowGridBadgeAria').replace('{index}', String(windowSlot.value)));
+const centerFocusTitle = computed(() => translate('windowGridCenterFocusTitle').replace('{index}', String(windowSlot.value)));
 const runningStatusTitle = computed(() => {
     const slot = windowSlot.value;
-    return slot ? translate('listUxWindowSlotTitle').replace('{slot}', String(slot)) : translate('bringToFront');
+    return slot ? translate('windowGridBadgeTitle').replace('{index}', String(slot)) : translate('bringToFront');
 });
 const bringToFrontLabel = computed(() => {
     const slot = windowSlot.value;
-    return slot ? translate('listUxBringToFrontWithSlot').replace('{slot}', String(slot)) : translate('bringToFront');
+    return slot ? translate('windowGridFocusAction').replace('{index}', String(slot)) : translate('bringToFront');
 });
 
 const proxyDisplay = computed(() => {
@@ -159,6 +190,95 @@ const proxyDisplay = computed(() => {
 const visibleTags = computed(() => (props.profile.tags || []).filter(Boolean).slice(0, 2));
 const hiddenTagCount = computed(() => Math.max(0, (props.profile.tags || []).filter(Boolean).length - 2));
 
+const accountSummary = computed(() => accountVaultStore.summaryOf(props.profile.id));
+const hasVaultSummary = computed(() => Boolean(
+    accountSummary.value.hasAccount ||
+    accountSummary.value.hasTotp ||
+    accountSummary.value.username ||
+    accountSummary.value.platform
+));
+const accountEntryTitle = computed(() => [accountSummary.value.platform, accountSummary.value.username].filter(Boolean).join(' · '));
+
+const totpState = reactive({ code: '', remainingSeconds: 0, expiresAt: 0, feedback: '' });
+let totpTimer = null;
+let feedbackTimer = null;
+
+const totpButtonLabel = computed(() => {
+    if (totpState.code && totpState.remainingSeconds > 0) {
+        return `${totpState.code} · ${totpState.remainingSeconds}s`;
+    }
+    return translate('accountVaultQuickTotp');
+});
+
+function stopTotpTimer() {
+    if (totpTimer !== null) {
+        clearInterval(totpTimer);
+        totpTimer = null;
+    }
+}
+
+function clearTotpFeedback() {
+    if (feedbackTimer !== null) {
+        clearTimeout(feedbackTimer);
+        feedbackTimer = null;
+    }
+    totpState.feedback = '';
+}
+
+function scheduleTotpTick() {
+    stopTotpTimer();
+    totpTimer = setInterval(() => {
+        if (!totpState.code) return;
+        const remaining = Math.ceil((totpState.expiresAt - Date.now()) / 1000);
+        if (remaining <= 0) {
+            totpState.code = '';
+            totpState.remainingSeconds = 0;
+            stopTotpTimer();
+            return;
+        }
+        totpState.remainingSeconds = remaining;
+    }, 500);
+}
+
+async function handleCopyTotp() {
+    clearTotpFeedback();
+    const result = await accountVaultStore.fetchTotp(props.profile.id);
+    if (!result || result.success === false || !/^\d{6,8}$/.test(String(result.code || ''))) {
+        uiStore.showAlert(translate('accountVaultTotpUnavailable'));
+        return;
+    }
+    const code = String(result.code);
+    const remainingSeconds = Math.max(1, Number(result.remainingSeconds) || 30);
+    totpState.code = code;
+    totpState.remainingSeconds = remainingSeconds;
+    totpState.expiresAt = Date.now() + remainingSeconds * 1000;
+    try {
+        await navigator.clipboard.writeText(code);
+        totpState.feedback = String(translate('accountVaultCopiedCode')).replace('{code}', code);
+    } catch {
+        totpState.feedback = translate('accountVaultCopyFailed');
+    }
+    totpState.feedback = totpState.feedback || translate('accountVaultCopied');
+    scheduleTotpTick();
+    feedbackTimer = setTimeout(() => {
+        totpState.feedback = '';
+        feedbackTimer = null;
+    }, 2600);
+}
+
+function handleOpenAccountVault() {
+    uiStore.openAccountVaultModal(props.profile.id);
+}
+
+onMounted(() => {
+    accountVaultStore.loadSummaries();
+});
+
+onUnmounted(() => {
+    stopTotpTimer();
+    clearTotpFeedback();
+});
+
 function requireLogin() {
     if (cloudAuthStore.isLoggedIn) return true;
     uiStore.openCloudAccount();
@@ -185,7 +305,22 @@ async function handleClose() {
 
 function handleBringToFront() {
     if (!requireLogin()) return;
-    emit('bring-to-front', props.profile);
+    void handleFocusWindow(false);
+}
+
+async function handleFocusWindow(center) {
+    if (!requireLogin()) return;
+    const result = await profileStore.focusProfileWindow(props.profile, { center: center === true });
+    if (result?.success === false) {
+        if (result?.error === 'profile-not-running') {
+            emit('bring-to-front', props.profile);
+            return;
+        }
+        uiStore.showAlert({
+            message: translate('windowGridFocusFailed').replace('{reason}', result?.error || ''),
+            kind: 'error'
+        });
+    }
 }
 
 function handleOpenRecentFailure() {
@@ -383,14 +518,53 @@ button.card-status {
     font-variant-numeric: tabular-nums;
     font-size: 9.5px;
     font-weight: 700;
-    padding: 0 4px;
-    height: 15px;
+    padding: 0 5px;
+    height: 22px;
     display: inline-flex;
     align-items: center;
     color: #067647;
     background: #FFFFFF;
     border: 1px solid #ABEFC6;
     border-radius: 999px;
+}
+
+.window-badge-button {
+    cursor: pointer;
+    transition: background-color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.window-badge-button:hover {
+    background: #ECFDF3;
+    border-color: #12B76A;
+}
+
+.window-badge-button:active {
+    transform: scale(0.94);
+}
+
+.window-center-button {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #067647;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), transform 0.14s var(--ease-smooth);
+}
+
+.window-center-button:hover {
+    background: #ECFDF3;
+    border-color: #12B76A;
+}
+
+.window-center-button:active {
+    transform: scale(0.94);
 }
 
 .retry-link {
@@ -647,5 +821,84 @@ button.card-status {
     color: var(--accent);
     background: var(--accent-soft);
     border-color: #B7CCFA;
+}
+
+.account-vault-row {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.account-vault-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 6px;
+    font-size: 10px;
+    color: var(--text-secondary);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.account-vault-platform {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.account-vault-username {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 96px;
+}
+
+.account-vault-badge {
+    flex: 0 0 auto;
+    padding: 1px 4px;
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+}
+
+.account-vault-badge.totp {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
+.account-vault-totp-button,
+.account-vault-entry {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 10px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.account-vault-totp-button {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+}
+
+.account-vault-entry {
+    color: var(--text-secondary);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    margin-left: auto;
+}
+
+.account-vault-entry:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
+.account-vault-feedback {
+    flex: 1 1 100%;
+    font-size: 10px;
+    color: var(--accent);
 }
 </style>

@@ -105,6 +105,34 @@ export const profileService = {
         }
     },
 
+    async getWindowDisplays() {
+        try {
+            const result = await ipcService.invoke('get-window-displays');
+            return result && Array.isArray(result.displays)
+                ? result
+                : { displays: [], primaryDisplayId: null };
+        } catch (error) {
+            console.error('Failed to get window displays:', error);
+            return { displays: [], primaryDisplayId: null };
+        }
+    },
+
+    async arrangeProfileWindows(payload = {}) {
+        try {
+            return await ipcService.invoke('arrange-profile-windows', payload);
+        } catch (error) {
+            return { success: false, error: error?.message || String(error) };
+        }
+    },
+
+    async focusProfileWindow(payload = {}) {
+        try {
+            return await ipcService.invoke('focus-profile-window', payload);
+        } catch (error) {
+            return { success: false, focused: false, error: error?.message || String(error) };
+        }
+    },
+
     async deleteProfile(id, options = undefined) {
         try {
             const result = options && typeof options === 'object'

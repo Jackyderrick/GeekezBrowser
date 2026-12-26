@@ -239,6 +239,25 @@
                         </div>
                     </div>
                 </section>
+
+                <section class="form-group advanced-group" data-section="account-vault">
+                    <button
+                        type="button"
+                        class="group-toggle"
+                        :aria-expanded="accountExpanded"
+                        data-toggle="account-vault"
+                        @click="accountExpanded = !accountExpanded"
+                    >
+                        <span class="group-title inline-title"><span class="group-index">4</span>{{ $t('accountVaultTitle') }}</span>
+                        <span class="group-toggle-right">
+                            <span class="group-summary">{{ accountSectionSummary }}</span>
+                            <span class="toggle-caret" :class="{ expanded: accountExpanded }">▾</span>
+                        </span>
+                    </button>
+                    <div v-if="accountExpanded" class="advanced-body" data-panel="account-vault">
+                        <PlatformAccountFields :form="accountForm" />
+                    </div>
+                </section>
             </div>
 
             <div v-if="formNotice.text" class="form-notice" :class="formNotice.kind" role="alert">{{ formNotice.text }}</div>
@@ -254,9 +273,11 @@
 <script setup>
 import { ref, reactive, computed, watch, nextTick } from 'vue';
 import SearchableSelect from './SearchableSelect.vue';
+import PlatformAccountFields from './PlatformAccountFields.vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
+import { useAccountVaultStore } from '../store/useAccountVaultStore';
 import { profileService } from '../services/profile.service';
 import { proxyService } from '../services/proxy.service';
 import { getUnsupportedXrayInsecureWarning } from '../utils/helpers';
@@ -268,13 +289,27 @@ const webglProfileOptions = computed(() => getWebglProfileOptions());
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
+const accountVaultStore = useAccountVaultStore();
 
 const settings = ref({});
 const showUaWebglModify = ref(false);
 const advancedExpanded = ref(false);
 const loginCookieExpanded = ref(false);
 const supplementExpanded = ref(false);
+const accountExpanded = ref(false);
+const accountLoaded = ref(false);
 const clearConfirmVisible = ref(false);
+const accountForm = reactive({
+    platform: 'Custom',
+    username: '',
+    password: '',
+    totpSecret: '',
+    totpDigits: 6,
+    totpPeriod: 30,
+    totpAlgorithm: 'SHA1',
+    totpIssuer: '',
+    note: ''
+});
 const isSaving = ref(false);
 const startupUrlsText = ref('');
 const customProxyText = ref('');
@@ -441,6 +476,18 @@ const customProxyLines = computed(() => String(customProxyText.value || '')
 const editingProfile = computed(() => profileStore.profiles.find(profile => profile.id === uiStore.currentEditId) || null);
 const editingCookieCount = computed(() => Math.max(0, Number(editingProfile.value?.cookieCount) || 0));
 
+const hasAccountEntry = computed(() => Boolean(
+    String(accountForm.username || '').trim() ||
+    String(accountForm.password || '') ||
+    String(accountForm.totpSecret || '').trim()
+));
+
+const accountSectionSummary = computed(() => {
+    if (!hasAccountEntry.value) return translate('accountVaultTagAccount');
+    if (String(accountForm.totpSecret || '').trim()) return translate('accountVaultTagTotp');
+    return accountForm.username ? String(accountForm.username).slice(0, 24) : translate('accountVaultTagAccount');
+});
+
 function showNotice(kind, text) {
     formNotice.value = { kind, text };
 }
@@ -515,7 +562,39 @@ watch(() => uiStore.editModalVisible, async (visible) => {
     advancedExpanded.value = false;
     loginCookieExpanded.value = false;
     supplementExpanded.value = false;
+    accountExpanded.value = false;
     clearConfirmVisible.value = false;
+    Object.assign(accountForm, {
+        platform: 'Custom',
+        username: '',
+        password: '',
+        totpSecret: '',
+        totpDigits: 6,
+        totpPeriod: 30,
+        totpAlgorithm: 'SHA1',
+        totpIssuer: '',
+        note: ''
+    });
+    accountLoaded.value = false;
+    try {
+        const details = await accountVaultStore.loadDetails(uiStore.currentEditId);
+        if (details) {
+            Object.assign(accountForm, {
+                platform: details.platform || 'Custom',
+                username: details.username || '',
+                password: details.password || '',
+                totpSecret: details.totpSecret || '',
+                totpDigits: Number(details.totpDigits) || 6,
+                totpPeriod: Number(details.totpPeriod) || 30,
+                totpAlgorithm: details.totpAlgorithm || 'SHA1',
+                totpIssuer: details.totpIssuer || '',
+                note: details.note || ''
+            });
+        }
+        accountLoaded.value = true;
+    } catch {
+        accountLoaded.value = false;
+    }
     proxyTestState.value = { testing: false, tone: '', summary: '', lines: [] };
     showNotice('', '');
     await nextTick();
@@ -769,6 +848,19 @@ async function handleSave() {
         };
 
         await profileStore.updateProfile(JSON.parse(JSON.stringify(updated)));
+        if (accountLoaded.value || hasAccountEntry.value) {
+            await accountVaultStore.saveAccount(profile.id, {
+                platform: accountForm.platform,
+                username: accountForm.username,
+                password: accountForm.password,
+                totpSecret: accountForm.totpSecret,
+                totpDigits: accountForm.totpDigits,
+                totpPeriod: accountForm.totpPeriod,
+                totpAlgorithm: accountForm.totpAlgorithm,
+                totpIssuer: accountForm.totpIssuer,
+                note: accountForm.note
+            });
+        }
         uiStore.closeEditModal();
         if (insecureWarning) uiStore.showAlert(insecureWarning);
     } catch (error) {

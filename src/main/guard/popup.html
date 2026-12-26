@@ -24,6 +24,16 @@
     .brand { color: #ef718a; }
     .muted { color: #a5a7b0; }
     .header .muted { margin-left: auto; font-size: 12px; }
+    .window-badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 20px; padding: 0 6px; color: #fff; font: 700 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace; background: #2563EB; border-radius: 999px; }
+    .window-profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c4c6ce; font-size: 12px; }
+    .window-profile-status { margin-left: auto; flex: 0 0 auto; color: #95d8bf; font-size: 11px; }
+    .vault-totp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: #202329; border-bottom: 1px solid #383a40; }
+    .vault-totp-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .vault-totp-label { flex: 0 0 auto; padding: 1px 6px; border: 1px solid #477666; border-radius: 4px; color: #95d8bf; font-size: 10px; font-weight: 600; }
+    .vault-totp-code { color: #95d8bf; font: 700 17px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: 1px; }
+    .vault-totp-countdown { color: #a5a7b0; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .vault-totp-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+    .vault-totp-actions button { min-height: 26px; padding: 2px 8px; font-size: 11px; }
     .icon-button { width: 30px; min-width: 30px; height: 30px; padding: 0; font-size: 20px; line-height: 1; }
     .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 108px; gap: 8px; padding: 12px 16px 8px; }
     .summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 10px; color: #a5a7b0; font-size: 12px; }
@@ -85,8 +95,22 @@
 <body>
   <header class="header">
     <h1 class="brand">外贸指纹浏览器</h1>
+    <span id="windowBadge" class="window-badge" hidden></span>
+    <span id="windowProfileName" class="window-profile-name"></span>
+    <span id="windowProfileStatus" class="window-profile-status" hidden>运行中</span>
     <span class="muted">密码管理</span>
   </header>
+  <section id="vaultTotpBar" class="vault-totp-bar" aria-label="环境 2FA 验证码" hidden>
+    <div class="vault-totp-meta">
+      <span class="vault-totp-label">2FA</span>
+      <span id="vaultTotpCode" class="vault-totp-code"></span>
+      <span id="vaultTotpCountdown" class="vault-totp-countdown"></span>
+    </div>
+    <div class="vault-totp-actions">
+      <button id="vaultTotpCopy" type="button">复制验证码</button>
+      <button id="vaultTotpFill" type="button" class="primary">填入当前输入框</button>
+    </div>
+  </section>
   <nav id="viewTabs" class="view-tabs" aria-label="管理类型">
     <button id="passwordTab" type="button" class="primary" aria-pressed="true">密码</button>
     <button id="passkeyTab" type="button" aria-pressed="false">Passkey</button>

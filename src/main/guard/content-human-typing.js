@@ -415,9 +415,15 @@
         }
         session.target = target;
         focusTarget(target);
-        const clipboardResult = await readClipboardText();
-        if (session.cancelled) return { success: false, cancelled: true, typed: 0 };
-        let text = clipboardResult.text;
+        let clipboardResult = { text: '', error: null };
+        let text = '';
+        if (typeof message.directText === 'string' && message.directText.length > 0) {
+            text = message.directText;
+        } else {
+            clipboardResult = await readClipboardText();
+            if (session.cancelled) return { success: false, cancelled: true, typed: 0 };
+            text = clipboardResult.text;
+        }
         if (!text && typeof message.fallbackText === 'string' && message.fallbackText) {
             text = message.fallbackText;
         }
@@ -469,7 +475,13 @@
     }
 
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (!message || message.type !== MESSAGE_TYPE) return;
+        if (!message) return;
+        if (message.type === 'GEEKEZ_HUMAN_TYPING_NOTICE') {
+            showToast(typeof message.message === 'string' ? message.message : '未找到可编辑输入框 / No editable field');
+            sendResponse({ success: true });
+            return;
+        }
+        if (message.type !== MESSAGE_TYPE) return;
         startHumanTyping(message)
             .then(result => sendResponse(result))
             .catch(error => {

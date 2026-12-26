@@ -235,6 +235,25 @@
                         </div>
                     </div>
                 </section>
+
+                <section class="form-group advanced-group" data-section="account-vault">
+                    <button
+                        type="button"
+                        class="group-toggle"
+                        :aria-expanded="accountExpanded"
+                        data-toggle="account-vault"
+                        @click="accountExpanded = !accountExpanded"
+                    >
+                        <span class="group-title inline-title"><span class="group-index">4</span>{{ $t('accountVaultTitle') }}</span>
+                        <span class="group-toggle-right">
+                            <span class="group-summary">{{ accountSectionSummary }}</span>
+                            <span class="toggle-caret" :class="{ expanded: accountExpanded }">▾</span>
+                        </span>
+                    </button>
+                    <div v-if="accountExpanded" class="advanced-body" data-panel="account-vault">
+                        <PlatformAccountFields :form="accountForm" />
+                    </div>
+                </section>
             </div>
 
             <div v-if="formNotice.text" class="form-notice" :class="formNotice.kind" role="alert">
@@ -254,10 +273,12 @@
 <script setup>
 import { ref, reactive, computed, watch, nextTick } from 'vue';
 import SearchableSelect from './SearchableSelect.vue';
+import PlatformAccountFields from './PlatformAccountFields.vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useProxyStore } from '../store/useProxyStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
+import { useAccountVaultStore } from '../store/useAccountVaultStore';
 import { profileService } from '../services/profile.service';
 import { proxyService } from '../services/proxy.service';
 import { getProxyRemark, getUnsupportedXrayInsecureWarning } from '../utils/helpers';
@@ -272,6 +293,7 @@ const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
 const cloudAuthStore = useCloudAuthStore();
+const accountVaultStore = useAccountVaultStore();
 
 const isSaving = ref(false);
 const profileSettings = ref({});
@@ -280,6 +302,18 @@ const customLaunchArgsEnabled = computed(() => !!profileSettings.value?.enableCu
 const advancedExpanded = ref(false);
 const loginCookieExpanded = ref(false);
 const supplementExpanded = ref(false);
+const accountExpanded = ref(false);
+const accountForm = reactive({
+    platform: 'Custom',
+    username: '',
+    password: '',
+    totpSecret: '',
+    totpDigits: 6,
+    totpPeriod: 30,
+    totpAlgorithm: 'SHA1',
+    totpIssuer: '',
+    note: ''
+});
 
 const proxyModes = [
     { value: 'direct', labelKey: 'proxyModeDirect' },
@@ -446,6 +480,18 @@ const proxyNodeOptions = computed(() => availableProxyNodes.value.map((node) => 
     subtitle: node.remark ? node.url : ''
 })));
 
+const hasAccountEntry = computed(() => Boolean(
+    String(accountForm.username || '').trim() ||
+    String(accountForm.password || '') ||
+    String(accountForm.totpSecret || '').trim()
+));
+
+const accountSectionSummary = computed(() => {
+    if (!hasAccountEntry.value) return translate('accountVaultTagAccount');
+    if (String(accountForm.totpSecret || '').trim()) return translate('accountVaultTagTotp');
+    return accountForm.username ? String(accountForm.username).slice(0, 24) : translate('accountVaultTagAccount');
+});
+
 const batchCount = computed(() => proxyMode.value === 'custom' ? customProxyLines.value.length : 1);
 const isBatchCreateMode = computed(() => proxyMode.value === 'custom' && customProxyLines.value.length > 1);
 
@@ -498,6 +544,18 @@ watch(() => uiStore.addModalVisible, async (visible) => {
     advancedExpanded.value = false;
     loginCookieExpanded.value = false;
     supplementExpanded.value = false;
+    accountExpanded.value = false;
+    Object.assign(accountForm, {
+        platform: 'Custom',
+        username: '',
+        password: '',
+        totpSecret: '',
+        totpDigits: 6,
+        totpPeriod: 30,
+        totpAlgorithm: 'SHA1',
+        totpIssuer: '',
+        note: ''
+    });
     recommendedUpgradeOfferId.value = '';
     proxyTestState.value = { testing: false, tone: '', summary: '', lines: [] };
     showNotice('', '');
@@ -836,6 +894,20 @@ async function handleSave(options = {}) {
             const createdProfile = await profileService.saveProfile(JSON.parse(JSON.stringify(payload)));
             if (!firstCreatedProfile) firstCreatedProfile = createdProfile;
             createdCount += 1;
+        }
+
+        if (hasAccountEntry.value && firstCreatedProfile?.id) {
+            await accountVaultStore.saveAccount(firstCreatedProfile.id, {
+                platform: accountForm.platform,
+                username: accountForm.username,
+                password: accountForm.password,
+                totpSecret: accountForm.totpSecret,
+                totpDigits: accountForm.totpDigits,
+                totpPeriod: accountForm.totpPeriod,
+                totpAlgorithm: accountForm.totpAlgorithm,
+                totpIssuer: accountForm.totpIssuer,
+                note: accountForm.note
+            });
         }
 
         if (hasInitialCookies && firstCreatedProfile?.id) {

@@ -36,7 +36,9 @@ export default defineConfig({
           'ip-consistency': resolve(__dirname, 'src/main/ip-consistency.js'),
           'proxy-ip-refresh': resolve(__dirname, 'src/main/proxy-ip-refresh.js'),
           'cloud-auth': resolve(__dirname, 'src/main/cloud-auth.js'),
-          'profile-recycle-bin': resolve(__dirname, 'src/main/profile-recycle-bin.js')
+          'profile-recycle-bin': resolve(__dirname, 'src/main/profile-recycle-bin.js'),
+          'account-vault': resolve(__dirname, 'src/main/account-vault.js'),
+          'window-manager': resolve(__dirname, 'src/main/window-manager.js')
         }
       }
     }

@@ -16,7 +16,46 @@ const SYNC_KEY = 'geekez_passwords_sync_pending';
 const API_REVISIONS_KEY = 'geekez_passwords_api_revisions';
 const SNAPSHOT_REVISION_KEY = 'geekez_passwords_snapshot_revision';
 const HUMAN_TYPING_MENU_ID = 'geekez_human_typing';
+const FILL_TOTP_MENU_ID = 'geekez_fill_totp';
+const TYPE_USERNAME_MENU_ID = 'geekez_type_username';
+const TYPE_PASSWORD_MENU_ID = 'geekez_type_password';
+const ACCOUNT_VAULT_MENU_IDS = [FILL_TOTP_MENU_ID, TYPE_USERNAME_MENU_ID, TYPE_PASSWORD_MENU_ID];
+const ACCOUNT_VAULT_MENUS = [
+    { id: FILL_TOTP_MENU_ID, title: '填入 2FA 验证码 / Fill 2FA Code' },
+    { id: TYPE_USERNAME_MENU_ID, title: '模拟输入账号 / Type Account Username' },
+    { id: TYPE_PASSWORD_MENU_ID, title: '模拟输入密码 / Type Account Password' }
+];
 const HUMAN_TYPING_SPEED_OPTIONS = ['fast', 'normal', 'slow'];
+const WINDOW_BADGE_COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#0891B2', '#DB2777', '#4F46E5'];
+
+async function loadWindowBadgeIdentity() {
+    try {
+        const response = await fetch(chrome.runtime.getURL('guard-config.json'), { cache: 'no-store' });
+        if (!response.ok) return null;
+        const config = await response.json();
+        const windowIndex = Number.isInteger(config.windowIndex) && config.windowIndex > 0 ? config.windowIndex : 0;
+        if (!windowIndex) return null;
+        return {
+            windowIndex,
+            profileName: typeof config.profileName === 'string' ? config.profileName.trim() : ''
+        };
+    } catch (error) {
+        return null;
+    }
+}
+
+async function applyWindowBadge() {
+    if (!chrome.action || typeof chrome.action.setBadgeText !== 'function') return;
+    const identity = await loadWindowBadgeIdentity();
+    if (!identity) return;
+    const color = WINDOW_BADGE_COLORS[(identity.windowIndex - 1) % WINDOW_BADGE_COLORS.length];
+    const titleSuffix = identity.profileName || '外贸指纹浏览器';
+    try {
+        await chrome.action.setBadgeText({ text: '#' + identity.windowIndex });
+        await chrome.action.setBadgeBackgroundColor({ color });
+        await chrome.action.setTitle({ title: '#' + identity.windowIndex + ' · ' + titleSuffix });
+    } catch (error) { }
+}
 
 function getGuardConfig() {
     if (!configPromise) {
@@ -50,7 +89,25 @@ function registerHumanTypingContextMenu() {
             title: '模拟人工输入 / Paste as Human Typing',
             contexts: ['editable']
         }, () => { void chrome.runtime.lastError; });
+        registerAccountVaultContextMenus().catch(() => {});
     });
+}
+
+async function registerAccountVaultContextMenus() {
+    let config;
+    try {
+        config = await getGuardConfig();
+    } catch (error) {
+        return;
+    }
+    if (config.accountVaultAvailable !== true) return;
+    for (const menu of ACCOUNT_VAULT_MENUS) {
+        chrome.contextMenus.create({
+            id: menu.id,
+            title: menu.title,
+            contexts: ['editable']
+        }, () => { void chrome.runtime.lastError; });
+    }
 }
 
 async function handleHumanTypingMenuClick(info, tab) {
@@ -65,6 +122,48 @@ async function handleHumanTypingMenuClick(info, tab) {
         speed,
         fallbackText: typeof info.selectionText === 'string' ? info.selectionText : ''
     }, options).catch(() => {});
+}
+
+function describeAccountVaultMenuError(error) {
+    const code = String(error?.code || error?.message || '');
+    if (code === 'NO_TOTP') return '该环境未配置 2FA 密钥 / No 2FA secret configured';
+    if (code === 'NO_USERNAME') return '该环境未配置平台账号 / No account username configured';
+    if (code === 'NO_PASSWORD') return '该环境未配置账号密码 / No account password configured';
+    if (code === 'NO_ACCOUNT') return '该环境未配置平台账号 / No account configured';
+    return '无法读取账号库 / Account vault unavailable';
+}
+
+async function handleAccountVaultMenuClick(menuItemId, info, tab) {
+    if (!tab || typeof tab.id !== 'number') return;
+    const options = { frameId: Number.isInteger(info.frameId) ? info.frameId : 0 };
+    try {
+        const config = await getGuardConfig();
+        let directText = '';
+        if (menuItemId === FILL_TOTP_MENU_ID) {
+            const result = await postApi('/api/account-vault/guard-totp', {});
+            if (!/^\d{6,8}$/.test(String(result.code || ''))) throw Object.assign(new Error('NO_TOTP'), { code: 'NO_TOTP' });
+            directText = result.code;
+        } else {
+            const field = menuItemId === TYPE_USERNAME_MENU_ID ? 'username' : 'password';
+            const result = await postApi('/api/account-vault/guard-credential', { field });
+            if (typeof result.value !== 'string' || !result.value) {
+                const code = field === 'username' ? 'NO_USERNAME' : 'NO_PASSWORD';
+                throw Object.assign(new Error(code), { code });
+            }
+            directText = result.value;
+        }
+        await chrome.tabs.sendMessage(tab.id, {
+            type: 'GEEKEZ_HUMAN_TYPING_START',
+            speed: normalizeHumanTypingSpeed(config.humanTypingSpeed),
+            fallbackText: '',
+            directText
+        }, options).catch(() => {});
+    } catch (error) {
+        await chrome.tabs.sendMessage(tab.id, {
+            type: 'GEEKEZ_HUMAN_TYPING_NOTICE',
+            message: describeAccountVaultMenuError(error)
+        }, options).catch(() => {});
+    }
 }
 
 async function getPasswords() {
@@ -131,7 +230,12 @@ async function postApi(endpoint, payload) {
         signal: AbortSignal.timeout(5000)
     });
     const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || 'HTTP ' + response.status);
+    if (!response.ok || !result.success) {
+        const error = new Error(result.error || 'HTTP ' + response.status);
+        error.code = result.code || result.error || '';
+        error.status = response.status;
+        throw error;
+    }
     return result;
 }
 
@@ -328,11 +432,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleMessage(message, sender).then(sendResponse).catch(error => sendResponse({ success: false, error: error.message }));
     return true;
 });
-chrome.runtime.onInstalled.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); });
-chrome.runtime.onStartup.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); });
+chrome.runtime.onInstalled.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); applyWindowBadge(); });
+chrome.runtime.onStartup.addListener(() => { runPasswordTask(readAndSyncPasswords).catch(console.error); applyWindowBadge(); });
 chrome.tabs.onRemoved.addListener(tabId => { chrome.storage.session.remove(loginKey(tabId)).catch(() => {}); });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId !== HUMAN_TYPING_MENU_ID) return;
-    handleHumanTypingMenuClick(info, tab).catch(() => {});
+    if (info.menuItemId === HUMAN_TYPING_MENU_ID) {
+        handleHumanTypingMenuClick(info, tab).catch(() => {});
+        return;
+    }
+    if (ACCOUNT_VAULT_MENU_IDS.includes(info.menuItemId)) {
+        handleAccountVaultMenuClick(info.menuItemId, info, tab).catch(() => {});
+    }
 });
 registerHumanTypingContextMenu();
+applyWindowBadge();

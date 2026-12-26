@@ -51,6 +51,7 @@
             @update:visible="(value) => { if (!value) uiStore.closeBatchImportModal(); }"
             @imported="handleBatchImported"
         />
+        <AccountVaultModal :class="{ active: uiStore.accountVaultModalVisible }" />
     </div>
 </template>
 
@@ -79,6 +80,7 @@ import CookieImportModal from './components/CookieImportModal.vue';
 import FingerprintCheckModal from './components/FingerprintCheckModal.vue';
 import RecycleBinModal from './components/RecycleBinModal.vue';
 import BatchImportProfilesModal from './components/BatchImportProfilesModal.vue';
+import AccountVaultModal from './components/AccountVaultModal.vue';
 import { profileService } from './services/profile.service';
 import { ipcService } from './services/ipc.service';
 import { useUIStore } from './store/useUIStore';

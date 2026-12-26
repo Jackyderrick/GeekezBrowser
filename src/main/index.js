@@ -22,6 +22,13 @@ const { validId } = require('./sync-format');
 const { createCloudAuth, DEFAULT_API_BASE_URL } = require('./cloud-auth');
 const { createProfileRecycleBin } = require('./profile-recycle-bin');
 const {
+    createAccountVault,
+    parseTotpInput,
+    generateTotp,
+    normalizeTotpSecret: normalizeAccountVaultTotpSecret
+} = require('./account-vault');
+const windowManager = require('./window-manager');
+const {
     fetchExitIpSnapshot,
     evaluateIpDrift,
     applyDeterministicGeoJitter,
@@ -234,11 +241,18 @@ let profileApiQueue = Promise.resolve();
 let configSync = null;
 let cloudAuth = null;
 const passkeyRuntimes = new Map();
+const accountVault = createAccountVault({
+    storageDir: DATA_PATH,
+    safeStorage
+});
 const profileRecycleBin = createProfileRecycleBin({
     dataPath: DATA_PATH,
     profilesFile: PROFILES_FILE,
     getCloudAuth: () => readCloudGuard(),
-    isProfileActive: (profileId) => Boolean(activeProcesses[profileId]) || launchingProfiles.has(profileId)
+    isProfileActive: (profileId) => Boolean(activeProcesses[profileId]) || launchingProfiles.has(profileId),
+    onProfilesPurged: async (profileIds) => {
+        await accountVault.purgeProfiles(profileIds);
+    }
 });
 
 function runProfileApiTask(task) {
@@ -542,18 +556,11 @@ let internalApiPort = null;
 
 function normalizeTotpSecret(value) {
     const invalidSecret = () => Object.assign(new Error('请输入有效的 Base32 密钥（至少 16 个字符）'), { statusCode: 400 });
-    if (typeof value !== 'string') throw invalidSecret();
-    const secret = value.replace(/\s+/g, '').toUpperCase().replace(/=+$/, '');
-    if (!/^[A-Z2-7]{16,103}$/.test(secret)) throw invalidSecret();
-    const { ScureBase32Plugin } = require('otplib');
-    let bytes;
     try {
-        bytes = new ScureBase32Plugin().decode(secret);
-    } catch {
+        return normalizeAccountVaultTotpSecret(value);
+    } catch (error) {
         throw invalidSecret();
     }
-    if (bytes.length < 10 || bytes.length > 64) throw invalidSecret();
-    return secret;
 }
 
 function createInternalApiServer() {
@@ -607,7 +614,7 @@ function createInternalApiServer() {
             });
         }
 
-        if (req.method === 'POST' && ['/api/passkeys/manage', '/generate-totp', '/validate-totp', '/api/passwords/sync'].includes(url.pathname)) {
+        if (req.method === 'POST' && ['/api/passkeys/manage', '/generate-totp', '/validate-totp', '/api/passwords/sync', '/api/account-vault/guard-totp', '/api/account-vault/guard-credential'].includes(url.pathname)) {
             try {
                 const bodyLimit = url.pathname === '/api/passwords/sync' ? 32 * 1024 * 1024 : 256 * 1024;
                 const data = JSON.parse(await readRequestBody(req, bodyLimit) || '{}');
@@ -630,19 +637,35 @@ function createInternalApiServer() {
                     return sendJson(200, { success: true, ...result });
                 }
 
+                if (url.pathname === '/api/account-vault/guard-totp') {
+                    const result = await accountVault.getTotpCode(data.profileId);
+                    if (!result.success) {
+                        return sendJson(404, { success: false, code: result.code || 'NO_TOTP', error: result.code || 'NO_TOTP' });
+                    }
+                    return sendJson(200, result);
+                }
+
+                if (url.pathname === '/api/account-vault/guard-credential') {
+                    const field = data.field === 'username' ? 'username' : (data.field === 'password' ? 'password' : '');
+                    if (!field) return sendJson(400, { success: false, code: 'INVALID_FIELD', error: 'INVALID_FIELD' });
+                    const details = await accountVault.getAccountDetails(data.profileId);
+                    const value = details ? String(details[field] || '') : '';
+                    if (!details || !value) {
+                        const code = field === 'username' ? 'NO_USERNAME' : 'NO_PASSWORD';
+                        return sendJson(404, { success: false, code, error: code });
+                    }
+                    return sendJson(200, { success: true, field, value });
+                }
+
                 if (url.pathname === '/generate-totp' || url.pathname === '/validate-totp') {
                     const secret = normalizeTotpSecret(data.secret);
                     if (url.pathname === '/validate-totp') return sendJson(200, { success: true, secret });
-                    const { generate, createGuardrails } = require('otplib');
                     const remaining = 30000 - Date.now() % 30000;
                     if (remaining < 1500) await new Promise(resolve => setTimeout(resolve, remaining + 20));
-                    const epoch = Math.floor(Date.now() / 1000);
-                    const code = await generate({
-                        secret, epoch, period: 30, digits: 6, algorithm: 'sha1',
-                        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 })
-                    });
-                    const expiresAt = (Math.floor(epoch / 30) + 1) * 30 * 1000;
-                    return sendJson(200, { success: true, code, expiresAt });
+                    const now = Date.now();
+                    const generated = generateTotp(secret, now, { digits: 6, period: 30, algorithm: 'SHA1' });
+                    const expiresAt = (Math.floor(now / 30000) + 1) * 30 * 1000;
+                    return sendJson(200, { success: true, code: generated.code, expiresAt });
                 }
 
                 if (!Array.isArray(data.passwords)) throw Object.assign(new Error('passwords required'), { statusCode: 400 });
@@ -4008,7 +4031,10 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
         apiToken,
         passwords,
         snapshotRevision: syncState?.revision || '',
-        humanTypingSpeed
+        humanTypingSpeed,
+        accountVaultAvailable: true,
+        windowIndex: Number.isInteger(options.windowIndex) && options.windowIndex > 0 ? options.windowIndex : 1,
+        profileName: String(profileName || '')
     };
     const backgroundFile = 'background.js';
 
@@ -4049,7 +4075,7 @@ async function generateExtension(profilePath, fingerprint, profileName, watermar
                 world: "ISOLATED"
             }
         ],
-        action: { default_popup: "popup.html" }
+        action: { default_popup: "popup.html", default_title: "外贸指纹浏览器守护" }
     };
     manifest.permissions.push("contextMenus");
     manifest.permissions.push("clipboardRead");
@@ -5032,6 +5058,127 @@ ipcMain.handle('download-xray-update', async (e, url) => {
         xrayUpdateInProgress = false;
     }
 });
+function resolveProfileWindowIndex(profileId) {
+    const slot = Number(profileWindowSlots.get(profileId)?.slot);
+    if (Number.isFinite(slot) && slot > 0) return slot;
+    const runningIndex = Object.keys(activeProcesses).indexOf(profileId);
+    return runningIndex >= 0 ? runningIndex + 1 : 0;
+}
+
+function resolveBrowserProcessId(proc) {
+    try {
+        if (proc?.browser && typeof proc.browser.process === 'function') {
+            const browserProcess = proc.browser.process();
+            if (browserProcess?.pid) return Number(browserProcess.pid) || 0;
+        }
+    } catch (error) { }
+    return Number(proc?.pid) || 0;
+}
+
+function buildRunningWindowTargets() {
+    return Object.keys(activeProcesses)
+        .filter(profileId => Boolean(activeProcesses[profileId]))
+        .map(profileId => ({
+            profileId,
+            windowIndex: resolveProfileWindowIndex(profileId),
+            pid: resolveBrowserProcessId(activeProcesses[profileId])
+        }))
+        .sort((left, right) => left.windowIndex - right.windowIndex);
+}
+
+function resolveWindowArrangementDisplay(displayId) {
+    const primaryDisplay = screen.getPrimaryDisplay();
+    if (displayId === undefined || displayId === null || displayId === '') return primaryDisplay;
+    const displays = screen.getAllDisplays();
+    return displays.find(display => String(display.id) === String(displayId)) || primaryDisplay;
+}
+
+ipcMain.handle('get-window-displays', () => {
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const displays = screen.getAllDisplays().map((display, index) => ({
+        id: display.id,
+        label: display.label || `Display ${index + 1}`,
+        bounds: display.bounds,
+        workArea: display.workArea,
+        scaleFactor: display.scaleFactor,
+        primary: display.id === primaryDisplay.id,
+        internal: display.internal === true
+    }));
+    return {
+        displays,
+        primaryDisplayId: primaryDisplay.id
+    };
+});
+
+ipcMain.handle('arrange-profile-windows', async (_event, payload = {}) => {
+    try {
+        const mode = payload?.mode === 'cascade' ? 'cascade' : 'grid';
+        const display = resolveWindowArrangementDisplay(payload?.displayId);
+        const workArea = display?.workArea || screen.getPrimaryDisplay().workArea;
+        const scaleFactor = Number(display?.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+        const targets = buildRunningWindowTargets();
+        const layoutRects = mode === 'cascade'
+            ? windowManager.computeCascadeLayout(targets.length, workArea, { scaleFactor })
+            : windowManager.computeGridLayout(targets.length, workArea, {
+                cols: payload?.cols === undefined ? 'auto' : payload.cols,
+                gap: payload?.gap,
+                scaleFactor
+            });
+        const result = await windowManager.arrangeRunningWindows(targets, layoutRects);
+        return {
+            success: true,
+            mode,
+            displayId: display?.id ?? null,
+            totalCount: targets.length,
+            ...result
+        };
+    } catch (error) {
+        return {
+            success: false,
+            error: error?.message || String(error)
+        };
+    }
+});
+
+ipcMain.handle('focus-profile-window', async (_event, payload = {}) => {
+    try {
+        const profileId = String(payload?.profileId || '').trim();
+        const proc = activeProcesses[profileId];
+        if (!proc) {
+            return {
+                success: false,
+                focused: false,
+                profileId,
+                error: 'profile-not-running'
+            };
+        }
+        const target = {
+            profileId,
+            windowIndex: resolveProfileWindowIndex(profileId),
+            pid: resolveBrowserProcessId(proc)
+        };
+        const centerRequested = payload?.center === true;
+        const display = resolveWindowArrangementDisplay(payload?.displayId);
+        const scaleFactor = Number(display?.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+        const centerRect = centerRequested
+            ? windowManager.computeCenterLayout(display.workArea, { scaleFactor })
+            : null;
+        const result = await windowManager.focusProfileWindow(target, centerRect);
+        return {
+            success: true,
+            profileId,
+            center: centerRequested,
+            ...result
+        };
+    } catch (error) {
+        return {
+            success: false,
+            focused: false,
+            error: error?.message || String(error)
+        };
+    }
+});
+
 ipcMain.handle('get-running-ids', () => Object.keys(activeProcesses));
 ipcMain.handle('get-profile-runtime-state', () => ({
     runningIds: Object.keys(activeProcesses),
@@ -5111,6 +5258,73 @@ ipcMain.handle('restore-recycled-profile', (event, id) => runProfileApiTask(asyn
 }));
 ipcMain.handle('purge-recycled-profile', (event, id) => runProfileApiTask(async () => profileRecycleBin.purgeProfile(id)));
 ipcMain.handle('empty-recycle-bin', () => runProfileApiTask(async () => profileRecycleBin.emptyRecycleBin()));
+ipcMain.handle('account-vault-list-summaries', () => runProfileApiTask(async () => {
+    try {
+        const summaries = await accountVault.getAllAccountSummaries();
+        return { success: true, summaries };
+    } catch (error) {
+        return { success: false, error: error?.code || 'VAULT_ERROR', message: error?.message || 'Account vault error', summaries: [] };
+    }
+}));
+ipcMain.handle('account-vault-get', (event, profileId) => runProfileApiTask(async () => {
+    try {
+        const account = await accountVault.getAccountDetails(profileId);
+        return { success: true, account };
+    } catch (error) {
+        return { success: false, error: error?.code || 'VAULT_ERROR', message: error?.message || 'Account vault error', account: null };
+    }
+}));
+ipcMain.handle('account-vault-save', (event, profileId, account) => runProfileApiTask(async () => {
+    try {
+        const result = await accountVault.saveAccount(profileId, account && typeof account === 'object' ? account : {});
+        return { success: true, ...result };
+    } catch (error) {
+        return { success: false, error: error?.code || 'VAULT_ERROR', message: error?.message || 'Account vault error' };
+    }
+}));
+ipcMain.handle('account-vault-delete', (event, profileId) => runProfileApiTask(async () => {
+    try {
+        const result = await accountVault.deleteAccount(profileId);
+        return { success: true, ...result };
+    } catch (error) {
+        return { success: false, error: error?.code || 'VAULT_ERROR', message: error?.message || 'Account vault error' };
+    }
+}));
+ipcMain.handle('account-vault-totp', (event, profileId) => runProfileApiTask(async () => {
+    try {
+        return await accountVault.getTotpCode(profileId);
+    } catch (error) {
+        return { success: false, code: error?.code || 'VAULT_ERROR', message: error?.message || 'Account vault error' };
+    }
+}));
+ipcMain.handle('account-vault-parse-totp', (event, rawInput) => {
+    try {
+        const isOptionsObject = Boolean(rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput));
+        const rawValue = isOptionsObject ? (rawInput.raw !== undefined ? rawInput.raw : rawInput.secret) : rawInput;
+        const parsed = parseTotpInput(rawValue);
+        const isOtpAuthUri = String(rawValue).trim().toLowerCase().startsWith('otpauth://');
+        const digits = !isOtpAuthUri && isOptionsObject && rawInput.digits !== undefined ? rawInput.digits : parsed.digits;
+        const period = !isOtpAuthUri && isOptionsObject && rawInput.period !== undefined ? rawInput.period : parsed.period;
+        const algorithm = !isOtpAuthUri && isOptionsObject && rawInput.algorithm !== undefined ? rawInput.algorithm : parsed.algorithm;
+        const generated = generateTotp(parsed.secret, Date.now(), { digits, period, algorithm });
+        return {
+            success: true,
+            parsed: {
+                ...parsed,
+                digits: generated.digits,
+                period: generated.period
+            },
+            totp: {
+                code: generated.code,
+                remainingSeconds: generated.remainingSeconds,
+                period: generated.period,
+                digits: generated.digits
+            }
+        };
+    } catch (error) {
+        return { success: false, error: error?.code || 'INVALID_TOTP_INPUT', message: error?.message || 'Invalid TOTP input' };
+    }
+});
 ipcMain.handle('get-settings', async () => {
     const storedSettings = fs.existsSync(SETTINGS_FILE) ? await fs.readJson(SETTINGS_FILE) : {};
     const hasStoredPasswordScope = Object.prototype.hasOwnProperty.call(storedSettings, 'defaultPasswordScope');
@@ -6244,6 +6458,9 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         const profileDir = path.join(DATA_PATH, profileId);
         const userDataDir = path.join(profileDir, 'browser_data');
         fs.ensureDirSync(userDataDir);
+        const launchWindow = resolveLaunchWindowSize(profile.fingerprint?.window);
+        const cascadeWindow = allocateProfileWindowSlot(profileId, launchWindow);
+        const profileWindowIndex = cascadeWindow.slot;
 
         let localPort = null;
 
@@ -6273,6 +6490,12 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             if (!preferences.webrtc) preferences.webrtc = {};
             preferences.webrtc.ip_handling_policy = 'disable_non_proxied_udp';
             await fs.writeJson(preferencesPath, preferences);
+            await windowManager.syncChromiumProfileDisplayName(
+                userDataDir,
+                windowManager.buildNumberedProfileName(profileWindowIndex, profile.name)
+            ).catch((windowBadgeError) => {
+                console.warn('[Window Badge] Failed to sync profile display name:', windowBadgeError?.message || windowBadgeError);
+            });
         } catch (e) { }
 
         const shouldLaunchXray = (!useDirectNetwork) || !!activePreProxy;
@@ -6573,7 +6796,8 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         await readPasskeyStore(profileId);
         passkeyRuntimes.set(profileId, { token: createApiToken(), manager: null });
         const extPath = await generateExtension(profileDir, profile.fingerprint, profile.name, style, profileId, {
-            nativeFingerprintEngine: isNativeFingerprintEngine
+            nativeFingerprintEngine: isNativeFingerprintEngine,
+            windowIndex: profileWindowIndex
         });
 
         // 2. 获取当前环境需要加载的用户扩展
@@ -6606,8 +6830,6 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         const uaSpoofEnabled = String(profile.fingerprint?.uaMode || 'none').toLowerCase() !== 'none';
-        const launchWindow = resolveLaunchWindowSize(profile.fingerprint?.window);
-        const cascadeWindow = allocateProfileWindowSlot(profileId, launchWindow);
 
         const launchArgs = [
             `--user-data-dir=${userDataDir}`,
@@ -7059,6 +7281,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             stopping: false,
             kernelEngine: resolvedKernel.engine,
             kernelVersion: resolvedKernel.version || '',
+            windowIndex: profileWindowIndex,
             applyPageOverrides
         };
         if (xrayProcess) attachXrayExitRecovery(profileId, xrayProcess);

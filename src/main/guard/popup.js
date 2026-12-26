@@ -14,6 +14,168 @@ document.addEventListener('DOMContentLoaded', () => {
     let passkeyState = { enabled: false, error: '', credentials: [], pages: [] };
     let passkeyLoadVersion = 0;
     let passkeyBusy = false;
+    let guardConfigCache = null;
+    let vaultTotpTimer = null;
+    let vaultTotpBusy = false;
+    let vaultTotpState = { code: '', expiresAt: 0, period: 30 };
+
+    async function readGuardConfig() {
+        if (guardConfigCache) return guardConfigCache;
+        const response = await fetch(chrome.runtime.getURL('guard-config.json'), { cache: 'no-store' });
+        if (!response.ok) return null;
+        const config = await response.json();
+        guardConfigCache = config;
+        return config;
+    }
+
+    function hasValidGuardApi(config) {
+        return Boolean(
+            config &&
+            typeof config.profileId === 'string' && config.profileId &&
+            Number.isInteger(config.apiPort) && config.apiPort >= 1 && config.apiPort <= 65535 &&
+            typeof config.apiToken === 'string' && /^[A-Za-z0-9_-]{43}$/.test(config.apiToken)
+        );
+    }
+
+    async function loadWindowIdentity() {
+        try {
+            const config = await readGuardConfig();
+            if (!config) return;
+            const windowIndex = Number.isInteger(config.windowIndex) && config.windowIndex > 0 ? config.windowIndex : 0;
+            if (!windowIndex) return;
+            $('windowBadge').textContent = '#' + windowIndex;
+            $('windowBadge').hidden = false;
+            $('windowProfileName').textContent = typeof config.profileName === 'string' ? config.profileName.trim() : '';
+            $('windowProfileStatus').hidden = false;
+        } catch (error) { }
+    }
+
+    function stopVaultTotpTimer() {
+        if (vaultTotpTimer !== null) {
+            clearInterval(vaultTotpTimer);
+            vaultTotpTimer = null;
+        }
+    }
+
+    function hideVaultTotpBar() {
+        stopVaultTotpTimer();
+        vaultTotpState = { code: '', expiresAt: 0, period: 30 };
+        $('vaultTotpCode').textContent = '';
+        $('vaultTotpCountdown').textContent = '';
+        $('vaultTotpBar').hidden = true;
+    }
+
+    async function requestVaultTotp() {
+        const config = await readGuardConfig();
+        if (!config || config.accountVaultAvailable !== true || !hasValidGuardApi(config)) return null;
+        const response = await fetch(`http://127.0.0.1:${config.apiPort}/api/account-vault/guard-totp`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${config.apiToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ profileId: config.profileId }),
+            signal: AbortSignal.timeout(5000)
+        });
+        let result = null;
+        try {
+            result = await response.json();
+        } catch (error) {
+            return null;
+        }
+        if (!response.ok || !result?.success || !/^\d{6,8}$/.test(String(result.code || ''))) return null;
+        return {
+            code: String(result.code),
+            remainingSeconds: Math.max(1, Number(result.remainingSeconds) || 30),
+            period: Math.max(1, Number(result.period) || 30),
+            humanTypingSpeed: ['fast', 'normal', 'slow'].includes(config.humanTypingSpeed) ? config.humanTypingSpeed : 'normal'
+        };
+    }
+
+    function renderVaultTotpCountdown() {
+        if (!vaultTotpState.code) return;
+        const remaining = Math.ceil((vaultTotpState.expiresAt - Date.now()) / 1000);
+        if (remaining <= 0) {
+            stopVaultTotpTimer();
+            if (!document.hidden) void loadVaultTotp();
+            return;
+        }
+        $('vaultTotpCountdown').textContent = `${remaining}s`;
+    }
+
+    async function loadVaultTotp() {
+        if (vaultTotpBusy) return null;
+        vaultTotpBusy = true;
+        try {
+            const result = await requestVaultTotp();
+            if (!result) {
+                hideVaultTotpBar();
+                return null;
+            }
+            vaultTotpState = {
+                code: result.code,
+                expiresAt: Date.now() + result.remainingSeconds * 1000,
+                period: result.period,
+                humanTypingSpeed: result.humanTypingSpeed
+            };
+            $('vaultTotpCode').textContent = result.code;
+            $('vaultTotpCountdown').textContent = `${result.remainingSeconds}s`;
+            $('vaultTotpBar').hidden = false;
+            stopVaultTotpTimer();
+            vaultTotpTimer = setInterval(renderVaultTotpCountdown, 500);
+            return vaultTotpState;
+        } catch (error) {
+            hideVaultTotpBar();
+            return null;
+        } finally {
+            vaultTotpBusy = false;
+        }
+    }
+
+    async function ensureLiveVaultTotp() {
+        if (vaultTotpState.code && vaultTotpState.expiresAt - Date.now() > 1200) {
+            return vaultTotpState;
+        }
+        return await loadVaultTotp();
+    }
+
+    async function findFillTargetTab() {
+        let currentTabId = null;
+        try {
+            const currentTab = await chrome.tabs.getCurrent();
+            if (currentTab && typeof currentTab.id === 'number') currentTabId = currentTab.id;
+        } catch (error) { }
+        const isUsableTab = (tab) => (
+            tab &&
+            typeof tab.id === 'number' &&
+            tab.id !== currentTabId &&
+            !String(tab.url || '').startsWith('chrome-extension://') &&
+            !String(tab.url || '').startsWith('chrome://')
+        );
+        const currentWindowActive = await chrome.tabs.query({ active: true, currentWindow: true });
+        const activeTarget = currentWindowActive.find(isUsableTab);
+        if (activeTarget) return activeTarget;
+        const lastFocusedActive = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        const focusedTarget = lastFocusedActive.find(isUsableTab);
+        if (focusedTarget) return focusedTarget;
+        const allTabs = await chrome.tabs.query({});
+        return allTabs.find(isUsableTab) || null;
+    }
+
+    async function fillVaultTotpIntoActiveTab() {
+        const current = await ensureLiveVaultTotp();
+        if (!current?.code) throw new Error('该环境未配置 2FA 密钥');
+        const tab = await findFillTargetTab();
+        if (!tab || typeof tab.id !== 'number') throw new Error('未找到可填入的目标网页');
+        const response = await chrome.tabs.sendMessage(tab.id, {
+            type: 'GEEKEZ_HUMAN_TYPING_START',
+            speed: current.humanTypingSpeed || 'normal',
+            fallbackText: '',
+            directText: current.code
+        });
+        if (!response?.success) throw new Error('当前页面未找到可编辑输入框');
+        status('已填入当前输入框', 'success', 'listStatus');
+    }
 
     function request(type, payload = {}) {
         return new Promise((resolve, reject) => {
@@ -535,7 +697,24 @@ document.addEventListener('DOMContentLoaded', () => {
             $(controlId).setAttribute('aria-label', `${visible ? '隐藏' : '显示'}${label}`);
         });
     }
-    window.addEventListener('pagehide', clearCodes);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { clearCodes(); if (editor.hidden) renderList(); } });
+    $('vaultTotpCopy').addEventListener('click', () => act($('vaultTotpCopy'), async () => {
+        const current = await ensureLiveVaultTotp();
+        if (!current?.code) throw new Error('该环境未配置 2FA 密钥');
+        await navigator.clipboard.writeText(current.code);
+        status('已复制 2FA 验证码', 'success', 'listStatus');
+    }));
+    $('vaultTotpFill').addEventListener('click', () => act($('vaultTotpFill'), fillVaultTotpIntoActiveTab));
+    window.addEventListener('pagehide', () => { clearCodes(); stopVaultTotpTimer(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            clearCodes();
+            stopVaultTotpTimer();
+            if (editor.hidden) renderList();
+        } else {
+            void loadVaultTotp();
+        }
+    });
+    void loadWindowIdentity();
+    void loadVaultTotp();
     loadPasswords();
 });

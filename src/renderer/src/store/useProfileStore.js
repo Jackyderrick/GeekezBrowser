@@ -384,6 +384,18 @@ export const useProfileStore = defineStore('profile', () => {
         return result || { stoppedCount: 0 };
     };
 
+    const focusProfileWindow = async (profileOrId, options = {}) => {
+        const profileId = String(typeof profileOrId === 'object' ? profileOrId?.id : profileOrId || '').trim();
+        if (!profileId) return { success: false, focused: false, error: 'profile-not-found' };
+        return await profileService.focusProfileWindow({ profileId, center: options.center === true });
+    };
+
+    const arrangeProfileWindows = async (options = {}) => {
+        const result = await profileService.arrangeProfileWindows(options || {});
+        await syncRuntimeState();
+        return result || { success: false, error: 'empty-response' };
+    };
+
     const batchUpdateProxy = async (ids = [], nextProxyStr = '') => {
         const partition = partitionBatchProxyTargets(profiles.value, ids, runningIds.value);
         const normalizedProxyStr = String(nextProxyStr || '').trim();
@@ -527,6 +539,8 @@ export const useProfileStore = defineStore('profile', () => {
         launchProfile,
         stopProfile,
         stopAllRunningProfiles,
+        focusProfileWindow,
+        arrangeProfileWindows,
         batchUpdateProxy,
         batchUpdateTags,
         exportSelectedCookies,

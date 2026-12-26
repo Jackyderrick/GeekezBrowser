@@ -189,6 +189,17 @@ function createProfileRecycleBin(options = {}) {
     const isProfileActive = typeof options.isProfileActive === 'function'
         ? options.isProfileActive
         : () => false;
+    const notifyPurgedProfiles = typeof options.onProfilesPurged === 'function'
+        ? options.onProfilesPurged
+        : null;
+
+    async function purgeVaultRecords(profileIds) {
+        if (!notifyPurgedProfiles || !Array.isArray(profileIds) || profileIds.length === 0) return;
+        try {
+            await notifyPurgedProfiles([...new Set(profileIds)]);
+        } catch (error) {
+        }
+    }
 
     async function pathExists(target) {
         try {
@@ -463,6 +474,7 @@ function createProfileRecycleBin(options = {}) {
             index.entries = remaining;
             index.updatedAt = currentTime;
             await writeJsonAtomic(indexFile, index);
+            await purgeVaultRecords(removedIds);
         }
         return { removedCount: removedIds.length, removedIds };
     }
@@ -692,6 +704,7 @@ function createProfileRecycleBin(options = {}) {
         } catch (error) {
             return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to update recycle bin index');
         }
+        await purgeVaultRecords([entry.id]);
         return { success: true, id, removed: toPublicEntry(entry, Number(now())) };
     }
 
@@ -725,6 +738,7 @@ function createProfileRecycleBin(options = {}) {
                 removedIds
             });
         }
+        await purgeVaultRecords(removedIds);
         if (remainingEntries.length) {
             return failResult('RECYCLE_EMPTY_FAILED', 'some recycle entries could not be deleted', {
                 removedCount: removedIds.length,
@@ -761,6 +775,7 @@ function createProfileRecycleBin(options = {}) {
                 await removePathResilient(sourceDir, 3);
             }
             await writeJsonAtomic(profilesFile, remainingProfiles);
+            await purgeVaultRecords([id]);
             return { success: true, id, permanent: true };
         } catch (error) {
             return failResult('PROFILE_PERMANENT_DELETE_FAILED', error?.message || 'failed to permanently delete profile');

@@ -21,6 +21,40 @@
                         <span v-if="$t('deviceUnit')">{{ $t('deviceUnit') }}</span>
                     </span>
                 </div>
+                <div class="arrange-wrap">
+                    <button class="outline toolbar-entry-button arrange-button" type="button" data-action="window-arrange-menu" :disabled="!hasRunningProfiles || arrangingWindows" :title="arrangeButtonTitle" @click.stop="toggleArrangeMenu">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3.5" y="4.5" width="7" height="6" rx="1" />
+                            <rect x="13.5" y="4.5" width="7" height="6" rx="1" />
+                            <rect x="3.5" y="13.5" width="7" height="6" rx="1" />
+                            <rect x="13.5" y="13.5" width="7" height="6" rx="1" />
+                        </svg>
+                        <span>{{ arrangingWindows ? $t('windowGridArrangeBusy') : $t('windowGridMenuLabel') }}</span>
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </button>
+                    <div v-if="arrangeMenuVisible" class="transfer-menu arrange-menu" data-menu="window-arrange">
+                        <button class="transfer-item" type="button" data-action="arrange-grid-auto" :disabled="arrangingWindows" @click="arrangeWindows({ mode: 'grid', cols: 'auto' })">
+                            <span class="transfer-item-title">{{ $t('windowGridAutoGrid') }}</span>
+                        </button>
+                        <button class="transfer-item" type="button" data-action="arrange-grid-2" :disabled="arrangingWindows" @click="arrangeWindows({ mode: 'grid', cols: 2 })">
+                            <span class="transfer-item-title">{{ $t('windowGridGrid2') }}</span>
+                        </button>
+                        <button class="transfer-item" type="button" data-action="arrange-grid-3" :disabled="arrangingWindows" @click="arrangeWindows({ mode: 'grid', cols: 3 })">
+                            <span class="transfer-item-title">{{ $t('windowGridGrid3') }}</span>
+                        </button>
+                        <button class="transfer-item" type="button" data-action="arrange-cascade" :disabled="arrangingWindows" @click="arrangeWindows({ mode: 'cascade' })">
+                            <span class="transfer-item-title">{{ $t('windowGridCascade') }}</span>
+                        </button>
+                        <label v-if="windowDisplays.length > 1" class="arrange-display-field">
+                            <span class="arrange-display-label">{{ $t('windowGridTargetDisplay') }}</span>
+                            <select v-model="selectedDisplayId" class="arrange-display-select" data-action="window-arrange-display" @click.stop>
+                                <option v-for="(display, index) in windowDisplays" :key="display.id" :value="display.id">{{ displayLabel(display, index) }}</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
                 <button v-if="profileStore.runningIds.length > 0" class="outline stop-all-button" type="button" data-action="stop-all-running" @click="handleStopAllRunning">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect x="6" y="6" width="12" height="12" rx="2" />
@@ -207,6 +241,12 @@ const searchInputRef = ref(null);
 const searchFocused = ref(false);
 const transferMenuVisible = ref(false);
 const refreshingProfiles = ref(false);
+const arrangeMenuVisible = ref(false);
+const arrangingWindows = ref(false);
+const windowDisplays = ref([]);
+const selectedDisplayId = ref(null);
+const hasRunningProfiles = computed(() => profileStore.runningIds.length > 0);
+const arrangeButtonTitle = computed(() => hasRunningProfiles.value ? translate('windowGridMenuTitle') : translate('windowGridNoRunning'));
 
 const selectedTag = computed({
     get: () => profileStore.selectedTag,
@@ -342,11 +382,67 @@ function setView(mode) {
 }
 
 function toggleTransferMenu() {
+    arrangeMenuVisible.value = false;
     transferMenuVisible.value = !transferMenuVisible.value;
 }
 
 function closeTransferMenu() {
     transferMenuVisible.value = false;
+}
+
+function closeArrangeMenu() {
+    arrangeMenuVisible.value = false;
+}
+
+async function loadWindowDisplays() {
+    const result = await profileService.getWindowDisplays();
+    windowDisplays.value = Array.isArray(result?.displays) ? result.displays : [];
+    const primaryDisplay = windowDisplays.value.find(display => display.primary) || windowDisplays.value[0];
+    if (selectedDisplayId.value === null || !windowDisplays.value.some(display => String(display.id) === String(selectedDisplayId.value))) {
+        selectedDisplayId.value = primaryDisplay ? primaryDisplay.id : null;
+    }
+}
+
+function displayLabel(display, index) {
+    const base = String(display?.label || '').trim() || translate('windowGridDisplayLabel').replace('{index}', String(index + 1));
+    return display?.primary ? `${base} · ${translate('windowGridPrimaryTag')}` : base;
+}
+
+async function toggleArrangeMenu() {
+    if (!hasRunningProfiles.value) return;
+    transferMenuVisible.value = false;
+    arrangeMenuVisible.value = !arrangeMenuVisible.value;
+    if (arrangeMenuVisible.value) await loadWindowDisplays();
+}
+
+async function arrangeWindows(payload) {
+    if (!hasRunningProfiles.value || arrangingWindows.value) return;
+    arrangingWindows.value = true;
+    try {
+        const request = {
+            ...payload,
+            displayId: windowDisplays.value.length > 1 ? selectedDisplayId.value : undefined
+        };
+        const result = await profileStore.arrangeProfileWindows(request);
+        closeArrangeMenu();
+        if (!result?.success) {
+            uiStore.showAlert({
+                message: translate('windowGridArrangeFailed').replace('{reason}', result?.error || ''),
+                kind: 'error'
+            });
+            return;
+        }
+        const count = Number(result.arrangedCount) || 0;
+        const missing = Number(result.missingCount) || 0;
+        uiStore.showAlert({
+            message: missing > 0
+                ? translate('windowGridArrangeDoneMissing').replace('{count}', String(count)).replace('{missing}', String(missing))
+                : translate('windowGridArrangeDone').replace('{count}', String(count)),
+            kind: 'success'
+        });
+    } finally {
+        arrangingWindows.value = false;
+    }
 }
 
 function openExportModal() {
@@ -429,8 +525,9 @@ async function handleImportYaml() {
 }
 
 function handleDocumentPointerDown(event) {
-    if (event.target?.closest?.('.transfer-wrap')) return;
+    if (event.target?.closest?.('.transfer-wrap, .arrange-wrap')) return;
     closeTransferMenu();
+    closeArrangeMenu();
 }
 
 function hasOtherActiveModal() {
@@ -930,6 +1027,46 @@ onUnmounted(() => {
 .transfer-wrap {
     position: relative;
     flex: 0 0 auto;
+}
+
+.arrange-wrap {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.arrange-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.arrange-menu {
+    width: 220px;
+}
+
+.arrange-display-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px 6px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
+}
+
+.arrange-display-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.arrange-display-select {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 6px;
 }
 
 .transfer-button {

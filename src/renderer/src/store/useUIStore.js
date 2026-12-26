@@ -22,6 +22,8 @@ export const useUIStore = defineStore('ui', () => {
     const fingerprintCheckTargetProfile = ref(null);
     const recycleBinModalVisible = ref(false);
     const batchImportModalVisible = ref(false);
+    const accountVaultModalVisible = ref(false);
+    const accountVaultTargetProfileId = ref('');
     const recycleBinCount = ref(0);
     const exportType = ref('all');
 
@@ -124,6 +126,17 @@ export const useUIStore = defineStore('ui', () => {
 
     const openBatchImportModal = () => { batchImportModalVisible.value = true; };
     const closeBatchImportModal = () => { batchImportModalVisible.value = false; };
+
+    const openAccountVaultModal = (profileOrId) => {
+        const profileId = String(typeof profileOrId === 'object' ? profileOrId?.id || '' : profileOrId || '').trim();
+        if (!profileId) return;
+        accountVaultTargetProfileId.value = profileId;
+        accountVaultModalVisible.value = true;
+    };
+    const closeAccountVaultModal = () => {
+        accountVaultModalVisible.value = false;
+        accountVaultTargetProfileId.value = '';
+    };
 
     const setRecycleBinCount = (count) => {
         const numeric = Number(count);
@@ -324,6 +337,8 @@ export const useUIStore = defineStore('ui', () => {
         fingerprintCheckTargetProfile,
         recycleBinModalVisible,
         batchImportModalVisible,
+        accountVaultModalVisible,
+        accountVaultTargetProfileId,
         recycleBinCount,
         exportType,
         theme,
@@ -361,6 +376,8 @@ export const useUIStore = defineStore('ui', () => {
         closeRecycleBinModal,
         openBatchImportModal,
         closeBatchImportModal,
+        openAccountVaultModal,
+        closeAccountVaultModal,
         setRecycleBinCount,
         refreshRecycleBinCount,
         setTheme,
