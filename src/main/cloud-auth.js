@@ -3,11 +3,12 @@ const fs = require('fs-extra');
 const os = require('os');
 const crypto = require('crypto');
 
-const DEFAULT_API_BASE_URL = 'https://browser-api.ddda.dpdns.org';
+const DEFAULT_API_BASE_URL = 'https://api.linqiuscience.com';
 const LEGACY_API_BASE_URLS = new Set([
     'http://127.0.0.1:8787',
     'http://localhost:8787',
-    'https://geekez-cloud-api.power.workers.dev'
+    'https://geekez-cloud-api.power.workers.dev',
+    'https://browser-api.ddda.dpdns.org'
 ]);
 const STATE_FILE_NAME = 'cloud-auth.json';
 const OFFLINE_GRACE_SECONDS = 86400;

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import workerApp from '../src/index.js'
 import { buildEpaySignature } from '../src/epay-crypto.js'
 
-const BASE_URL = 'https://browser-api.ddda.dpdns.org'
+const BASE_URL = 'https://api.linqiuscience.com'
 const JWT_SECRET = 'test-jwt-secret-key-for-payment-lifecycle-suite-2026'
 const ADMIN_BOOTSTRAP_TOKEN = 'test-bootstrap-token-payment-lifecycle'
 const PAYMENT_API_BASE = 'https://pay.example.test'

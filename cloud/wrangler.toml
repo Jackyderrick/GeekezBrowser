@@ -4,11 +4,12 @@ compatibility_date = "2025-11-01"
 workers_dev = true
 
 routes = [
-  { pattern = "browser-api.ddda.dpdns.org", custom_domain = true }
+  { pattern = "browser-api.ddda.dpdns.org", custom_domain = true },
+  { pattern = "api.linqiuscience.com", custom_domain = true }
 ]
 
 [vars]
-PUBLIC_BASE_URL = "https://browser-api.ddda.dpdns.org"
+PUBLIC_BASE_URL = "https://api.linqiuscience.com"
 
 [dev]
 port = 8787

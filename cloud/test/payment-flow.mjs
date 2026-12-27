@@ -6,7 +6,7 @@ import workerApp from '../src/index.js'
 import { buildEpaySignature, md5Hex } from '../src/epay-crypto.js'
 import { buildPublicOffers } from '../src/payment-routes.js'
 
-const BASE_URL = 'https://browser-api.ddda.dpdns.org'
+const BASE_URL = 'https://api.linqiuscience.com'
 const JWT_SECRET = 'test-jwt-secret-key-for-payment-flow-suite-2026'
 const ADMIN_BOOTSTRAP_TOKEN = 'test-bootstrap-token-payment'
 const PAYMENT_API_BASE = 'https://pay.example.test'

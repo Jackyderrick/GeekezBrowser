@@ -4,7 +4,7 @@ import { ipcService } from '../services/ipc.service';
 import { pickRecommendedOffer } from '../utils/cloudGuard';
 
 const EMPTY_CLOUD_AUTH_STATE = {
-    apiBaseUrl: 'https://browser-api.ddda.dpdns.org',
+    apiBaseUrl: 'https://api.linqiuscience.com',
     authenticated: false,
     user: null,
     subscription: null,
