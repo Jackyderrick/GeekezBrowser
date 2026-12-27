@@ -107,7 +107,7 @@ const callWorker = async (pathname, options = {}) => {
     headers['Content-Type'] = 'application/x-www-form-urlencoded'
     body = form.toString()
   }
-  const request = new Request(`${BASE_URL}${pathname}`, {
+  const request = new Request(`${options.origin ?? BASE_URL}${pathname}`, {
     method: options.method || 'GET',
     headers,
     body
@@ -223,7 +223,37 @@ const main = async () => {
   const payPageRes = await callWorker(`/pay/${encodeURIComponent(proOrder.orderNo)}`)
   expectValue('pay redirect page status', payPageRes.status, 200)
   reportCheck(payPageRes.text.includes(`action="${PAYMENT_API_BASE}/submit.php"`), 'pay page targets submit.php')
-  reportCheck(payPageRes.text.includes(`value="${BASE_URL}/api/payment/notify"`), 'pay page includes notify_url')
+  const checkCallbacks = (html, origin, orderNo) => {
+    reportCheck(html.includes(`name="notify_url" value="${BASE_URL}/api/payment/notify"`), `${origin} notify_url`)
+    reportCheck(html.includes(`name="return_url" value="${BASE_URL}/api/payment/return?order=${orderNo}"`), `${origin} return_url`)
+  }
+  checkCallbacks(payPageRes.text, BASE_URL, proOrder.orderNo)
+  const legacyOrigin = 'https://browser-api.ddda.dpdns.org'
+  for (const [origin, expectedOrigin, offerId] of [
+    [legacyOrigin, legacyOrigin, 'pro_quarterly'],
+    ['https://evil.example', BASE_URL, 'pro_yearly']
+  ]) {
+    const created = await callWorker('/api/orders', {
+      origin,
+      method: 'POST',
+      headers: buyerHeaders,
+      jsonBody: { offerId }
+    })
+    expectValue(`${origin} create status`, created.status, 201)
+    const order = created.json.data.order
+    const expectedUrl = `${expectedOrigin}/pay/${order.orderNo}`
+    expectValue(`${origin} checkoutUrl`, order.checkoutUrl, expectedUrl)
+    const detail = await callWorker(`/api/orders/${order.orderNo}`, { origin, headers: buyerHeaders })
+    expectValue(`${origin} detail checkoutUrl`, detail.json?.data?.order?.checkoutUrl, expectedUrl)
+    if (origin === legacyOrigin) {
+      const reused = await callWorker('/api/orders', {
+        origin, method: 'POST', headers: buyerHeaders, jsonBody: { offerId }
+      })
+      expectValue('legacy pending order checkoutUrl', reused.json?.data?.order?.checkoutUrl, expectedUrl)
+      const page = await callWorker(`/pay/${order.orderNo}`, { origin })
+      checkCallbacks(page.text, origin, order.orderNo)
+    }
+  }
   reportCheck(payPageRes.text.includes('name="sign_type" value="MD5"'), 'pay page includes MD5 sign_type')
   reportCheck(!payPageRes.text.includes('name="type"'), 'aggregated cashier omits type field')
 

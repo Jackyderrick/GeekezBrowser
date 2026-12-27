@@ -4,10 +4,10 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-27（将 `release-1.8.5` 与 `release-1.8.6` 以 fast-forward 合入 `main` 并推送 `origin/main`，两版安装包已备份至 `dist/` 并核验 SHA-256，8 个临时工作树与本地分支已清理）
-- **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`，保留 `upstream` 指向 `EchoHS/GeekezBrowser.git`；合入基线 `59a5bdf7de05cfe183a1e487918d0c9e5c536c68`）
-- **依赖状态**：已执行 `npm install` 完成初始化（`node_modules` 约 254 MB；`postinstall` 已下载 Chrome for Testing `150.0.7871.115` 到 `resources/puppeteer/`、Xray-core 到 `resources/bin/win32-x64/`；另补装了 Electron 45.2.1 运行时）
-- **后端状态**：`cloud/` 远端仍为已部署状态（Worker 版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，自定义域名 `https://browser-api.ddda.dpdns.org`；远端 D1 仅应用 `0003_cashier_orders.sql`）。`cloud/migrations/0004_order_lifecycle.sql` 与 `cloud/migrations/0005_free_tier_and_pricing_meta.sql` 均未应用到远端 D1；3 个易支付 Secret `PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY` 未写入；本轮未执行 `wrangler deploy` 或任何云端变更。
+- **最后更新**：2026-12-27，Item 28 支付兼容修复。
+- **当前分支 / 基线**：feat-domain-linqiuscience，e3550cb。
+- **依赖状态**：本工作树只有 cloud 依赖。根目录缺少 electron-vite，npm run build 未通过。
+- **后端状态**：Item 26 已部署 0004、0005 和双域。Item 28 发布前 Worker 基线为 0657c4f5-58c2-4181-8eb3-f042ca4ddb67。
 - **客户端状态**：已完成至 v1.8.6。在 v1.8.4 基线（一期至 T25、v1.8.3 支付订单生命周期/Xray 26.12.22 扁平出站/5 项指纹加固、v1.8.4 P0+P1 UI 重构）之上，v1.8.5 新增环境回收站与彻底清理、批量导入环境、代理 IP 刷新、Guard 人工输入模拟与免费档定价元数据；v1.8.6 新增 2FA 账号保险库、窗口网格管理与 Guard 弹窗 2FA 联动，并修复 Windows 窗口置前；`resources/kernels/` 已置入验证版 `FP Core 148`。
 - **构建状态**：两版安装包已备份至 `GeekezBrowser/dist/`：`外贸指纹浏览器-1.8.5-x64.exe`（291,481,854 字节，SHA-256 `3179FF3407969D27AC9BBDDF72C624D8341CFB2481B7C133B57DDC400A34833E`）与 `外贸指纹浏览器-1.8.6-x64.exe`（291,307,723 字节，SHA-256 `E374AF9261DA728234D0E06C591300BB9CE5393B0238380A79B9748E9AFEAA1C`）。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
@@ -15,8 +15,7 @@
 ## 下一步待办（Next Up）
 
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
-- [ ] 在 `cloud/` 写入 3 个易支付商户 Secret（`PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY`），并在 `https://browser-api.ddda.dpdns.org/admin` 调整真实售价后测试首笔真实支付。
-- [ ] 在远端 D1 按序应用 `cloud/migrations/0004_order_lifecycle.sql` 与 `cloud/migrations/0005_free_tier_and_pricing_meta.sql` 并执行 `wrangler deploy`（本轮明确未部署云端；待用户确认后再部署）。
+- [ ] 核对真实售价后另行授权首笔真实支付。
 - [x] 已完成 v1.8.4 P0+P1 UI 布局与使用逻辑重构、12 套自动化测试、真实 Chromium 148 渲染 E2E、独立盲审 PASS 与本机覆盖安装验收（`dist/外贸指纹浏览器-1.8.4-x64.exe`，已备份至 `GeekezBrowser/dist/`，SHA-256 `DF0121CAAB7AABDB94F7774BDE171F90A42F5F022DDCA9106A81C432FDE26A0B`）。
 - [x] 已完成 v1.8.3 打包安装与三站实测验收（`dist/外贸指纹浏览器-1.8.3-x64.exe`，已备份至 `GeekezBrowser/dist/`，SHA-256 `BF1C6C95C31F2AB8B57C28ED575B6AD1B7C48B52136EDD9FCC1BF4C12B3AF44B`）。
 - [x] 默认 DOM 水印已关闭：`watermarkStyle` 默认 `'off'`，仅显式选择 `'enhanced'`/`'banner'` 时注入 `#geekez-watermark`。
@@ -68,6 +67,10 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-27 | Codex 完成 Item 28 支付域名兼容修复
+
+订单链接跟随可信请求域。支付回调优先使用 PUBLIC_BASE_URL。生产验收限只读请求，发布版本见 Orca 回执。
+
 ### 2026-12-27 | CodeBuddy → 结单（v1.8.5 与 v1.8.6 合入 main、推送 origin/main 与工作树/分支清理）
 - **完成内容**：将 `release-1.8.6`（`5b47dc7`、`d1a548c`、`79f52b7`、`7a1e42a`、`f8cd93b`、`59a5bdf`，44 文件）fast-forward 合入 `main` 并推送 `origin/main`。交付 v1.8.5（环境回收站与彻底清理、批量导入环境、代理 IP 刷新、Guard 人工输入模拟、免费档定价元数据）与 v1.8.6（2FA 账号保险库、窗口网格管理、Guard 弹窗 2FA 联动、Windows 窗口置前修复）。两版安装包已备份至 `GeekezBrowser/dist/`：v1.8.5（291,481,854 字节，SHA-256 `3179FF3407969D27AC9BBDDF72C624D8341CFB2481B7C133B57DDC400A34833E`）与 v1.8.6（291,307,723 字节，SHA-256 `E374AF9261DA728234D0E06C591300BB9CE5393B0238380A79B9748E9AFEAA1C`）。8 个临时工作树与本地分支已清理。
 - **验证情况**：`main` 与 `origin/main` 指向一致；`HANDOFF.md` 为 UTF-8 无 BOM；备份安装包 SHA-256 与验收值一致；`profiles.json` SHA-256 操作前后零漂移；未执行 `npm install`、`wrangler deploy`、`wrangler d1`，未触碰云端与本机安装客户端。
@@ -87,8 +90,3 @@
 - **完成内容**：将 `release-1.8.3` 的全部改动（支付订单生命周期、`cloud/migrations/0004_order_lifecycle.sql`、`cloud/test/payment-lifecycle.mjs`、Xray 26.12.22 扁平出站与脱敏/清理、`verify-xray-proxy-compat.mjs`、`verify-fingerprint-hardening.mjs`、5 项指纹加固含 `--disable-spoofing=canvas,gpu` + `ScriptedSpeechSynthesis` + 默认关水印 + Xray `0.0.0.0/8` 拦截 + 删除 Guard DNR 规则文件、`package.json` 1.8.3 与 `!dist-*`、`scripts/after-pack.js` `fs.unlinkSync` 修复）以提交 `451d573` 合并进 `main` 并推送至 `origin/main`；已备份 `dist/外贸指纹浏览器-1.8.3-x64.exe`（SHA-256 `BF1C6C95C31F2AB8B57C28ED575B6AD1B7C48B52136EDD9FCC1BF4C12B3AF44B`）；已移除 9 个旧工作树与分支，仅保留 `main`；已精准清理 `%APPDATA%\geekez-browser` 下全部 `test_config_*.json` 并核对 `BrowserProfiles/profiles.json` 哈希。
 - **验证情况**：22 个变更文件全 `BOM=False`、新增注释 `0`、无真实凭据与二进制产物；`node --check` 全部通过；`cloud/test/payment-lifecycle.mjs` `233/233` 通过；`scripts/verify-xray-proxy-compat.mjs` 输出 `ok: true`（35 有效用例 × installed/packaged 双 Xray 各 35/35、8 拒绝边界、5 脱敏、5 清理）；`scripts/verify-fingerprint-hardening.mjs` 输出 `ok: true`（79 项通过）；`HANDOFF.md` 已同步更新。
 - **交接说明**：本轮未执行远端 D1 `0004` 迁移、未执行 `wrangler deploy`、未向 `upstream` 推送；后续仍需用户提供 3 个易支付 Secret、后台定价、远端按序应用 `0004` 与 Worker 部署、上游商业授权后替换图标，以及首页同步诊断候选。
-
-### 2026-12-20 | Antigravity → 结单（T25 易支付聚合收银台闭环、自定义域名与后台改价上线）
-- **完成内容**：因 CodeBuddy CLI 返回 `401 Authentication required`，由 Antigravity 按 `WORKORDER.md` 接管执行并验收 `T25`（零改动 `wlbpg-subscription-portal`）：新增 `cloud/migrations/0003_cashier_orders.sql`（`plan_offers` 6 档月/季/年 SKU + `payment_orders`）、`cloud/src/epay-crypto.js`（纯 JS RFC 1321 MD5 与常量时间验签）、`cloud/src/payment-routes.js`（`GET /api/plans`、`POST /api/orders` `FB` 前缀、`GET /api/orders/:orderNo`、`GET /pay/:orderNo` 聚合收银台自动跳转、`GET/POST /api/payment/notify` 原子幂等发权与防降级套利、`GET /api/payment/return` 与可选 VoceChat 通知）、`cloud/test/payment-flow.mjs`；更新 `cloud/wrangler.toml` 绑定自定义域名 `browser-api.ddda.dpdns.org`；`admin-routes.js` 与 `admin-console-page.js` 增加套餐改价与订单记录面板；客户端 `cloud-auth.js` 默认地址切至 `https://browser-api.ddda.dpdns.org`（自动迁移旧 `workers.dev` 配置）并新增 4 个收银 IPC 通道（同源校验后调 `shell.openExternal`）；`useCloudAuthStore.js` 与 `CloudAccountModal.vue` 上线「套餐升级与续费」选档、下单、待付提示、3 秒静默轮询与即时权益刷新，中英文对称新增 17 键（`745 = 745`）。
-- **验证情况**：16 文件全 `BOM=False`、新增注释 `0`、i18n `745 = 745`（缺失 `0 / 0`）；`payment-flow.mjs` `50/50`、`ip-geo.mjs` `37/37`、`kernel-routes.mjs` `62/62` 全过；`npm run build` 三端 0 报错；无头 Chromium 150 全套通过（`verify-t25-cashier.mjs` + 2 张截图目视确认、`verify-t24-brand.mjs`、`verify-t22-ui.mjs`、`verify-t23-motion.mjs`、`verify-batch-launch.mjs`）；远端 D1 已应用 `0003_cashier_orders.sql`，Worker 部署版本 `76a94864-f24f-455e-9ed0-247204ff05f0`，实测 `https://browser-api.ddda.dpdns.org/api/health`、`/api/plans`、`/admin` 均返回 `200`。
-- **交接说明**：待用户补齐 3 个支付 Secret（`PAYMENT_API_BASE`、`PAYMENT_PID`、`PAYMENT_KEY`）并在后台调整真实售价后即可开启线上收款并重打客户端安装包。

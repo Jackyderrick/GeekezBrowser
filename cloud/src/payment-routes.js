@@ -99,18 +99,29 @@ export const resolvePaymentBaseUrl = (env) => String(env?.PAYMENT_API_BASE ?? ''
 export const isPaymentConfigured = (env) =>
   Boolean(resolvePaymentBaseUrl(env) && String(env?.PAYMENT_PID ?? '').trim() && String(env?.PAYMENT_KEY ?? '').trim())
 
+const trustedCheckoutHosts = new Set([
+  'api.linqiuscience.com',
+  'browser-api.ddda.dpdns.org',
+  'geekez-cloud-api.power.workers.dev',
+  '127.0.0.1',
+  'localhost'
+])
+
 export const resolvePublicBaseUrl = (request, env) => {
   const configured = String(env?.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '')
   if (configured) return configured
-  try {
-    return new URL(request.url).origin
-  } catch (urlError) {
-    return ''
-  }
+  const { hostname, origin } = new URL(request.url)
+  return trustedCheckoutHosts.has(hostname) ? origin : 'https://api.linqiuscience.com'
 }
 
-export const buildOrderCheckoutUrl = (request, env, orderNo) =>
-  `${resolvePublicBaseUrl(request, env)}/pay/${encodeURIComponent(orderNo)}`
+export const buildOrderCheckoutUrl = (request, env, orderNo) => {
+  const { hostname, origin } = new URL(request.url)
+  const callbackBase = resolvePublicBaseUrl(request, env)
+  const checkoutBase = trustedCheckoutHosts.has(hostname) || hostname === new URL(callbackBase).hostname
+    ? origin
+    : callbackBase
+  return `${checkoutBase}/pay/${encodeURIComponent(orderNo)}`
+}
 
 const formatAmountYuan = (amountCents) => (Number(amountCents || 0) / 100).toFixed(2)
 
