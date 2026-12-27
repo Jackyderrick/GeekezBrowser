@@ -372,6 +372,9 @@ public static class WaimaoWin32WindowApi
     [DllImport("user32.dll")]
     public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
+    [DllImport("user32.dll")]
+    public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
@@ -460,26 +463,41 @@ public static class WaimaoWin32WindowApi
         return SetWindowPos(new IntPtr(hwnd), IntPtr.Zero, x, y, width, height, flags);
     }
 
-    public static bool FocusWindow(long hwnd)
+    public static void FocusWindow(long hwnd)
     {
         IntPtr handle = new IntPtr(hwnd);
         RestoreWindow(hwnd);
         ShowWindow(handle, 5);
+        SetForegroundWindow(handle);
         IntPtr foreground = GetForegroundWindow();
+        if (foreground == handle) return;
         uint ignoredPid;
         uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out ignoredPid);
+        uint targetThread = GetWindowThreadProcessId(handle, out ignoredPid);
         uint currentThread = GetCurrentThreadId();
-        bool attached = false;
-        if (foregroundThread != 0 && foregroundThread != currentThread)
+        bool attachedForeground = false;
+        bool attachedTarget = false;
+        try
         {
-            attached = AttachThreadInput(currentThread, foregroundThread, true);
+            if (foregroundThread != 0 && foregroundThread != currentThread)
+            {
+                attachedForeground = AttachThreadInput(currentThread, foregroundThread, true);
+            }
+            if (targetThread != 0 && targetThread != currentThread && targetThread != foregroundThread)
+            {
+                attachedTarget = AttachThreadInput(currentThread, targetThread, true);
+            }
+            BringWindowToTop(handle);
+            SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            SetWindowPos(handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            SetForegroundWindow(handle);
+            if (GetForegroundWindow() != handle) SwitchToThisWindow(handle, true);
         }
-        BringWindowToTop(handle);
-        SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
-        SetWindowPos(handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
-        SetForegroundWindow(handle);
-        if (attached) AttachThreadInput(currentThread, foregroundThread, false);
-        return GetForegroundWindow() == handle;
+        finally
+        {
+            if (attachedTarget) AttachThreadInput(currentThread, targetThread, false);
+            if (attachedForeground) AttachThreadInput(currentThread, foregroundThread, false);
+        }
     }
 }
 `;
@@ -631,8 +649,9 @@ if ($resultMode -eq 'arrange') {
             }
             $centered = [bool]($moveSucceeded -and (-not [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)))
         }
-        $focused = [WaimaoWin32WindowApi]::FocusWindow($hwnd)
+        [WaimaoWin32WindowApi]::FocusWindow($hwnd)
         [System.Threading.Thread]::Sleep(80)
+        $focused = [WaimaoWin32WindowApi]::GetForegroundWindow() -eq [IntPtr]$hwnd
         $isIconicAfter = [WaimaoWin32WindowApi]::IsWindowMinimized($hwnd)
         $afterRect = [WaimaoWin32WindowApi]::ReadRect($hwnd)
         $outputObject = [pscustomobject]@{
