@@ -219,8 +219,9 @@ class ByocR2Store extends R2ObjectStore {
             accessKeyId: this.accessKeyId,
             secretAccessKey: this.secretAccessKey
         });
+        let response;
         try {
-            return await this.fetch(requestUrl.toString(), {
+            response = await this.fetch(requestUrl.toString(), {
                 method,
                 headers: signedHeaders,
                 body: body || undefined,
@@ -230,6 +231,11 @@ class ByocR2Store extends R2ObjectStore {
         } catch (error) {
             throw networkError(error);
         }
+        if (response.status >= 300 && response.status < 400) {
+            await discardBody(response);
+            throw syncError('syncHttpError', 'redirect blocked');
+        }
+        return response;
     }
 
     async list() {
@@ -331,10 +337,15 @@ class PlatformR2Store extends R2ObjectStore {
                     ...(options.body ? { 'content-type': 'application/json' } : {})
                 },
                 body: options.body ? JSON.stringify(options.body) : undefined,
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                redirect: 'manual'
             });
         } catch (error) {
             throw networkError(error);
+        }
+        if (response.status >= 300 && response.status < 400) {
+            await discardBody(response);
+            throw syncError('syncHttpError', 'redirect blocked');
         }
         const rawBody = await readBody(response);
         let payload = null;
@@ -366,16 +377,23 @@ class PlatformR2Store extends R2ObjectStore {
 
     async objectRequest(httpMethod, name, body) {
         const signedUrl = await this.presignedUrl(httpMethod, name, body ? body.length : undefined);
+        let response;
         try {
-            return await this.fetch(signedUrl, {
+            response = await this.fetch(signedUrl, {
                 method: httpMethod,
                 headers: body ? { 'Content-Length': String(body.length) } : undefined,
                 body: body || undefined,
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                redirect: 'manual'
             });
         } catch (error) {
             throw networkError(error);
         }
+        if (response.status >= 300 && response.status < 400) {
+            await discardBody(response);
+            throw syncError('syncHttpError', 'redirect blocked');
+        }
+        return response;
     }
 
     async list() {

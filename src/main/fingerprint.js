@@ -740,6 +740,20 @@ function buildSecChUa(brands) {
     return brands.map(item => `"${item.brand}";v="${item.version}"`).join(', ');
 }
 
+function stableAudioNoiseFromOptions(options = {}, resolvedNoiseSeed = null) {
+    const seedValue = asNumber(resolvedNoiseSeed) ?? asNumber(options?.noiseSeed);
+    const identity = String(options?.profileId || options?.environmentId || options?.profileName || '');
+    const source = seedValue !== null
+        ? (identity ? `${identity}:${seedValue}` : `seed:${seedValue}`)
+        : (identity || `${resolveRuntimePlatform()}:${generateCanvasSafeNoiseSeed()}`);
+    let hash = 2166136261;
+    for (let index = 0; index < source.length; index += 1) {
+        hash ^= source.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (((hash >>> 0) + 1) / 0x100000000) * 0.000001;
+}
+
 function generateFingerprint(options = {}) {
     const runtimePlatform = resolveRuntimePlatform();
     const platformValues = getPlatformValues(runtimePlatform);
@@ -798,7 +812,7 @@ function generateFingerprint(options = {}) {
             b: randInt(-5, 5),
             a: randInt(-5, 5)
         },
-        audioNoise: typeof options.audioNoise === 'number' ? options.audioNoise : (Math.random() * 0.000001),
+        audioNoise: typeof options.audioNoise === 'number' ? options.audioNoise : stableAudioNoiseFromOptions(options, resolvedNoiseSeed),
         noiseSeed: resolvedNoiseSeed,
         timezone: options.timezone || 'America/Los_Angeles',
         city: options.city || null,

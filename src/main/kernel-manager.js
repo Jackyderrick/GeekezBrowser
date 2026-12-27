@@ -220,12 +220,40 @@ const fetchKernelManifest = async (options = {}) => {
     }
 };
 
+const hasUnsafeRelativePath = (rawPath) => {
+    const text = String(rawPath || '');
+    if (!text || text.includes('\0')) return true;
+    const normalized = text.replace(/\\/g, '/');
+    if (normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) return true;
+    const segments = normalized.split('/');
+    return segments.includes('..');
+};
+
+const isWithinDirectory = (rootDir, candidatePath, allowEqual = false) => {
+    const normalizedRoot = path.resolve(rootDir);
+    const normalizedCandidate = path.resolve(candidatePath);
+    const relative = path.relative(normalizedRoot, normalizedCandidate);
+    if (!relative) return allowEqual;
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return false;
+    return true;
+};
+
 const readKernelMeta = async (kernelDir) => {
     const meta = await readJsonIfExists(path.join(kernelDir, KERNEL_META_FILE_NAME));
     if (!meta || typeof meta !== 'object') return null;
     const executableRelativePath = normalizeTextValue(meta.executableRelativePath);
-    if (!executableRelativePath) return null;
-    const executablePath = path.resolve(kernelDir, executableRelativePath);
+    if (hasUnsafeRelativePath(executableRelativePath)) return null;
+    const kernelRoot = path.resolve(kernelDir);
+    const executablePath = path.resolve(kernelRoot, executableRelativePath);
+    if (!isWithinDirectory(kernelRoot, executablePath, false)) return null;
+    try {
+        const [rootRealPath, executableRealPath] = await Promise.all([fsp.realpath(kernelRoot), fsp.realpath(executablePath)]);
+        if (!isWithinDirectory(rootRealPath, executableRealPath, false)) return null;
+        const executableStat = await fsp.stat(executableRealPath);
+        if (!executableStat.isFile()) return null;
+    } catch (error) {
+        return null;
+    }
     return {
         id: normalizeTextValue(meta.id),
         engine: normalizeTextValue(meta.engine) || 'fingerprint-chromium',
@@ -572,9 +600,15 @@ const runExternalCommand = (command, args, options = {}) => new Promise((resolve
 });
 
 const resolveArchiveEntryTarget = (stagingRoot, entryName) => {
+    const name = String(entryName || '');
+    if (hasUnsafeRelativePath(name)) {
+        const unsafeError = new Error('archive entry is unsafe');
+        unsafeError.code = 'KERNEL_ARCHIVE_UNSAFE';
+        throw unsafeError;
+    }
     const resolvedRoot = path.resolve(stagingRoot);
-    const entryTarget = path.resolve(resolvedRoot, entryName);
-    if (entryTarget !== resolvedRoot && !entryTarget.startsWith(resolvedRoot + path.sep)) {
+    const entryTarget = path.resolve(resolvedRoot, name);
+    if (!isWithinDirectory(resolvedRoot, entryTarget, true)) {
         const zipSlipError = new Error('archive entry escapes staging directory');
         zipSlipError.code = 'KERNEL_ARCHIVE_UNSAFE';
         throw zipSlipError;
@@ -582,27 +616,64 @@ const resolveArchiveEntryTarget = (stagingRoot, entryName) => {
     return entryTarget;
 };
 
-const extractArchiveWithAdmZip = (archivePath, stagingDir) => {
+const validateArchiveEntries = (archivePath, stagingDir) => {
     const AdmZip = require('adm-zip');
     const zip = new AdmZip(archivePath);
     const stagingRoot = path.resolve(stagingDir);
     for (const entry of zip.getEntries()) {
         resolveArchiveEntryTarget(stagingRoot, entry.entryName);
+        const mode = (Number(entry.header && entry.header.attr) >>> 16) & 0xffff;
+        const fileType = mode & 0xf000;
+        if (fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) {
+            const unsafeError = new Error('archive contains a link entry');
+            unsafeError.code = 'KERNEL_ARCHIVE_UNSAFE';
+            throw unsafeError;
+        }
     }
-    zip.extractAllTo(stagingRoot, true);
+    return zip;
+};
+
+const validateExtractedTree = async (rootDir) => {
+    for (const entry of await fsp.readdir(rootDir, { withFileTypes: true })) {
+        const itemPath = path.join(rootDir, entry.name);
+        const stat = await fsp.lstat(itemPath);
+        if (stat.isSymbolicLink()) {
+            const unsafeError = new Error('archive extraction created a symbolic link');
+            unsafeError.code = 'KERNEL_ARCHIVE_UNSAFE';
+            throw unsafeError;
+        }
+        if (stat.isDirectory()) await validateExtractedTree(itemPath);
+    }
+};
+
+const extractArchiveWithAdmZip = (archivePath, stagingDir) => {
+    const zip = validateArchiveEntries(archivePath, stagingDir);
+    zip.extractAllTo(path.resolve(stagingDir), true);
 };
 
 const extractKernelArchive = async (archivePath, stagingDir) => {
     await fsp.ensureDir(stagingDir);
+    validateArchiveEntries(archivePath, stagingDir);
     if (process.platform === 'win32') {
         const relativeArchivePath = path.relative(stagingDir, archivePath);
-        const tarSucceeded = await runExternalCommand('tar.exe', ['-xf', relativeArchivePath], { cwd: stagingDir });
-        if (tarSucceeded) return;
+        if (relativeArchivePath && !path.isAbsolute(relativeArchivePath)) {
+            const tarSucceeded = await runExternalCommand('tar.exe', ['-xf', relativeArchivePath], { cwd: stagingDir });
+            if (tarSucceeded) {
+                await validateExtractedTree(stagingDir);
+                return;
+            }
+            await fsp.emptyDir(stagingDir);
+        }
     } else {
         const unzipSucceeded = await runExternalCommand('unzip', ['-q', '-o', archivePath, '-d', stagingDir]);
-        if (unzipSucceeded) return;
+        if (unzipSucceeded) {
+            await validateExtractedTree(stagingDir);
+            return;
+        }
+        await fsp.emptyDir(stagingDir);
     }
     extractArchiveWithAdmZip(archivePath, stagingDir);
+    await validateExtractedTree(stagingDir);
 };
 
 const findKernelExecutable = async (rootDir, platform) => {
@@ -936,6 +1007,8 @@ module.exports = {
     resolveInstalledKernel,
     buildFingerprintChromiumArgs,
     resolveArchiveEntryTarget,
+    readKernelMeta,
+    extractKernelArchive,
     resolveGeolocationPayload,
     downloadAndInstallKernel,
     isKernelDownloading,

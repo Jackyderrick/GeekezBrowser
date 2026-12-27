@@ -226,7 +226,8 @@ function createProfileRecycleBin(options = {}) {
             if (error?.code === 'ENOENT') return;
             throw error;
         }
-        if (stat.isDirectory() && !stat.isSymbolicLink()) {
+        if (stat.isSymbolicLink()) throw Object.assign(new Error('symbolic links are not allowed'), { code: 'RECYCLE_SYMLINK_REJECTED' });
+        if (stat.isDirectory()) {
             const children = await fs.promises.readdir(target);
             for (const child of children) {
                 await removePathRecursive(path.join(target, child));
@@ -245,6 +246,7 @@ function createProfileRecycleBin(options = {}) {
                 return;
             } catch (error) {
                 if (error?.code === 'ENOENT') return;
+                if (error?.code === 'RECYCLE_SYMLINK_REJECTED') throw error;
                 lastError = error;
                 await new Promise((resolve) => setTimeout(resolve, 80 * (attempt + 1)));
             }
@@ -335,9 +337,7 @@ function createProfileRecycleBin(options = {}) {
                 const itemRelative = relative ? `${relative}/${dirent.name}` : dirent.name;
                 const stat = await fs.promises.lstat(absolute);
                 if (stat.isSymbolicLink()) {
-                    const target = await fs.promises.readlink(absolute);
-                    items.push({ path: itemRelative, type: 'symlink', target });
-                    continue;
+                    throw Object.assign(new Error('symbolic links are not allowed'), { code: 'RECYCLE_SYMLINK_REJECTED' });
                 }
                 if (stat.isDirectory()) {
                     items.push({ path: itemRelative, type: 'directory' });
@@ -368,11 +368,7 @@ function createProfileRecycleBin(options = {}) {
                 const sourceItem = path.join(currentSource, dirent.name);
                 const destinationItem = path.join(currentDestination, dirent.name);
                 const stat = await fs.promises.lstat(sourceItem);
-                if (stat.isSymbolicLink()) {
-                    const target = await fs.promises.readlink(sourceItem);
-                    await fs.promises.symlink(target, destinationItem);
-                    continue;
-                }
+                if (stat.isSymbolicLink()) throw Object.assign(new Error('symbolic links are not allowed'), { code: 'RECYCLE_SYMLINK_REJECTED' });
                 if (stat.isDirectory()) {
                     await fs.promises.mkdir(destinationItem, { recursive: true });
                     await walk(sourceItem, destinationItem);
@@ -394,7 +390,15 @@ function createProfileRecycleBin(options = {}) {
         return sourceManifest;
     }
 
+    async function validateTreeNoLinks(root) {
+        const stat = await fs.promises.lstat(root);
+        if (stat.isSymbolicLink()) throw Object.assign(new Error('symbolic links are not allowed'), { code: 'RECYCLE_SYMLINK_REJECTED' });
+        if (!stat.isDirectory()) return;
+        for (const child of await fs.promises.readdir(root)) await validateTreeNoLinks(path.join(root, child));
+    }
+
     async function moveDirectory(source, destination) {
+        await validateTreeNoLinks(source);
         await fs.promises.mkdir(path.dirname(destination), { recursive: true });
         if (await pathExists(destination)) {
             throw Object.assign(new Error('destination already exists'), { code: 'RECYCLE_DESTINATION_EXISTS' });
@@ -471,6 +475,16 @@ function createProfileRecycleBin(options = {}) {
                 remaining.push(entry);
                 continue;
             }
+            let entryDir;
+            try {
+                entryDir = resolveEntryDir(entry.entryId);
+                if (await pathExists(entryDir)) await validateTreeNoLinks(entryDir);
+            } catch (error) {
+                remaining.push(entry);
+                failedIds.push(entry.id);
+                expiredCleanupErrors.push({ id: entry.id, error: error?.message || 'failed to delete expired recycle entry' });
+                continue;
+            }
             const vaultCleanup = await purgeVaultRecords([entry.id]);
             if (!vaultCleanup.ok) {
                 remaining.push(entry);
@@ -479,7 +493,6 @@ function createProfileRecycleBin(options = {}) {
                 continue;
             }
             try {
-                const entryDir = resolveEntryDir(entry.entryId);
                 await removePathResilient(entryDir, 3);
                 removedIds.push(entry.id);
             } catch (error) {
@@ -678,6 +691,11 @@ function createProfileRecycleBin(options = {}) {
         } catch (error) {
             return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid', expiredFailureExtra);
         }
+        try {
+            if (await pathExists(entryDir)) await validateTreeNoLinks(entryDir);
+        } catch (error) {
+            return failResult('RECYCLE_RESTORE_FAILED', error?.message || 'failed to restore profile', expiredFailureExtra);
+        }
         const storedDataDir = path.join(entryDir, ENTRY_DATA_DIR_NAME);
         const targetDir = path.join(dataPath, id);
         const storedDataExists = await pathExists(storedDataDir);
@@ -745,6 +763,11 @@ function createProfileRecycleBin(options = {}) {
         } catch (error) {
             return failResult('RECYCLE_ENTRY_CORRUPT', 'recycle entry path is invalid', expiredFailureExtra);
         }
+        try {
+            if (await pathExists(entryDir)) await validateTreeNoLinks(entryDir);
+        } catch (error) {
+            return failResult('RECYCLE_PURGE_FAILED', error?.message || 'failed to delete recycled profile', expiredFailureExtra);
+        }
         const vaultCleanup = await purgeVaultRecords([entry.id]);
         if (!vaultCleanup.ok) {
             return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
@@ -776,18 +799,25 @@ function createProfileRecycleBin(options = {}) {
         const vaultFailureMessages = [];
         const failedIds = [...(cleanup.failedIds || [])];
         for (const entry of index.entries) {
-            const vaultCleanup = await purgeVaultRecords([entry.id]);
-            if (!vaultCleanup.ok) {
-                remainingEntries.push(entry);
-                if (!failedIds.includes(entry.id)) failedIds.push(entry.id);
-                vaultFailureMessages.push(vaultCleanup.error);
-                continue;
-            }
             let entryDir;
             try {
                 entryDir = resolveEntryDir(entry.entryId);
             } catch (error) {
                 removedIds.push(entry.id);
+                continue;
+            }
+            try {
+                if (await pathExists(entryDir)) await validateTreeNoLinks(entryDir);
+            } catch (error) {
+                remainingEntries.push(entry);
+                if (!failedIds.includes(entry.id)) failedIds.push(entry.id);
+                continue;
+            }
+            const vaultCleanup = await purgeVaultRecords([entry.id]);
+            if (!vaultCleanup.ok) {
+                remainingEntries.push(entry);
+                if (!failedIds.includes(entry.id)) failedIds.push(entry.id);
+                vaultFailureMessages.push(vaultCleanup.error);
                 continue;
             }
             try {
@@ -859,6 +889,10 @@ function createProfileRecycleBin(options = {}) {
         const sourceDir = path.join(dataPath, id);
         const remainingProfiles = profiles.filter((item) => !item || item.id !== id);
         try {
+            const sourceExists = await pathExists(sourceDir);
+            if (sourceExists) {
+                await validateTreeNoLinks(sourceDir);
+            }
             const vaultCleanup = await purgeVaultRecords([id]);
             if (!vaultCleanup.ok) {
                 return failResult('ACCOUNT_VAULT_CLEANUP_FAILED', vaultCleanup.error, {
@@ -867,7 +901,7 @@ function createProfileRecycleBin(options = {}) {
                     accountCleanupError: vaultCleanup.error
                 });
             }
-            if (await pathExists(sourceDir)) {
+            if (sourceExists) {
                 await removePathResilient(sourceDir, 3);
             }
             await writeJsonAtomic(profilesFile, remainingProfiles);

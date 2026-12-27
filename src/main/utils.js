@@ -706,7 +706,7 @@ function generateXrayConfig(mainProxyStr, localPort, preProxyConfig = null, prof
         routing: {
             domainStrategy: 'AsIs',
             rules: [
-                { type: 'field', outboundTag: 'block_local_loopback', ip: ['127.0.0.0/8', '0.0.0.0/8', '::1/128'] },
+                { type: 'field', outboundTag: 'block_local_loopback', ip: ['127.0.0.0/8', '0.0.0.0/8', '169.254.0.0/16', '::1/128', 'fe80::/10', 'fc00::/7'] },
                 { type: 'field', outboundTag: 'block_local_loopback', domain: ['domain:localhost'] },
                 { type: 'field', outboundTag: 'proxy_main', port: '0-65535' }
             ]

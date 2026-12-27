@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs-extra');
 const os = require('os');
 const crypto = require('crypto');
+const net = require('net');
 
 const DEFAULT_API_BASE_URL = 'https://api.linqiuscience.com';
 const LEGACY_API_BASE_URLS = new Set([
@@ -33,8 +34,100 @@ function normalizeApiBaseUrl(urlValue) {
     return String(urlValue ?? '').trim().replace(/\/+$/, '');
 }
 
+function isDisallowedIpv4Octets(parts) {
+    if (!Array.isArray(parts) || parts.length !== 4) return true;
+    const [first, second, third] = parts;
+    return first === 0
+        || first === 10
+        || (first === 100 && second >= 64 && second <= 127)
+        || first === 127
+        || (first === 169 && second === 254)
+        || (first === 172 && second >= 16 && second <= 31)
+        || (first === 192 && second === 0 && (third === 0 || third === 2))
+        || (first === 192 && second === 168)
+        || (first === 198 && (second === 18 || second === 19))
+        || (first === 198 && second === 51 && third === 100)
+        || (first === 203 && second === 0 && third === 113)
+        || first >= 224;
+}
+
+function parseIpv6Groups(rawAddress) {
+    let working = String(rawAddress || '').trim().toLowerCase();
+    if (!working || working.includes('%') || !working.includes(':')) return null;
+    const ipv4Match = working.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (ipv4Match) {
+        const octets = ipv4Match[1].split('.').map(Number);
+        if (octets.some((value) => !Number.isInteger(value) || value < 0 || value > 255)) return null;
+        const high = ((octets[0] << 8) | octets[1]).toString(16);
+        const low = ((octets[2] << 8) | octets[3]).toString(16);
+        working = working.slice(0, -ipv4Match[1].length) + `${high}:${low}`;
+    }
+    const halves = working.split('::');
+    if (halves.length > 2) return null;
+    const head = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+    const tail = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+    const missing = 8 - head.length - tail.length;
+    if (halves.length === 1 && missing !== 0) return null;
+    if (halves.length === 2 && missing < 1) return null;
+    const parts = halves.length === 2 ? [...head, ...Array(missing).fill('0'), ...tail] : head;
+    if (parts.length !== 8) return null;
+    const groups = [];
+    for (const part of parts) {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        groups.push(parseInt(part, 16));
+    }
+    return groups;
+}
+
+function isPrivateNetworkAddress(hostname) {
+    const address = String(hostname || '').trim().replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+    if (!address) return true;
+    if (net.isIP(address) === 4) {
+        return isDisallowedIpv4Octets(address.split('.').map(Number));
+    }
+    if (net.isIP(address) === 6) {
+        const groups = parseIpv6Groups(address);
+        if (!groups) return true;
+        if (groups.every((group) => group === 0)) return true;
+        if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return true;
+        if ((groups[0] & 0xfe00) === 0xfc00) return true;
+        if ((groups[0] & 0xffc0) === 0xfe80) return true;
+        if ((groups[0] & 0xff00) === 0xff00) return true;
+        if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+            return isDisallowedIpv4Octets([
+                (groups[6] >> 8) & 0xff,
+                groups[6] & 0xff,
+                (groups[7] >> 8) & 0xff,
+                groups[7] & 0xff
+            ]);
+        }
+        if (groups.slice(0, 6).every((group) => group === 0)) {
+            return isDisallowedIpv4Octets([
+                (groups[6] >> 8) & 0xff,
+                groups[6] & 0xff,
+                (groups[7] >> 8) & 0xff,
+                groups[7] & 0xff
+            ]);
+        }
+        return false;
+    }
+    if (address === 'localhost' || address.endsWith('.localhost')) return true;
+    if (address.endsWith('.local') || address.endsWith('.internal') || address.endsWith('.lan') || address.endsWith('.home.arpa')) return true;
+    if (!address.includes('.')) return true;
+    return false;
+}
+
 function isValidApiBaseUrl(urlValue) {
-    return /^https?:\/\/[^\s/]+/i.test(urlValue);
+    const rawText = String(urlValue || '');
+    if (/[?#]/.test(rawText)) return false;
+    let parsed;
+    try { parsed = new URL(rawText); } catch { return false; }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+    if (!host) return false;
+    const localHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    if (parsed.protocol !== 'https:' && !localHost) return false;
+    return localHost || !isPrivateNetworkAddress(host);
 }
 
 function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImpl }) {
@@ -423,7 +516,7 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
         handleChannel('cloud-auth-set-api-url', async (urlValue) => {
             const normalizedUrl = normalizeApiBaseUrl(urlValue);
             if (!isValidApiBaseUrl(normalizedUrl)) {
-                return respondFailure('INVALID_INPUT', '服务地址必须以 http:// 或 https:// 开头');
+                return respondFailure('INVALID_INPUT', '服务地址必须使用有效的 HTTPS 地址（本机调试仅允许 localhost / 127.0.0.1 / ::1）');
             }
             if (normalizedUrl !== persistedState.apiBaseUrl) {
                 persistedState.apiBaseUrl = normalizedUrl;
@@ -446,7 +539,7 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
             const requestedUrl = typeof payload?.apiBaseUrl === 'string' ? payload.apiBaseUrl.trim() : '';
             const normalizedUrl = normalizeApiBaseUrl(requestedUrl || persistedState.apiBaseUrl);
             if (!isValidApiBaseUrl(normalizedUrl)) {
-                return respondFailure('INVALID_INPUT', '服务地址必须以 http:// 或 https:// 开头');
+                return respondFailure('INVALID_INPUT', '服务地址必须使用有效的 HTTPS 地址（本机调试仅允许 localhost / 127.0.0.1 / ::1）');
             }
             return probeServiceHealth(normalizedUrl);
         });
@@ -645,4 +738,4 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
     };
 }
 
-module.exports = { createCloudAuth, DEFAULT_API_BASE_URL };
+module.exports = { createCloudAuth, DEFAULT_API_BASE_URL, isValidApiBaseUrl, isPrivateNetworkAddress };

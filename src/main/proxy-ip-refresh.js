@@ -1,4 +1,6 @@
 const dns = require('dns');
+const http = require('http');
+const https = require('https');
 const net = require('net');
 
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -247,6 +249,104 @@ function buildRefreshResult(ok, reasonCode, status, host, durationMs, message) {
     };
 }
 
+function createPinnedLookup(addresses) {
+    const entries = (Array.isArray(addresses) ? addresses : [])
+        .map((address) => ({ address, family: net.isIP(address) }))
+        .filter((entry) => entry.family === 4 || entry.family === 6);
+    return (_hostname, lookupOptions, callback) => {
+        const done = typeof lookupOptions === 'function' ? lookupOptions : callback;
+        const opts = typeof lookupOptions === 'object' && lookupOptions !== null ? lookupOptions : {};
+        const requestedFamily = Number(opts.family) || 0;
+        const filtered = requestedFamily === 4 || requestedFamily === 6
+            ? entries.filter((entry) => entry.family === requestedFamily)
+            : entries;
+        if (!filtered.length) {
+            const lookupError = new Error('pinned DNS address unavailable');
+            lookupError.code = 'ENOTFOUND';
+            done(lookupError);
+            return;
+        }
+        if (opts.all) {
+            done(null, filtered.map((entry) => ({ address: entry.address, family: entry.family })));
+            return;
+        }
+        done(null, filtered[0].address, filtered[0].family);
+    };
+}
+
+function performPinnedHttpRequest(parsedUrl, resolvedAddresses, signal, maxBytes) {
+    const transport = parsedUrl.protocol === 'https:' ? https : http;
+    const host = normalizeHostname(parsedUrl.hostname);
+    const requestOptions = {
+        method: 'GET',
+        agent: false,
+        lookup: createPinnedLookup(resolvedAddresses),
+        signal,
+        headers: {
+            Host: parsedUrl.host,
+            Accept: 'text/plain, application/json;q=0.9'
+        }
+    };
+    if (parsedUrl.protocol === 'https:' && host && !net.isIP(host)) {
+        requestOptions.servername = host;
+    }
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const finishResolve = (value) => {
+            if (settled) return;
+            settled = true;
+            resolve(value);
+        };
+        const finishReject = (error) => {
+            if (settled) return;
+            settled = true;
+            reject(error);
+        };
+        const request = transport.request(parsedUrl, requestOptions, (response) => {
+            const limit = Math.max(0, Number(maxBytes) || 0);
+            const chunks = [];
+            let total = 0;
+            let truncated = false;
+            response.on('data', (chunk) => {
+                if (truncated) return;
+                const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                const remaining = limit - total;
+                if (remaining > 0) {
+                    const slice = buffer.length > remaining ? buffer.subarray(0, remaining) : buffer;
+                    chunks.push(slice);
+                    total += slice.length;
+                }
+                if (buffer.length > remaining) {
+                    truncated = true;
+                    response.destroy();
+                    finishResolve({
+                        status: Number(response.statusCode) || 0,
+                        text: Buffer.concat(chunks).toString('utf8')
+                    });
+                }
+            });
+            response.on('end', () => {
+                finishResolve({
+                    status: Number(response.statusCode) || 0,
+                    text: Buffer.concat(chunks).toString('utf8')
+                });
+            });
+            response.on('error', (error) => {
+                if (truncated) {
+                    finishResolve({
+                        status: Number(response.statusCode) || 0,
+                        text: Buffer.concat(chunks).toString('utf8')
+                    });
+                    return;
+                }
+                finishReject(error);
+            });
+        });
+        request.on('error', finishReject);
+        request.end();
+    });
+}
+
 async function refreshProxyIp(rawUrl, options = {}) {
     const startedAt = Date.now();
     const language = options.language || '';
@@ -254,7 +354,8 @@ async function refreshProxyIp(rawUrl, options = {}) {
         ? Number(options.timeoutMs)
         : DEFAULT_TIMEOUT_MS;
     const allowPrivateNetwork = options.allowPrivateNetwork === true;
-    const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
+    const hasCustomFetch = Object.prototype.hasOwnProperty.call(options, 'fetchImpl');
+    const customFetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : null;
     const lookupImpl = typeof options.lookupImpl === 'function'
         ? options.lookupImpl
         : dns.promises.lookup.bind(dns.promises);
@@ -273,42 +374,41 @@ async function refreshProxyIp(rawUrl, options = {}) {
     const host = validation.host;
     const targetUrl = validation.url.href;
 
-    if (!allowPrivateNetwork) {
-        try {
-            const addresses = await resolveHostAddresses(host, lookupImpl);
-            if (!addresses.length) {
-                return buildRefreshResult(
-                    false,
-                    'dns_failed',
-                    0,
-                    host,
-                    Date.now() - startedAt,
-                    localizeMessage(language, `换 IP 失败：域名解析失败（${host}）`, `IP refresh failed: DNS lookup failed (${host})`)
-                );
-            }
-            if (addresses.some((address) => isDisallowedIpAddress(address))) {
-                return buildRefreshResult(
-                    false,
-                    'blocked_address',
-                    0,
-                    host,
-                    Date.now() - startedAt,
-                    localizeMessage(language, `已拦截本地或内网地址（${host}）`, `Local or private network address blocked (${host})`)
-                );
-            }
-        } catch {
-            return buildRefreshResult(
-                false,
-                'dns_failed',
-                0,
-                host,
-                Date.now() - startedAt,
-                localizeMessage(language, `换 IP 失败：域名解析失败（${host}）`, `IP refresh failed: DNS lookup failed (${host})`)
-            );
-        }
+    let resolvedAddresses;
+    try {
+        resolvedAddresses = await resolveHostAddresses(host, lookupImpl);
+    } catch {
+        return buildRefreshResult(
+            false,
+            'dns_failed',
+            0,
+            host,
+            Date.now() - startedAt,
+            localizeMessage(language, `换 IP 失败：域名解析失败（${host}）`, `IP refresh failed: DNS lookup failed (${host})`)
+        );
+    }
+    if (!resolvedAddresses.length) {
+        return buildRefreshResult(
+            false,
+            'dns_failed',
+            0,
+            host,
+            Date.now() - startedAt,
+            localizeMessage(language, `换 IP 失败：域名解析失败（${host}）`, `IP refresh failed: DNS lookup failed (${host})`)
+        );
+    }
+    if (!allowPrivateNetwork && resolvedAddresses.some((address) => isDisallowedIpAddress(address))) {
+        return buildRefreshResult(
+            false,
+            'blocked_address',
+            0,
+            host,
+            Date.now() - startedAt,
+            localizeMessage(language, `已拦截本地或内网地址（${host}）`, `Local or private network address blocked (${host})`)
+        );
     }
 
-    if (typeof fetchImpl !== 'function') {
+    if (hasCustomFetch && !customFetchImpl) {
         return buildRefreshResult(
             false,
             'fetch_unavailable',
@@ -327,16 +427,27 @@ async function refreshProxyIp(rawUrl, options = {}) {
     }, timeoutMs);
 
     try {
-        const response = await fetchImpl(targetUrl, {
-            method: 'GET',
-            redirect: 'manual',
-            signal: controller.signal,
-            headers: {
-                Accept: 'text/plain, application/json;q=0.9'
-            }
-        });
-        const status = Number(response?.status) || 0;
-        await readLimitedResponseText(response, MAXIMUM_RESPONSE_BYTES);
+        let status = 0;
+        if (customFetchImpl) {
+            const response = await customFetchImpl(targetUrl, {
+                method: 'GET',
+                redirect: 'manual',
+                signal: controller.signal,
+                headers: {
+                    Accept: 'text/plain, application/json;q=0.9'
+                }
+            });
+            status = Number(response?.status) || 0;
+            await readLimitedResponseText(response, MAXIMUM_RESPONSE_BYTES);
+        } else {
+            const pinnedResponse = await performPinnedHttpRequest(
+                validation.url,
+                resolvedAddresses,
+                controller.signal,
+                MAXIMUM_RESPONSE_BYTES
+            );
+            status = Number(pinnedResponse?.status) || 0;
+        }
         const durationMs = Date.now() - startedAt;
         if (status >= 300 && status < 400) {
             return buildRefreshResult(
@@ -400,5 +511,6 @@ module.exports = {
     isDisallowedHostname,
     isDisallowedIpAddress,
     readLimitedResponseText,
+    createPinnedLookup,
     refreshProxyIp
 };
