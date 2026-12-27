@@ -3803,7 +3803,7 @@ async function buildTrayMenuTemplate() {
 }
 
 function createFallbackTrayImage() {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><rect width="18" height="18" rx="4" fill="#00E0FF"/><path d="M5 9h8M9 5v8" stroke="#0B1324" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 128 128"><path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z"/><path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z"/><path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3"/><path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3"/></svg>`;
     return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
 }
 
@@ -3876,13 +3876,21 @@ async function resolveTrayIconImage() {
 }
 
 function resolveWindowIconPath() {
-    const candidates = [
-        path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
-        path.join(app.getAppPath(), 'resources', 'logo.ico'),
-        path.join(app.getAppPath(), 'resources', 'icon.ico'),
-        path.join(process.resourcesPath, 'icon.ico'),
-        path.join(__dirname, '..', 'renderer', 'icon.png')
-    ];
+    const candidates = process.platform === 'win32'
+        ? [
+            path.join(app.getAppPath(), 'resources', 'logo.ico'),
+            path.join(app.getAppPath(), 'resources', 'icon.ico'),
+            path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
+            path.join(process.resourcesPath, 'icon.ico'),
+            path.join(__dirname, '..', 'renderer', 'icon.png')
+        ]
+        : [
+            path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
+            path.join(app.getAppPath(), 'resources', 'logo.ico'),
+            path.join(app.getAppPath(), 'resources', 'icon.ico'),
+            path.join(process.resourcesPath, 'icon.ico'),
+            path.join(__dirname, '..', 'renderer', 'icon.png')
+        ];
     for (const candidate of candidates) {
         try {
             if (fs.existsSync(candidate)) return candidate;

@@ -2,9 +2,12 @@
     <header class="titlebar">
         <div class="brand">
             <span class="brand-mark">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6l-7-3Z" />
-                    <path d="m9.2 12 2 2 3.6-3.8" />
+                <svg viewBox="0 0 128 128" width="26" height="26" aria-hidden="true">
+                    <path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z" />
+                    <path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z" />
+                    <path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3" />
+                    <path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+                    <path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3" />
                 </svg>
             </span>
             <span class="brand-name">{{ $t('appBrandName') }}</span>
@@ -203,9 +206,13 @@ onUnmounted(() => {
     width: 26px;
     height: 26px;
     flex: 0 0 26px;
-    color: #FFFFFF;
-    background: var(--accent);
-    border-radius: 8px;
+    background: transparent;
+}
+
+.brand-mark svg {
+    display: block;
+    width: 26px;
+    height: 26px;
 }
 
 .brand-name {

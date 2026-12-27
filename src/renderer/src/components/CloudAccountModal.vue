@@ -6,15 +6,12 @@
                     <div class="cloud-brand-top">
                         <div class="cloud-brand-lockup">
                             <span class="cloud-brand-mark">
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M12 3.6c-4.6 0-8.4 3.8-8.4 8.4v2.2" />
-                                    <path d="M20.4 12c0-4.6-3.8-8.4-8.4-8.4" />
-                                    <path d="M12 6.6c-3 0-5.4 2.4-5.4 5.4v3.6" />
-                                    <path d="M17.4 12c0-3-2.4-5.4-5.4-5.4" />
-                                    <path d="M9.6 12c0-1.3 1.1-2.4 2.4-2.4s2.4 1.1 2.4 2.4v4.6" />
-                                    <path d="M12 12.2v6.3" />
-                                    <path d="M6.7 18.4c.6.9 1.3 1.7 2.1 2.3" />
-                                    <path d="M17.3 17.9c-.5 1-1.1 1.8-1.9 2.5" />
+                                <svg viewBox="0 0 128 128" width="32" height="32" aria-hidden="true">
+                                    <path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z" />
+                                    <path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z" />
+                                    <path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3" />
+                                    <path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+                                    <path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3" />
                                 </svg>
                             </span>
                             <div class="cloud-brand-text">
@@ -235,15 +232,12 @@
                     <div class="cloud-manage-head">
                         <div class="cloud-brand-lockup">
                             <span class="cloud-brand-mark">
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M12 3.6c-4.6 0-8.4 3.8-8.4 8.4v2.2" />
-                                    <path d="M20.4 12c0-4.6-3.8-8.4-8.4-8.4" />
-                                    <path d="M12 6.6c-3 0-5.4 2.4-5.4 5.4v3.6" />
-                                    <path d="M17.4 12c0-3-2.4-5.4-5.4-5.4" />
-                                    <path d="M9.6 12c0-1.3 1.1-2.4 2.4-2.4s2.4 1.1 2.4 2.4v4.6" />
-                                    <path d="M12 12.2v6.3" />
-                                    <path d="M6.7 18.4c.6.9 1.3 1.7 2.1 2.3" />
-                                    <path d="M17.3 17.9c-.5 1-1.1 1.8-1.9 2.5" />
+                                <svg viewBox="0 0 128 128" width="32" height="32" aria-hidden="true">
+                                    <path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z" />
+                                    <path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z" />
+                                    <path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3" />
+                                    <path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+                                    <path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3" />
                                 </svg>
                             </span>
                             <div class="cloud-brand-text">
@@ -1137,21 +1131,15 @@ onUnmounted(() => {
     width: 32px;
     height: 32px;
     flex-shrink: 0;
-    border-radius: 8px;
     display: grid;
     place-items: center;
-    background: #2468F2;
-    box-shadow: 0 6px 14px rgba(36, 104, 242, 0.22);
+    background: transparent;
 }
 
 .cloud-brand-mark svg {
-    width: 19px;
-    height: 19px;
-    fill: none;
-    stroke: #FFFFFF;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    display: block;
+    width: 32px;
+    height: 32px;
 }
 
 .cloud-brand-text {
