@@ -7,6 +7,7 @@ export const useUIStore = defineStore('ui', () => {
     const addModalVisible = ref(false);
     const editModalVisible = ref(false);
     const proxyModalVisible = ref(false);
+    const proxyShopVisible = ref(false);
     const exportModalVisible = ref(false);
     const settingsModalVisible = ref(false);
     const alertModalVisible = ref(false);
@@ -92,6 +93,9 @@ export const useUIStore = defineStore('ui', () => {
         exportModalVisible.value = false;
     };
     const closeExportSelectModal = () => { exportSelectModalVisible.value = false; };
+
+    const openProxyShop = () => { proxyShopVisible.value = true; };
+    const closeProxyShop = () => { proxyShopVisible.value = false; };
 
     const openProxyManager = () => { proxyModalVisible.value = true; };
     const closeProxyManager = () => { proxyModalVisible.value = false; };
@@ -309,6 +313,9 @@ export const useUIStore = defineStore('ui', () => {
         addModalVisible,
         editModalVisible,
         proxyModalVisible,
+        proxyShopVisible,
+        openProxyShop,
+        closeProxyShop,
         exportModalVisible,
         settingsModalVisible,
         alertModalVisible,

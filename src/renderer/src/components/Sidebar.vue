@@ -68,6 +68,19 @@
                     </span>
                     <span class="nav-label">{{ $t('sidebarProxies') }}</span>
                 </button>
+
+                <button
+                    class="nav-item"
+                    :class="{ active: activeNav === 'proxy-shop' }"
+                    type="button"
+                    data-nav="proxy-shop"
+                    :aria-current="activeNav === 'proxy-shop' ? 'page' : undefined"
+                    aria-haspopup="dialog"
+                    @click="uiStore.openProxyShop()"
+                >
+                    <span class="nav-icon"><ShoppingBag :size="18" :stroke-width="1.8" aria-hidden="true" /></span>
+                    <span class="nav-label">{{ $t('shopTitle') }}</span>
+                </button>
             </div>
 
             <div class="nav-group">
@@ -101,6 +114,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import { ShoppingBag } from '@lucide/vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -130,6 +144,7 @@ const applyKernelTag = (snapshot) => {
 
 const activeNav = computed(() => {
     if (uiStore.fingerprintCheckModalVisible) return 'fingerprint-check';
+    if (uiStore.proxyShopVisible) return 'proxy-shop';
     if (uiStore.proxyModalVisible) return 'proxies';
     if (uiStore.settingsModalVisible) return 'settings';
     return 'profiles';
@@ -138,6 +153,7 @@ const activeNav = computed(() => {
 function openWorkspace() {
     uiStore.closeSettings();
     uiStore.closeProxyManager();
+    uiStore.closeProxyShop();
     uiStore.closeFingerprintCheckModal();
     uiStore.closeCloudAccount();
 }

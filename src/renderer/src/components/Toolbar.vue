@@ -540,6 +540,7 @@ function hasOtherActiveModal() {
         uiStore.addModalVisible,
         uiStore.editModalVisible,
         uiStore.proxyModalVisible,
+        uiStore.proxyShopVisible,
         uiStore.exportModalVisible,
         uiStore.settingsModalVisible,
         uiStore.alertModalVisible,

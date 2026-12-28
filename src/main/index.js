@@ -20,6 +20,8 @@ const { allocateLocalProxyPort, isXrayLocalBindFailure } = require('./local-prox
 const { createProfileSync } = require('./profile-sync');
 const { validId } = require('./sync-format');
 const { createCloudAuth, DEFAULT_API_BASE_URL } = require('./cloud-auth');
+const { registerProxyShop } = require('./proxy-shop');
+const { pathToFileURL } = require('node:url');
 const { createProfileRecycleBin } = require('./profile-recycle-bin');
 const {
     createAccountVault,
@@ -4083,6 +4085,16 @@ app.whenReady().then(async () => {
         })
     });
     cloudAuth.init().catch(() => { });
+    const shopRendererUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
+        ? new URL(process.env.ELECTRON_RENDERER_URL).href
+        : pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
+    registerProxyShop({
+        ipcMain, cloudAuth, shell, isPackaged: app.isPackaged,
+        origin: process.env.GEEKEZ_PROXY_SHOP_ORIGIN,
+        demoEnabled: process.env.GEEKEZ_PROXY_SHOP_DEMO === '1',
+        isTrustedSender: event => isTrustedMainWindowEvent(event)
+            && event.senderFrame === mainWindow.webContents.mainFrame && event.senderFrame.url === shopRendererUrl
+    });
     profileRecycleBin.cleanupExpired().then((cleanupResult) => {
         if (cleanupResult && cleanupResult.success === false) {
             console.warn('[RecycleBin] Startup expired cleanup incomplete:', cleanupResult.accountCleanupError || cleanupResult.message || cleanupResult.code);

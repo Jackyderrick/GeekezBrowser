@@ -26,6 +26,7 @@
         <CreateProfileModal :class="{ active: uiStore.addModalVisible }" />
         <EditProfileModal :class="{ active: uiStore.editModalVisible }" />
         <ProxyModal />
+        <ProxyShopModal v-if="uiStore.proxyShopVisible" />
         <SettingsModal :class="{ active: uiStore.settingsModalVisible }" />
         <ExportModal :class="{ active: uiStore.exportModalVisible }" />
         <ExportSelectModal :class="{ active: uiStore.exportSelectModalVisible }" />
@@ -66,6 +67,7 @@ import BatchActionBar from './components/BatchActionBar.vue';
 import CreateProfileModal from './components/CreateProfileModal.vue';
 import EditProfileModal from './components/EditProfileModal.vue';
 import ProxyModal from './components/ProxyModal.vue';
+import ProxyShopModal from './components/ProxyShopModal.vue';
 import ExportModal from './components/ExportModal.vue';
 import ExportSelectModal from './components/ExportSelectModal.vue';
 import PasswordModal from './components/PasswordModal.vue';
