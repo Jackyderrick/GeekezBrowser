@@ -242,6 +242,7 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
             const requestHeaders = { 'Content-Type': 'application/json' };
             if (options.accessToken) requestHeaders.Authorization = `Bearer ${options.accessToken}`;
             const response = await requestFetch(`${persistedState.apiBaseUrl}${requestPath}`, {
+                ...(requestPath.startsWith('/api/proxy-shop/') ? { redirect: 'error' } : {}),
                 method: options.method || 'GET',
                 headers: requestHeaders,
                 body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -727,12 +728,37 @@ function createCloudAuth({ app, safeStorage, ipcMain, shell, broadcast, fetchImp
         });
     };
 
+    const shopRequest = async (path, body) => {
+        const accessToken = await getValidAccessToken();
+        const owner = sessionUser?.id;
+        if (!accessToken) return respondFailure('AUTH_REQUIRED', '请先登录');
+        if (![DEFAULT_API_BASE_URL, 'https://browser-api.ddda.dpdns.org'].includes(persistedState.apiBaseUrl)) {
+            return respondFailure('INVALID_ORIGIN', '云端地址不可用');
+        }
+        const result = await requestApi('/api/proxy-shop/' + path, { accessToken, method: body ? 'POST' : 'GET', body });
+        if (!result.ok || !owner || sessionUser?.id !== owner) return respondFailure(result.error?.code || 'UNAVAILABLE', '代理服务不可用');
+        return respondOk(result.data);
+    };
+
+    const resolveAllocation = async (id) => {
+        if (!/^[\w-]{1,128}$/.test(id)) throw new Error('INVALID_ALLOCATION');
+        const result = await shopRequest('items/' + id);
+        const item = result?.data;
+        if (item?.id !== id || !item.active || !Number.isSafeInteger(item.expiresAt) || item.expiresAt <= Date.now() ||
+            typeof item.proxyUrl !== 'string' || !/^(?:socks5?|https?|vless|vmess|trojan|ss|hysteria2|hy2):\/\//i.test(item.proxyUrl)) {
+            throw new Error('PROXY_UNAVAILABLE');
+        }
+        return item;
+    };
+
     registerAuthHandlers();
 
     return {
         init,
         getState,
         getValidAccessToken,
+        shopRequest,
+        resolveAllocation,
         assertCanCreateProfile,
         assertCanLaunchProfile
     };

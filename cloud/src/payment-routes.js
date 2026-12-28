@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { allocation, fulfill, inventory, reserve } from './proxy-shop.js'
 import { requireAuthenticatedUser } from './auth-middleware.js'
 import { writeAuditLog } from './audit-logger.js'
 import { randomHex } from './crypto-helpers.js'
@@ -395,6 +396,14 @@ const handlePaymentNotify = async (context) => {
   }
 
   const orderNo = String(values.out_trade_no ?? '').trim()
+  if (orderNo.startsWith('PX') && env.PROXY_INTERNAL_AUTH) {
+    try {
+      await fulfill(env, values)
+      return context.text('success')
+    } catch {
+      return context.text('fail', 400)
+    }
+  }
   if (!orderNo.startsWith(ORDER_PREFIX)) {
     return context.text('fail', 404)
   }
@@ -515,6 +524,59 @@ const handlePaymentNotify = async (context) => {
 }
 
 export const paymentRoutes = new Hono()
+
+paymentRoutes.use('/api/proxy-shop/*', requireAuthenticatedUser)
+paymentRoutes.use('/api/proxy-shop/*', async (context, next) => {
+  context.header('Cache-Control', 'no-store')
+  if (!context.env.PROXY_INTERNAL_AUTH) return respondError(context, 'DISABLED', '未启用', 503)
+  await next()
+})
+
+paymentRoutes.post('/api/proxy-shop/orders', async context => {
+  if (!isPaymentConfigured(context.env)) return respondError(context, 'PAYMENT_NOT_CONFIGURED', '未启用', 503)
+  try {
+    const id = await reserve(context.env, context.get('currentUser').id, await readJsonBody(context))
+    return respondSuccess(context, { id, checkoutUrl: new URL('/pay/proxy/' + id, resolvePublicBaseUrl(context.req.raw, context.env)).href })
+  } catch (error) {
+    const code = ['OUT_OF_STOCK', 'OWNER_MISMATCH', 'GRACE_EXPIRED', 'ORDER_CONFLICT'].includes(error.message) ? error.message : 'ORDER_FAILED'
+    return respondError(context, code, '无法下单', 409)
+  }
+})
+
+paymentRoutes.get('/api/proxy-shop/items/:id', async context => {
+  try {
+    return respondSuccess(context, await allocation(context.env, context.get('currentUser').id, context.req.param('id'), true))
+  } catch {
+    return respondError(context, 'UNAVAILABLE', '代理不可用', 403)
+  }
+})
+
+paymentRoutes.get('/api/proxy-shop/state', async context => {
+  const user = context.get('currentUser').id
+  const database = context.env.DB
+  const { results: orders } = await database.prepare(`SELECT id,amount,quantity,days,deadline,
+    CASE WHEN status='pending' AND deadline<=? THEN 'expired' ELSE status END AS status
+    FROM proxy_orders WHERE user_id=? ORDER BY deadline DESC`).bind(Date.now(), user).all()
+  const { results } = await database.prepare(`SELECT DISTINCT allocation_id FROM proxy_allocations a
+    JOIN proxy_orders o ON o.id=a.parent_id WHERE o.user_id=? AND a.status='fulfilled'`).bind(user).all()
+  try {
+    const stock = await inventory(context.env, 'inventory?skuCode=us_res_static')
+    const available = stock.items.find(item => item.skuCode === 'us_res_static' && item.countryCode === 'US')?.availableCount || 0
+    const items = await Promise.all(results.map(row => allocation(context.env, user, row.allocation_id)))
+    return respondSuccess(context, { regions: [{ region: 'US', available }], orders, items })
+  } catch {
+    return respondError(context, 'UNAVAILABLE', '库存不可用', 503)
+  }
+})
+
+paymentRoutes.get('/pay/proxy/:id', async context => {
+  if (!context.env.PROXY_INTERNAL_AUTH || !isPaymentConfigured(context.env)) return context.text('Disabled', 503)
+  const order = await context.env.DB.prepare(`SELECT id AS order_no,user_id,amount AS amount_cents,'美国静态住宅代理' AS offer_name
+    FROM proxy_orders WHERE id=? AND status='pending' AND deadline>?`).bind(context.req.param('id'), Date.now()).first()
+  if (!order) return context.text('Unavailable', 410)
+  const fields = buildEpayFields(context.req.raw, context.env, order)
+  return context.html(renderCheckoutRedirectHtml(resolvePaymentBaseUrl(context.env), fields, order))
+})
 
 paymentRoutes.use('/api/orders', requireAuthenticatedUser)
 paymentRoutes.use('/api/orders/*', requireAuthenticatedUser)
@@ -784,6 +846,10 @@ paymentRoutes.post('/api/payment/notify', handlePaymentNotify)
 
 paymentRoutes.get('/api/payment/return', async (context) => {
   const orderNo = String(context.req.query('order') ?? '').trim()
+  if (orderNo.startsWith('PX') && context.env.PROXY_INTERNAL_AUTH) {
+    context.header('Cache-Control', 'no-store')
+    return context.html(renderStatusHtml('代理订单', '请返回客户端', '请在代理订单中查看支付和交付状态。'))
+  }
   const orderRow = orderNo
     ? await context.env.DB
         .prepare('SELECT status FROM payment_orders WHERE order_no = ?')

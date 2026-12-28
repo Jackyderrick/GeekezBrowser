@@ -2264,6 +2264,7 @@ function normalizeProxyStr(proxyStr) {
 
 function ensureProxyStrValid(proxyStr) {
     const raw = String(proxyStr || '').trim();
+    if (/^managed:\/\/[\w-]{1,128}$/.test(raw)) return;
     if (!raw) {
         throw new Error('代理链接错误：不能为空');
     }
@@ -4206,13 +4207,17 @@ async function waitForLocalPortReady(port, timeoutMs = 1500) {
     return false;
 }
 
-function spawnXrayProcess(configPath, logFd) {
-    const child = spawn(BIN_PATH, ['-c', configPath], {
+function spawnXrayProcess(configPath, logFd, privateConfig = null) {
+    const child = spawn(BIN_PATH, ['-c', privateConfig ? 'stdin:' : configPath], {
         cwd: BIN_DIR,
         env: { ...process.env, 'XRAY_LOCATION_ASSET': RESOURCES_BIN },
-        stdio: ['ignore', logFd, logFd],
+        stdio: privateConfig ? ['pipe', 'ignore', 'ignore'] : ['ignore', logFd, logFd],
         windowsHide: true
     });
+    if (privateConfig) {
+        child.stdin.on('error', () => child.kill());
+        child.stdin.end(JSON.stringify(privateConfig));
+    }
     child.once('error', (error) => {
         console.error(`[Xray Process Error] ${error?.message || error}`);
     });
@@ -5163,6 +5168,72 @@ ipcMain.handle('get-profile-runtime-state', () => ({
     windowSlots: readProfileWindowSlots()
 }));
 ipcMain.handle('get-profiles', async () => { if (!fs.existsSync(PROFILES_FILE)) return []; return fs.readJson(PROFILES_FILE); });
+ipcMain.handle('proxy-shop-state', async () => {
+    const result = await cloudAuth.shopRequest('state');
+    if (!result.ok) return result;
+    const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+    const { orders, regions, items } = result.data;
+    return { ok: true, data: { orders, regions, items: items.map(({ id, region, timezone, expiresAt, active, renewable }) => ({
+        id, region, timezone, expiresAt, active, renewable,
+        uses: profiles.filter(profile => profile.proxyStr === 'managed://' + id).length
+    })) } };
+});
+ipcMain.handle('proxy-shop-order', (_event, input) => cloudAuth.shopRequest('orders', {
+    requestId: input.requestId, days: input.days, quantity: input.quantity, region: input.region, renewId: input.renewId
+}));
+ipcMain.handle('proxy-shop-bind', (_event, input) => runProfileApiTask(async () => {
+    const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
+    const previous = profiles.find(profile => profile.id === input.profileId);
+    if (input.profileId && (!previous || input.confirmed !== true || activeProcesses[input.profileId] || launchingProfiles.has(input.profileId))) {
+        throw new Error('REPLACEMENT_NOT_CONFIRMED');
+    }
+    if (!previous) {
+        const guard = cloudAuth.assertCanCreateProfile(profiles.length);
+        if (!guard.allowed) throw cloudGuardError(guard);
+    }
+    const item = await cloudAuth.resolveAllocation(input.id);
+    const port = await allocateLocalProxyPort();
+    let probe;
+    let exit;
+    try {
+        probe = spawnXrayProcess(null, null, generateXrayConfig(item.proxyUrl, port));
+        if (!await waitForLocalPortReady(port, 2500)) throw new Error();
+        exit = await fetchExitIpSnapshot({
+            apiBaseUrl: DEFAULT_API_BASE_URL,
+            localPort: port,
+            createProxyAgent: createSocksProxyAgent,
+            primaryOnly: true,
+            isSnapshotUsable: snapshot => snapshot?.country === 'US' && isValidTimezoneId(snapshot.timezone)
+        });
+        if (probe.exitCode !== null || item.expiresAt <= Date.now()) throw new Error();
+    } catch {
+        throw new Error('PROXY_UNAVAILABLE');
+    } finally {
+        probe?.kill();
+    }
+    const settings = readSettingsSync();
+    const next = await buildProfileFromInput({
+        name: previous?.name || item.region || 'US',
+        proxyStr: 'managed://' + item.id,
+        changeIpUrl: '',
+        autoRefreshIpOnLaunch: false,
+        timezone: exit.timezone,
+        language: 'en-US'
+    }, profiles.filter(profile => profile !== previous), settings, previous);
+    if (previous) profiles[profiles.indexOf(previous)] = next;
+    else profiles.push(next);
+    const temporary = PROFILES_FILE + '.' + uuidv4() + '.tmp';
+    try {
+        await fs.writeJson(temporary, profiles);
+        if (item.expiresAt <= Date.now() || activeProcesses[next.id] || launchingProfiles.has(next.id)) throw new Error('PROXY_UNAVAILABLE');
+        await fs.rename(temporary, PROFILES_FILE);
+    } finally {
+        await fs.remove(temporary).catch(() => {});
+    }
+    clearAutoIpBaseCache(next.id);
+    notifyUIRefresh();
+    return { id: next.id };
+}));
 ipcMain.handle('update-profile', (event, updatedProfile) => runProfileApiTask(async () => {
     const profiles = fs.existsSync(PROFILES_FILE) ? await fs.readJson(PROFILES_FILE) : [];
     const index = profiles.findIndex(p => p.id === updatedProfile.id);
@@ -6273,6 +6344,8 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     const progressProfileName = profile.name || profileId;
 
     ensureProxyStrValid(profile.proxyStr);
+    const managedId = profile.proxyStr.trim().startsWith('managed://') ? profile.proxyStr.trim().slice(10) : '';
+    if (managedId) profile.fingerprint = { ...profile.fingerprint, timezone: 'auto', language: 'en-US' };
     profile.fingerprint = normalizeFingerprint(profile.fingerprint || {});
     updateLaunchProgress(
         12,
@@ -6323,7 +6396,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     let logFd;
     let browser = null;
     try {
-        if (profile.autoRefreshIpOnLaunch === true && String(profile.changeIpUrl || '').trim()) {
+        if (!managedId && profile.autoRefreshIpOnLaunch === true && String(profile.changeIpUrl || '').trim()) {
             updateLaunchProgress(
                 10,
                 launchLanguage === 'en' ? 'Refreshing exit IP...' : '正在刷新出口 IP...',
@@ -6342,7 +6415,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                     : `启动前自动刷新出口 IP 失败（${hostLabel}，${refreshResult.reasonCode}${statusLabel}）。请检查换 IP 链接后重试。`);
             }
         }
-        const geoApiBaseUrl = cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
+        const geoApiBaseUrl = managedId ? DEFAULT_API_BASE_URL : cloudAuth?.getState?.()?.apiBaseUrl || DEFAULT_API_BASE_URL;
         const formatKernelMegabytes = (bytes) => {
             const value = Number(bytes);
             return Number.isFinite(value) && value > 0 ? (value / (1024 * 1024)).toFixed(1) : '0.0';
@@ -6476,6 +6549,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             });
         } catch (e) { }
 
+        const managed = managedId ? await cloudAuth.resolveAllocation(managedId) : null;
         const shouldLaunchXray = (!useDirectNetwork) || !!activePreProxy;
         let xrayLogPath = null;
         let xrayConfigPath = null;
@@ -6488,9 +6562,9 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 true,
                 { step: 5, profileName: progressProfileName }
             );
-            xrayConfigPath = path.join(profileDir, 'config.json');
+            xrayConfigPath = managed ? null : path.join(profileDir, 'config.json');
             xrayLogPath = path.join(profileDir, 'xray_run.log');
-            const upstreamProxy = useDirectNetwork ? activePreProxy?.url : profile.proxyStr;
+            const upstreamProxy = managed ? managed.proxyUrl : useDirectNetwork ? activePreProxy?.url : profile.proxyStr;
             const chainedPreProxy = useDirectNetwork ? null : finalPreProxyConfig;
             logFd = fs.openSync(xrayLogPath, 'a');
             const preProxyLabel = activePreProxy?.remark || activePreProxy?.name || activePreProxy?.id || '';
@@ -6532,10 +6606,10 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             for (let attempt = 1; attempt <= maxBindAttempts; attempt++) {
                 localPort = await allocateLocalProxyPort();
                 const config = generateXrayConfig(upstreamProxy, localPort, chainedPreProxy, profile.fingerprint);
-                fs.writeJsonSync(xrayConfigPath, config);
+                if (!managed) fs.writeJsonSync(xrayConfigPath, config);
                 const logOffset = fs.fstatSync(logFd).size;
                 xrayLaunchStartedAt = Date.now();
-                xrayProcess = spawnXrayProcess(xrayConfigPath, logFd);
+                xrayProcess = spawnXrayProcess(xrayConfigPath, logFd, managed ? config : null);
 
                 updateLaunchProgress(
                     56,
@@ -6582,7 +6656,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
                 true,
                 { step: 6, profileName: progressProfileName }
             );
-            const proxyUsable = await awaitWithPreProxyPriority(
+            const proxyUsable = managed ? { success: true } : await awaitWithPreProxyPriority(
                 waitForProxyChainReady(
                     localPort,
                     xrayProcess,
@@ -6651,6 +6725,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             );
             try {
                 exitIpSnapshot = await fetchExitIpSnapshot({
+                    primaryOnly: Boolean(managed),
                     apiBaseUrl: geoApiBaseUrl,
                     localPort,
                     createProxyAgent: createSocksProxyAgent,
@@ -6680,6 +6755,9 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
         }
 
+        if (managed && (exitIpSnapshot?.country !== 'US' || !isValidTimezoneId(exitIpSnapshot.timezone))) {
+            throw new Error('EXIT_GEO_UNAVAILABLE');
+        }
         if (exitIpSnapshot) {
             const driftResult = usedCachedExitSnapshot
                 ? { drifted: false, reason: 'cached-snapshot' }
@@ -6869,7 +6947,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
         }
 
         // 6. Custom Launch Arguments (if enabled)
-        if (settings.enableCustomArgs && profile.customArgs) {
+        if (!managed && settings.enableCustomArgs && profile.customArgs) {
             const customArgsList = profile.customArgs
                 .split(/[\n\s]+/)
                 .map(arg => arg.trim())
@@ -6881,7 +6959,7 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             }
         }
 
-        if (launchArgsOverride.length > 0) {
+        if (!managed && launchArgsOverride.length > 0) {
             launchArgs.push(...launchArgsOverride);
             console.log('⚡ API Launch Args Override:', launchArgsOverride.join(' '));
             updateLaunchProgress(
@@ -6929,6 +7007,14 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             env.TZ = profile.fingerprint.timezone;
         }
 
+        if (managed && (managed.expiresAt <= Date.now() || !localPort || !xrayProcess || xrayProcess.exitCode !== null)) {
+            throw new Error('PROXY_UNAVAILABLE');
+        }
+        let startupExpiry;
+        if (managed) {
+            startupExpiry = setTimeout(() => xrayProcess.kill(), Math.min(2147483647, managed.expiresAt - Date.now())).unref();
+            xrayProcess.once('exit', () => clearTimeout(startupExpiry));
+        }
         browser = await puppeteer.launch({
             headless: false,
             executablePath: chromePath,
@@ -7248,6 +7334,8 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             onChange: () => configSync?.schedule()
         });
 
+        clearTimeout(startupExpiry);
+        if (managed && (managed.expiresAt <= Date.now() || xrayProcess.exitCode !== null || xrayProcess.killed)) throw new Error('PROXY_UNAVAILABLE');
         activeProcesses[profileId] = {
             xrayPid: xrayProcess ? xrayProcess.pid : null,
             xrayProcess,
@@ -7262,7 +7350,38 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
             windowIndex: profileWindowIndex,
             applyPageOverrides
         };
-        if (xrayProcess) attachXrayExitRecovery(profileId, xrayProcess);
+        if (managed) {
+            const current = activeProcesses[profileId];
+            const linkDigest = crypto.createHash('sha256').update(managed.proxyUrl).digest('hex');
+            managed.proxyUrl = null;
+            const stopManaged = () => {
+                if (activeProcesses[profileId] !== current || current.stopping) return;
+                current.xrayProcess?.kill();
+                stopRunningProfile(profileId).catch(() => {});
+            };
+            const monitor = () => {
+                if (activeProcesses[profileId] !== current || current.stopping) return;
+                const remaining = managed.expiresAt - Date.now();
+                if (remaining <= 0) return stopManaged();
+                setTimeout(async () => {
+                    if (activeProcesses[profileId] !== current || current.stopping) return;
+                    if (Date.now() >= managed.expiresAt) return stopManaged();
+                    const deadline = setTimeout(stopManaged, Math.min(15000, managed.expiresAt - Date.now())).unref();
+                    try {
+                        const latest = await cloudAuth.resolveAllocation(managedId);
+                        if (crypto.createHash('sha256').update(latest.proxyUrl).digest('hex') !== linkDigest) return stopManaged();
+                        managed.expiresAt = latest.expiresAt;
+                        monitor();
+                    } catch {
+                        stopManaged();
+                    } finally {
+                        clearTimeout(deadline);
+                    }
+                }, Math.min(remaining, 60000)).unref();
+            };
+            current.xrayProcess.once('exit', stopManaged);
+            monitor();
+        } else if (xrayProcess) attachXrayExitRecovery(profileId, xrayProcess);
         launchingProfiles.delete(profileId);
         updateLaunchProgress(
             100,

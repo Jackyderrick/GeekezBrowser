@@ -12,6 +12,7 @@
         </div>
 
         <div class="titlebar-actions">
+            <button type="button" class="sync-pill" @click="openShop">{{ shopText('title') }}</button>
             <button
                 class="sync-pill"
                 :class="'state-' + pillState"
@@ -47,6 +48,13 @@
             </button>
         </div>
     </header>
+    <dialog v-if="cloudAuthStore.isLoggedIn" ref="shopDialog" class="shop-dialog" :aria-label="shopText('market')">
+        <button type="button" class="sync-pill shop-close" @click="shopDialog.close()">{{ shopText('close') }}</button>
+        <p v-if="checkoutFailed" role="alert">{{ shopText('checkoutFailed') }}</p>
+        <ResidentialWorkbench v-if="shopLoaded" :key="cloudAuthStore.state.user?.id" :invoke="ipcService.invoke"
+            :profiles="profileStore.profiles.map(({ id, name }) => ({ id, name }))" :locale="uiStore.lang === 'en' ? 'en' : 'zh'"
+            @checkout="openShopCheckout" @bound="profileStore.loadProfiles()" />
+    </dialog>
 </template>
 
 <script setup>
@@ -55,6 +63,23 @@ import { useUIStore } from '../store/useUIStore';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+
+import ResidentialWorkbench from './residential/ResidentialWorkbench.vue';
+import { translate as shopTranslate } from './residential/messages.mjs';
+import { ipcService } from '../services/ipc.service';
+
+const shopDialog = ref(null);
+const shopLoaded = ref(false);
+const checkoutFailed = ref(false);
+const shopText = key => shopTranslate(uiStore.lang, key);
+function openShop() {
+    if (!cloudAuthStore.isLoggedIn) return uiStore.openCloudAccount();
+    shopLoaded.value = true;
+    shopDialog.value.showModal();
+}
+async function openShopCheckout(url) {
+    checkoutFailed.value = !(await cloudAuthStore.openCheckoutUrl(url)).ok;
+}
 
 const uiStore = useUIStore();
 const cloudAuthStore = useCloudAuthStore();
@@ -173,6 +198,11 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.shop-dialog { width: min(1050px, 94vw); max-height: 90vh; margin: auto; padding: 14px; border: 0; border-radius: 18px; background: #f5f8fb; overflow: auto; }
+.shop-dialog::backdrop { background: #10273f66; }
+.shop-close { float: right; position: sticky; top: 0; z-index: 1; }
+.shop-dialog [role="alert"] { color: #942936; }
+
 .titlebar {
     display: flex;
     align-items: center;

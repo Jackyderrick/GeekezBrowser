@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import workerApp from '../src/index.js'
 import { buildEpaySignature, md5Hex } from '../src/epay-crypto.js'
 import { buildPublicOffers } from '../src/payment-routes.js'
+import { verifyShop } from './verify-proxy-shop.mjs'
 
 const BASE_URL = 'https://api.linqiuscience.com'
 const JWT_SECRET = 'test-jwt-secret-key-for-payment-flow-suite-2026'
@@ -141,6 +142,16 @@ const main = async () => {
   expectValue('free plan has no expiry date', registerRes.json?.data?.entitlement?.expiresAt, null)
   const buyerToken = registerRes.json?.data?.accessToken || ''
   const buyerHeaders = { Authorization: `Bearer ${buyerToken}` }
+  if (process.env.LOCAL_PROXY_HUB) {
+    const { verifyLocalHub } = await import('./verify-local-hub.mjs')
+    database.sqlite.exec('SAVEPOINT local_hub')
+    try {
+      await verifyLocalHub(callWorker, createEnv({ PROXY_INTERNAL_AUTH: crypto.randomUUID() }), buyerHeaders)
+    } finally {
+      database.sqlite.exec('ROLLBACK TO local_hub; RELEASE local_hub')
+    }
+  }
+  await verifyShop(callWorker, createEnv({ PROXY_INTERNAL_AUTH: crypto.randomUUID() }), buyerHeaders)
 
   const bootstrapAdmin = await callWorker('/api/admin/bootstrap', {
     method: 'POST',

@@ -69,6 +69,12 @@
                             <p v-if="!availableProxyNodes.length" class="field-hint">{{ $t('noProxyNodesHint') }}</p>
                         </div>
 
+                        <p v-if="proxyMode === 'managed'" class="field-hint">{{ shopTranslate(uiStore.lang, 'managed') }}</p>
+                        <ResidentialBinding v-if="uiStore.editModalVisible && editingProfile && shopAccount.isLoggedIn"
+                            :key="shopAccount.state.user?.id" :profile-id="editingProfile.id" :invoke="ipcService.invoke"
+                            :profiles="profileStore.profiles.map(({ id, name }) => ({ id, name }))"
+                            :locale="uiStore.lang === 'en' ? 'en' : 'zh'"
+                            @bound="uiStore.closeEditModal(); profileStore.loadProfiles()" />
                         <div class="proxy-aux-row">
                             <div class="form-field" data-field="pre-proxy">
                                 <label class="field-label">{{ $t('preProxySetting') }}</label>
@@ -84,7 +90,7 @@
                                     <button
                                         type="button"
                                         class="outline proxy-test-button"
-                                        :disabled="proxyTestState.testing || proxyMode === 'direct'"
+                                        :disabled="proxyTestState.testing || proxyMode === 'direct' || proxyMode === 'managed'"
                                         data-action="test-proxy-connectivity"
                                         @click="handleTestProxyConnectivity"
                                     >{{ proxyTestState.testing ? $t('proxyUxTesting') : $t('proxyUxTestConnection') }}</button>
@@ -107,7 +113,7 @@
                             >{{ row.text }}</div>
                         </div>
 
-                        <div v-if="proxyMode !== 'direct'" class="form-field change-ip-field" data-field="change-ip-url">
+                        <div v-if="proxyMode !== 'direct' && proxyMode !== 'managed'" class="form-field change-ip-field" data-field="change-ip-url">
                             <label class="field-label">{{ $t('ipRefreshChangeUrlLabel') }}</label>
                             <div class="change-ip-row">
                                 <input v-model="changeIpUrl" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('ipRefreshChangeUrlPlaceholder')">
@@ -273,6 +279,10 @@
 <script setup>
 import { translateWithParams } from '../utils/translateWithParams';
 import { ref, reactive, computed, watch, nextTick } from 'vue';
+import ResidentialBinding from './residential/ResidentialBinding.vue';
+import { translate as shopTranslate } from './residential/messages.mjs';
+import { ipcService } from '../services/ipc.service';
+import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import SearchableSelect from './SearchableSelect.vue';
 import PlatformAccountFields from './PlatformAccountFields.vue';
 import { useUIStore } from '../store/useUIStore';
@@ -287,6 +297,7 @@ import { getBrowserVersionPresetOptions, getWebglProfileOptions, kernelMajorVers
 const browserVersionPresetOptions = computed(() => getBrowserVersionPresetOptions());
 const webglProfileOptions = computed(() => getWebglProfileOptions());
 
+const shopAccount = useCloudAuthStore();
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
@@ -509,6 +520,7 @@ function toBrowserVersionPreset(uaMode, browserType, browserMajorVersion) {
 
 function resolveProxyMode(profile) {
     const rawProxy = String(profile?.proxyStr || '').trim();
+    if (rawProxy.startsWith('managed://')) return { mode: 'managed', customText: '', nodeId: '' };
     if (!rawProxy) return { mode: 'direct', customText: '', nodeId: '' };
     const matchedNode = availableProxyNodes.value.find(node => String(node.url).trim() === rawProxy);
     if (matchedNode) return { mode: 'existing', customText: '', nodeId: matchedNode.id };
@@ -612,6 +624,7 @@ function parseStartupUrls() {
 }
 
 function resolveProxyString() {
+    if (proxyMode.value === 'managed') return editingProfile.value?.proxyStr;
     if (proxyMode.value === 'direct') return '';
     if (proxyMode.value === 'existing') {
         const selectedNode = availableProxyNodes.value.find(node => node.id === selectedProxyNodeId.value);

@@ -117,6 +117,7 @@ const props = defineProps({
 
 const emit = defineEmits(['open-menu', 'bring-to-front']);
 
+import { translate as shopTranslate } from './residential/messages.mjs';
 const uiStore = useUIStore();
 const profileStore = useProfileStore();
 const proxyStore = useProxyStore();
@@ -145,6 +146,10 @@ const bringToFrontLabel = computed(() => {
 
 const proxyDisplay = computed(() => {
     const raw = String(props.profile.proxyStr || '').trim();
+    if (raw.startsWith('managed://')) {
+        const label = shopTranslate(uiStore.lang, 'title');
+        return { proto: 'US', host: label, matched: false, latencyState: 'unmatched', latencyText: '', title: label };
+    }
     if (!raw) {
         return {
             proto: translate('proxyDirectTag'),

@@ -500,7 +500,7 @@ expectTrue('CreateProfileModal includes change-ip-url field', createSource.inclu
 expectTrue('EditProfileModal includes change-ip-url field', editSource.includes('data-field="change-ip-url"'));
 expectTrue('CreateProfileModal includes refresh action button', createSource.includes('data-action="refresh-proxy-ip"') && createSource.includes('handleRefreshProxyIp'));
 expectTrue('EditProfileModal includes refresh action button', editSource.includes('data-action="refresh-proxy-ip"') && editSource.includes('handleRefreshProxyIp'));
-expectTrue('both modals hide change IP controls in direct mode', createSource.includes('v-if="proxyMode !== \'direct\'" class="form-field change-ip-field"') && editSource.includes('v-if="proxyMode !== \'direct\'" class="form-field change-ip-field"'));
+expectTrue('both modals hide change IP controls in direct mode', createSource.includes('v-if="proxyMode !== \'direct\'" class="form-field change-ip-field"') && editSource.includes('v-if="proxyMode !== \'direct\' && proxyMode !== \'managed\'" class="form-field change-ip-field"'));
 expectTrue('both modals include auto refresh checkbox', createSource.includes('v-model="autoRefreshIpOnLaunch"') && editSource.includes('v-model="autoRefreshIpOnLaunch"'));
 expectTrue('batch import modal uses parseBatchImportText', modalSource.includes('parseBatchImportText'));
 expectTrue('batch import modal uses cloudGuard quota resolution', modalSource.includes('resolveQuotaPrompt') && modalSource.includes('PROFILE_LIMIT_EXCEEDED'));

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- 2026-12-28，`feat/proxy-purchase` 基于 `d8739e8` 完成代理购买全链路收口验收（云端、主进程、Preload、独享家宽 UI 及测试共 26 个改动/新增文件，未提交、未部署）。清理残留 `.wrangler` 后工作区仅含正式业务与测试变更。独立离线构建、前端 28 项、安全 207+64 项、桌面 189 项、云端全套回归（含 `127.0.0.1:8788` 本地库存联调与隔离 D1）及替换失败回退实测全部通过。下列主线发布状态仅指 `main` 分支。
+
 - **最后更新**：2026-12-28，完成 05 旋翼指纹核与 Xray 26.12.22 离线打包。
 - **当前分支 / 基线**：`main`，回滚基线 `f764720`。回滚命令为 `git revert --no-edit f764720..HEAD`。
 - **依赖状态**：构建使用离线依赖和 FP Core 148。Xray 26.12.22 已同步至主仓的 `resources/bin/` 与 `resources/bin/win32-x64/`。两份二进制均由 Git 忽略，回滚代码不会回滚本地资产。
@@ -13,6 +15,8 @@
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
+
+- 代理购买上线前须解决三项待确认风险：（1）`cloud/src/proxy-shop.js` 当前硬编码 `http://127.0.0.1:8788/internal/`，生产部署前须改为 Service Binding 或受控环境变量；（2）仍需在真机 Electron 桌面窗口复核运行中到期断开、换链后重启及 `Header.vue` 弹窗重开状态（`checkoutFailed` 重置）；（3）远端 D1 迁移 `0006_proxy_shop.sql`、`PROXY_INTERNAL_AUTH` Secret 与 Worker 尚未部署，代码尚未提交。待补货暂用脱敏错误日志告警和同单回调重试；库存契约仅返回美国总量。
 
 - [ ] 等待主人验收 05 图标与未签名安装包。
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
@@ -68,6 +72,17 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-28 | Antigravity 代理购买收口验收（feat/proxy-purchase）
+- **变更清单（26 文件，未提交）**：修改 12 文件（`HANDOFF.md`、`cloud/src/payment-routes.js`、`cloud/test/payment-flow.mjs`、`scripts/verify-batch-import-ip-refresh.mjs`、`src/main/cloud-auth.js`、`src/main/index.js`、`src/main/ip-consistency.js`、`src/main/utils.js`、`src/preload/index.js`、`src/renderer/src/components/EditProfileModal.vue`、`Header.vue`、`ProfileCard.vue`）；新增 14 文件（`cloud/migrations/0006_proxy_shop.sql`、`cloud/src/proxy-shop.js`、`cloud/test/verify-local-hub.mjs`、`verify-proxy-shop.mjs`、`scripts/verify-proxy-shop-xray.mjs`、`src/renderer/src/components/residential/` 下 9 文件）。已清理根目录残留 `.wrangler`，零临时垃圾文件。
+- **合规与派单核查**：26/26 文件 UTF-8 无 BOM、新增零注释、零硬编码凭据/XSS、无新增 `src/main/*.js`（`electron.vite.config.js` 无需新增入口）、根目录 `package*.json` 零改动；`messages.mjs` 中英 95 键与占位符完全对称。`cdx-use status` 为 `official`；`pirten-dispatch.ps1 -DryRun` 通过且无锁文件，已核对相对 `pirten-dispatch-9ee58843f014.ps1.bak` 的 rollout 单次 `last_token_usage` 与 `Process.Handle` 修复及 3 份备份完整；`20261228-182728` 两轮同会话 `01a2bc30-dec7-7cc2-8a3a-20c0a97a70a3`（42+10=52 事件，0 错误，0B stderr，rollout 峰值输入 71,364）。
+- **全量回归与回退实测**：前端单测 28/28、`verify-sec-preload-fp` 207 项（100 通道）、`verify-sec-net-boundaries` 64 项、`verify-batch-import-ip-refresh` 189/189；`LOCAL_PROXY_HUB=E:/residential-proxy-hub`（`127.0.0.1:8788`）下 `payment-flow` 93/93 + `verifyLocalHub` + `verifyShop` 全过；`test:payment-lifecycle` 233/233、`test:ip-geo` 37/37、`test:kernel` 62/62；隔离 D1（`0001`–`0006`）下 `auth-flow` 39/39、`sync-admin-flow` 38/38、`concurrency-security` 34/34 全过并已清理临时库与 `.dev.vars`。补跑替换失败回退实测：主进程 `proxy-shop-bind` 4 条失败路径（未确认、运行中、探活失败、落盘前过期）均保原 `profiles.json` 哈希零变更且清 `.tmp`；实跑 `127.0.0.1:8788` Hub 无库存换链返 409 `OUT_OF_STOCK` 且原分配保持 `active` 与原链接/到期时间。独立离线副本复用 `F:\Projects\geekez\node_modules` 构建 `electron-vite build` 通过（`main` 31 文件 / `preload` 1 文件 / `renderer` 4 文件 1937 模块）。
+- **待确认风险**：`cloud/src/proxy-shop.js` 仍硬编码 `http://127.0.0.1:8788/internal/`（生产部署前阻断项）；Electron 真机窗口运行中到期断开/换链重启/弹窗重开状态未实测；尚未 commit/部署。
+
+### 2026-12-28 | Codex 代理购买本地核心
+- 本地迁移 0006、订单和库存适配、易支付回调、托管代理 IPC 和 Xray 内存配置。未部署。两项独立前端任务均在首轮收到 HTTP 400，未产出 UI。
+- 指定 LOCAL_PROXY_HUB 为库存仓库目录后运行 node cloud/test/payment-flow.mjs。测试在 127.0.0.1:8788 临时启动真实库存 Worker，使用隔离 D1 和模拟支付。部分释放、并发回调、归属、换链、过期禁返、三天续费及缺货补发通过。
+- 支付 93 项、生命周期 233 项、预加载 207 项通过。FP Core 148 与 Xray 26.12.22 隔离回环和停止后阻断通过。根目录缺 electron-vite，独立副本复用离线依赖构建通过。托管环境替换会清除旧换 IP 设置。启动期间增加到期断开保护。
+
 ### 2026-12-28 | Codex 完成 05 旋翼指纹核
 - 更新桌面磁贴、顶栏、云账号、favicon 与托盘兜底。版本仍为 1.8.7。已实跑验证两处 Xray 26.12.22。安装包与主仓备份哈希一致。
 - 离线构建、桌面回归、安全测试通过。工作树临时目录曾触发测试联接 EEXIST，独立临时目录复测通过。ASAR 共 122 包，必需依赖缺失 0。主程序与安装包均嵌入新图标 7 帧。
@@ -81,12 +96,3 @@
 - **完成内容**：在 `release-1.8.7` 提交 v1.8.7 版本号与 2 号 Logo 全套图标变更（`bcf8994`，9 文件），将 `e3550cb`（`api.linqiuscience.com` 双域与默认 API 切换）、`392b330`（可信域收银兼容）、`a4cf754`（8 项安全与指纹加固及 3 套验证脚本）与 `bcf8994` 以 fast-forward 合入 `main`，更新 `HANDOFF.md` 并推送 `origin/main`。已将验收安装包备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），并清理已合入的 `release-1.8.7`、`feat-domain-linqiuscience` 工作树与本地分支（保留官网相关 `feat-official-website` 与 `web-v2-*` 工作树不动）。
 - **验证情况**：9 个图标与版本文件 UTF-8 无 BOM、新增零注释；`HANDOFF.md` UTF-8 无 BOM、零凭据；`main` 与 `origin/main` 指向一致；备份安装包大小与 SHA-256 严格一致；`profiles.json` SHA-256 零漂移（`FA2E7C6C...05908282`）；未推送 `upstream`，未执行 `npm install`，未触碰 v2rayN 与 `%APPDATA%\geekez-browser`。
 - **交接说明**：v1.8.7 回滚基线为 `caab097`（一键回滚：`git reset --hard caab097`）；远端后端已处于 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`（D1 `0001`–`0005` + 双域 + 易支付 3 Secret）。
-
-### 2026-12-27 | Codex 完成 Item 28 支付域名兼容修复
-
-订单链接跟随可信请求域。支付回调优先使用 PUBLIC_BASE_URL。生产验收限只读请求，发布版本见 Orca 回执。
-
-### 2026-12-27 | CodeBuddy → 结单（v1.8.5 与 v1.8.6 合入 main、推送 origin/main 与工作树/分支清理）
-- **完成内容**：将 `release-1.8.6`（`5b47dc7`、`d1a548c`、`79f52b7`、`7a1e42a`、`f8cd93b`、`59a5bdf`，44 文件）fast-forward 合入 `main` 并推送 `origin/main`。交付 v1.8.5（环境回收站与彻底清理、批量导入环境、代理 IP 刷新、Guard 人工输入模拟、免费档定价元数据）与 v1.8.6（2FA 账号保险库、窗口网格管理、Guard 弹窗 2FA 联动、Windows 窗口置前修复）。两版安装包已备份至 `GeekezBrowser/dist/`：v1.8.5（291,481,854 字节，SHA-256 `3179FF3407969D27AC9BBDDF72C624D8341CFB2481B7C133B57DDC400A34833E`）与 v1.8.6（291,307,723 字节，SHA-256 `E374AF9261DA728234D0E06C591300BB9CE5393B0238380A79B9748E9AFEAA1C`）。8 个临时工作树与本地分支已清理。
-- **验证情况**：`main` 与 `origin/main` 指向一致；`HANDOFF.md` 为 UTF-8 无 BOM；备份安装包 SHA-256 与验收值一致；`profiles.json` SHA-256 操作前后零漂移；未执行 `npm install`、`wrangler deploy`、`wrangler d1`，未触碰云端与本机安装客户端。
-- **交接说明**：远端 D1 仍未应用 `0004` 与 `0005`，易支付 3 个 Secret 仍未写入；回滚基线为 `77e4207`。

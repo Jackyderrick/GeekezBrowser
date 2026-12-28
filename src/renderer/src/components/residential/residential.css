@@ -1,0 +1,56 @@
+.residential {
+  font: 14px/1.6 system-ui, sans-serif;
+  color: #4a6076;
+  color-scheme: light;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.residential, .residential * { box-sizing: border-box; min-width: 0; }
+h1, h2, h3, strong { color: #152c43; font-weight: 650; }
+h1, h2, h3 { margin: 0; line-height: 1.35; }
+h1 { font-size: 26px; }
+h2 { font-size: 19px; }
+h3 { font-size: 16px; }
+p { margin: 10px 0; }
+button, select, input {
+  font: inherit;
+  color: #203c56;
+  border: 1px solid #b7c7d5;
+  background: white;
+  border-radius: 8px;
+  min-height: 40px;
+  max-width: 100%;
+}
+button { cursor: pointer; font-weight: 600; padding: 8px 14px; }
+button:hover:enabled { background: #eff5f9; border-color: #6b889f; }
+button.primary { background: #11685e; color: white; border-color: transparent; }
+button.primary:hover:enabled { background: #095147; }
+button.danger { background: #a32a34; color: white; border-color: transparent; }
+button.danger:hover:enabled { background: #841b26; }
+:disabled { cursor: not-allowed; opacity: .6; }
+:focus-visible { outline: 3px solid #226fcb; outline-offset: 3px; }
+.split, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.split { justify-content: space-between; }
+.actions { justify-content: flex-end; gap: 8px; }
+dialog {
+  border: 1px solid #d6e1eb;
+  border-radius: 16px;
+  padding: clamp(16px, 4vw, 26px);
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  background: #fff;
+  box-shadow: 0 16px 60px #12294235;
+}
+dialog::backdrop { background: #10273f66; }
+dialog .actions { margin-top: 22px; }
+.field, .summary { display: grid; gap: 6px; margin: 16px 0; }
+.field { color: #253e56; font-weight: 600; }
+.field span { font-weight: 400; color: #52667a; }
+.field select, .field input { width: 100%; padding: 6px 10px; font-weight: 400; }
+input[aria-invalid="true"] { border-color: #a22a34; }
+.notice, .summary, .warning, [role="alert"] { padding: 12px 14px; border-radius: 9px; }
+.summary { background: #f2f6fa; }
+.notice { background: #e0f4ee; color: #0b594c; }
+.warning { background: #fff3d6; color: #80420d; }
+[role="alert"] { background: #fff0f0; color: #932938; }
