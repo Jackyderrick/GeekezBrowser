@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>资源管理 · 代理商城 · 设计效果图 / 示意</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="shop.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="M3 9h18M9 9v11"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 7h14l1.3 12c.1 1.1-.7 2-1.8 2h-13c-1 0-1.9-.9-1.8-2L5 7Z"/><path d="M8.5 9V6a3.5 3.5 0 1 1 7 0v3"/></symbol>
+    <symbol id="i-orders" viewBox="0 0 24 24"><path d="M5 21V3l3 1.6L12 3l4 1.6L19 3v18l-3-1.6-4 1.6-4-1.6L5 21ZM9 9h6m-6 5h4"/></symbol>
+    <symbol id="i-assets" viewBox="0 0 24 24"><path d="M2.5 7 12 2.5 21.5 7 12 11.5ZM2.5 12l9.5 4.5 9.5-4.5M2.5 17l9.5 4.5 9.5-4.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5a4 4 0 0 1 0-5.7l5-5a4 4 0 0 1 5.7 5.7l-1.9 1.9M14.5 9.5a4 4 0 0 1 0 5.7l-5 5a4 4 0 0 1-5.7-5.7l1.9-1.9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10A8 8 0 0 0 6.2 6.5L4 9m0-5v5h5m-5 5a8 8 0 0 0 13.8 3.5L20 15m0 5v-5h-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5c4 2.4 6 2.8 8 3.2v6.2c0 4.1-2.8 7.2-8 9.6-5.2-2.4-8-5.5-8-9.6V5.7c2-.4 4-.8 8-3.2Z"/><path d="m8.7 12 2.4 2.3 4.3-4.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3.5 9V6a2.5 2.5 0 0 1 2.5-2.5h3m6 0h3a2.5 2.5 0 0 1 2.5 2.5v3m0 6v3a2.5 2.5 0 0 1-2.5 2.5h-3m-6 0H6A2.5 2.5 0 0 1 3.5 18v-3M7 12h10"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><rect x="3" y="15" width="7" height="5" rx="1"/><rect x="14" y="15" width="7" height="5" rx="1"/><path d="M6.5 15v-5h11v5M12 10V4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M9.5 3.1h5l.7 2.5 2.2 1.2 2.3-.6 2.3 4.1-1.9 1.8v2.2l1.4 1.6-2.4 4-2.5-.7-2.1 1-1 1.8h-3l-1-1.8-2.1-1-2.5.7-2.4-4 1.4-1.6v-2.2L2 10.3l2.3-4.1 2.3.6 2.2-1.2Z" transform="translate(1.2 .75) scale(.9)"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-6.4 9A1.3 1.3 0 0 0 5 21h14a1.3 1.3 0 0 0 1.4-2L14 10V3M7.5 14h9"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.2" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5m-9 0L21 3m-8 0h8v8"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13.5" rx="2"/><path d="M8 21h8m-4-3.5V21"/></symbol>
+  </svg>
+  <header class="window">
+    <strong><svg class="icon" aria-hidden="true"><use href="#i-workspace"/></svg>浏览器工作台</strong>
+    <div class="breadcrumb">资源管理 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>代理商城</span></div>
+    <span class="stamp"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>设计效果图 / 示意</span>
+    <div class="window-controls"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></div>
+  </header>
+  <div class="desktop">
+    <aside>
+      <h3>环境管理</h3>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-assets"/></svg>环境管理<small>3</small></div>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>指纹检测</div>
+      <h3>资源管理</h3>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>代理管理</div>
+      <a class="current" href="#buy"><svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg>代理商城</a>
+      <h3>系统设置</h3>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>全局设置</div>
+      <p class="offline"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>本地演示</p>
+    </aside>
+    <div class="workspace">
+      <main>
+        <header class="shop-title">
+          <span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg></span><h1>代理商城</h1>
+          <span class="badge amber"><span class="normal-mode">本地演示</span><span class="test-mode">本机测试</span></span>
+          <small>更新于 <span class="time-before">14:28:00</span><span class="time-after">14:32:00</span></small>
+          <span class="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>刷新<span class="order-only">支付结果</span></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        </header>
+        <nav>
+          <a href="#buy"><svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg>选购套餐</a>
+          <a href="#orders"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg>历史订单<b><span class="time-before">3</span><span class="time-after">4</span></b></a>
+          <a href="#assets"><svg class="icon" aria-hidden="true"><use href="#i-assets"/></svg>已购项<b>3</b></a>
+          <a href="#links"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>模拟关联</a>
+        </nav>
+        <section class="page" id="buy">
+          <div class="product">
+            <div class="eyebrow"><span class="flag"></span><span class="purchase">新购 · 按条计费</span><span class="renewal">单条续费</span></div>
+            <h2>美国静态住宅独享 IP</h2>
+            <div class="product-note purchase"><span class="stock"><i></i>可购 128 条</span><em></em><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>下单后预留库存 15 分钟</div>
+            <div class="product-note renewal">续费资产 <code>US-DEMO-016</code><em></em><a href="#assets">取消续费</a></div>
+            <img src="residence.svg" alt="静态住宅 IP 概念插画">
+          </div>
+          <div class="plans">
+            <h3>选择时长</h3>
+            <div class="options">
+              <div class="plan">
+                <div>30 天<span class="indicator"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></div>
+                <strong><span>¥</span>60</strong><small>/ 条</small>
+              </div>
+              <div class="plan">
+                <div>90 天<span class="indicator"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></div>
+                <strong><span>¥</span>150</strong><small>/ 条</small>
+              </div>
+              <div class="plan">
+                <div>365 天<span class="indicator"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></div>
+                <strong><span>¥</span>500</strong><small>/ 条</small>
+              </div>
+            </div>
+          </div>
+          <div class="quantity">
+            <h3>购买数量</h3>
+            <div class="purchase"><small>每单 1–20 条</small><span class="stepper"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><strong>2</strong><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></span></div>
+            <div class="renewal"><small>续费仅限当前 1 条</small><span class="stepper locked"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><strong>1</strong><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></span></div>
+          </div>
+          <div class="summary purchase">
+            <span>合计</span><strong><span>¥</span>300.00</strong><small>¥150.00 × 2 条</small>
+            <a href="#confirm" class="button primary">核对订单 <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></a>
+          </div>
+          <div class="summary renewal" id="renew">
+            <span>合计</span><strong><span>¥</span>60.00</strong><small>¥60.00 × 1 条</small>
+            <a href="#review-renew" class="button primary">核对续费 <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></a>
+          </div>
+        </section>
+        <section class="page records" id="orders">
+          <div class="list-title">
+            <h2>历史订单</h2>
+            <p>付款后请刷新支付结果。订单完成后，可在已购项中查看已履约的资源。</p>
+          </div>
+          <div class="ledger">
+            <div class="head row"><span>商品及订单号</span><span>套餐 / 下单时间</span><span>订单金额</span><span>订单状态</span><span>操作</span></div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg></span><div>美国静态住宅独享 IP<code>PXDEMO122804</code></div></div>
+              <div>90 天 × 2 条<small>2026-12-28 14:30</small></div>
+              <strong>¥300.00</strong>
+              <div><span class="badge amber"><i></i>待付款</span><small>剩余 13:00</small></div>
+              <a href="#checkout" class="button primary">进入收银台 <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></a>
+            </div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg></span><div>美国静态住宅独享 IP<code>PXDEMO122003</code></div></div>
+              <div>30 天 × 1 条<small>2026-12-20 11:20</small></div>
+              <strong>¥60.00</strong>
+              <div><span class="badge mint"><i></i>已完成</span></div>
+              <a href="#assets" class="button">查看已购项</a>
+            </div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg></span><div>美国静态住宅独享 IP<code>PXDEMO120202</code></div></div>
+              <div>90 天 × 2 条<small>2026-12-02 09:15</small></div>
+              <strong>¥300.00</strong>
+              <div><span class="badge mint"><i></i>已完成</span></div>
+              <a href="#assets" class="button">查看已购项</a>
+            </div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg></span><div>美国静态住宅独享 IP<code>PXDEMO112501</code></div></div>
+              <div>365 天 × 1 条<small>2026-11-25 17:48</small></div>
+              <strong>¥500.00</strong>
+              <div><span class="badge gray"><i></i>已过期</span></div>
+              <small>已释放库存</small>
+            </div>
+          </div>
+        </section>
+        <section class="page records" id="assets">
+          <div class="list-title">
+            <h2>已购项</h2>
+            <p>每条独享 IP 对应一个资产编号。续费仅延长所选资产的有效期。</p>
+            <a class="button" href="#links"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>关联环境 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+          <div class="ledger">
+            <div class="head row"><span>商品及资产编号</span><span>状态</span><span>到期时间</span><span>环境关联</span><span>操作</span></div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg></span><div>美国静态住宅独享 IP<code>US-DEMO-016</code></div></div>
+              <div><span class="badge mint"><i></i>有效</span></div>
+              <div>2027-01-19 11:21</div>
+              <div>模拟环境 01<small>使用数 1</small></div>
+              <a class="button" href="#renew"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>单条续费</a>
+            </div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg></span><div>美国静态住宅独享 IP<code>US-DEMO-015</code></div></div>
+              <div><span class="badge mint"><i></i>有效</span></div>
+              <div>2027-03-02 09:16</div>
+              <div>未关联<small>使用数 0</small></div>
+              <span class="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>单条续费</span>
+            </div>
+            <div class="row">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg></span><div>美国静态住宅独享 IP<code>US-DEMO-014</code></div></div>
+              <div><span class="badge mint"><i></i>有效</span></div>
+              <div>2027-03-02 09:16</div>
+              <div>未关联<small>使用数 0</small></div>
+              <span class="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>单条续费</span>
+            </div>
+          </div>
+          <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>仅展示合成资产编号。此处不会显示或保存代理地址。</p>
+        </section>
+        <section class="page records" id="links">
+          <div class="list-title">
+            <h2>关联环境</h2>
+            <p>仅关联模拟环境和资产 ID。关闭演示进程后清空关联。</p>
+          </div>
+          <div class="ledger">
+            <div class="head row"><span>模拟环境</span><span>当前关联</span><span>选择已购项</span><span>操作</span></div>
+            <div class="row unchanged">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-screen"/></svg></span>模拟环境 01</div>
+              <div class="association">US-DEMO-016</div>
+              <span class="field">US-DEMO-016<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <span class="button disabled">更改</span>
+            </div>
+            <div class="row selected">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-screen"/></svg></span>模拟环境 02</div>
+              <div class="association">未关联</div>
+              <span class="field">US-DEMO-015<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <a class="button primary" href="#change-link">更改</a>
+            </div>
+            <div class="row running">
+              <div class="item"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-screen"/></svg></span>模拟环境 03</div>
+              <div class="association"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>运行中，禁止修改</div>
+              <span class="field">未关联<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <span class="button disabled">更改</span>
+            </div>
+          </div>
+          <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>请先停止正在运行的环境，再更改关联。</p>
+        </section>
+        <footer><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>合成库存与示例价格。仅模拟支付和交付，不扣款，不更改网络或浏览器指纹。</footer>
+      </main>
+    </div>
+  </div>
+  <section class="veil" id="confirm">
+    <div class="dialog">
+      <header><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg></span><h2>核对订单</h2><a href="#buy" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></a></header>
+      <div class="receipt">
+        <div class="item"><span class="flag"></span>美国静态住宅独享 IP</div>
+        <div>购买类型<strong>新购 · 按条计费</strong></div>
+        <div>套餐与数量<strong>90 天 × 2 条</strong></div>
+        <div>单价<strong>¥150.00 / 条</strong></div>
+        <div class="total">合计<strong>¥300.00</strong></div>
+      </div>
+      <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>确认后将创建待付款订单，并预留库存 15 分钟。请从历史订单进入模拟收银台。</p>
+      <div class="actions"><a class="button" href="#buy">取消</a><a class="button primary" href="#orders">确认下单</a></div>
+    </div>
+  </section>
+  <section class="veil" id="checkout">
+    <div class="dialog">
+      <header><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></span><h2>进入收银台</h2><a href="#orders" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></a></header>
+      <div class="guard"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>受限收银台 <em></em> 本机测试 · 不会扣款</div>
+      <div class="receipt">
+        <div class="item"><span class="flag"></span>美国静态住宅独享 IP</div>
+        <div>订单号<code>PXDEMO122804</code></div>
+        <div>套餐与数量<strong>90 天 × 2 条</strong></div>
+        <div>剩余付款时间<strong class="timer">13:00</strong></div>
+        <div class="total">合计<strong>¥300.00</strong></div>
+      </div>
+      <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>仅允许打开本机同源的订单收银页。返回历史订单后，请刷新支付结果。</p>
+      <div class="actions"><a class="button" href="#orders">取消</a><span class="button primary">打开测试收银台<svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></span></div>
+    </div>
+  </section>
+  <section class="veil" id="review-renew">
+    <div class="dialog">
+      <header><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></span><h2>核对续费</h2><a href="#renew" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></a></header>
+      <div class="receipt">
+        <div class="item"><span class="flag"></span>美国静态住宅独享 IP</div>
+        <div>续费资产<code>US-DEMO-016</code></div>
+        <div>套餐与数量<strong>30 天 × 1 条</strong></div>
+        <div>单价<strong>¥60.00 / 条</strong></div>
+        <div class="total">合计<strong>¥60.00</strong></div>
+      </div>
+      <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>本次续费仅适用于所选资产。确认后将创建待付款订单。</p>
+      <div class="actions"><a class="button" href="#renew">取消</a><span class="button primary">确认下单</span></div>
+    </div>
+  </section>
+  <section class="veil" id="change-link">
+    <div class="dialog">
+      <header><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></span><h2>确认关联</h2><a href="#links" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></a></header>
+      <div class="receipt">
+        <div class="item"><svg class="icon" aria-hidden="true"><use href="#i-screen"/></svg>模拟环境 02</div>
+        <div>当前关联<strong>未关联</strong></div>
+        <div>关联资产<code>US-DEMO-015</code></div>
+      </div>
+      <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>仅关联模拟环境和资产 ID。关闭演示进程后清空关联。</p>
+      <div class="actions"><a class="button" href="#links">取消</a><span class="button primary">确认更改</span></div>
+    </div>
+  </section>
+</body>
+</html>

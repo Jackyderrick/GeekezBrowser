@@ -4,7 +4,8 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-28。`jixu/shop-v1` 基于 `main` 的 `d8739e8`。四方本地第一版集成已完成。未合并到 `main`。未推送、部署或扣款。
+- **最后更新**：2026-12-28。`jixu/shop-mockups` 基于 `jixu/shop-v1` 的 `152db2d`。已新增独立的代理商城高保真设计稿和 13 张 PNG。未合并、未推送、未部署，未触碰现有业务代码。
+- **设计稿验证**：使用本机 Chrome 150 重新渲染通过。全部图片检查了尺寸、示意标识、页面溢出和目录外请求。根 `package-lock.json` 的接手前改动仍保留，未暂存。
 - **验收目标**：后台补充 2 条合成库存。桌面注册测试账户并批购 2 条 90 天商品。收银回调重放后只产生 2 条分配。单条续费 30 天后只延长该分配。后台重载显示 2 条激活、0 条可用。
 - **验证结果**：上述路径已用 Chrome、编译后的 Vue 与 preload、本机 Worker、内存 SQLite 和持久化临时库存跑通。测试替代 Electron 传输及外部浏览器打开动作。网关表单在本地拦截。所有通知均验签。
 
@@ -52,6 +53,23 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
+
+## 设计效果图交接
+
+- `design/proxy-shop-mockups/png/01-shop.png`：桌面端代理商城首页，1440×900。
+- `design/proxy-shop-mockups/png/02-confirm-order.png`：下单确认弹层，1440×900。
+- `design/proxy-shop-mockups/png/03-orders.png`：历史订单，1440×900。
+- `design/proxy-shop-mockups/png/04-checkout.png`：受限本机测试收银台，1440×900。
+- `design/proxy-shop-mockups/png/05-purchases.png`：已购项与单条续费，1440×900。
+- `design/proxy-shop-mockups/png/06-renew.png`：单条续费选购状态，1440×900。
+- `design/proxy-shop-mockups/png/07-confirm-renew.png`：续费确认弹层，1440×900。
+- `design/proxy-shop-mockups/png/08-link.png`：模拟环境关联，1440×900。
+- `design/proxy-shop-mockups/png/09-confirm-link.png`：关联确认弹层，1440×900。
+- `design/proxy-shop-mockups/png/10-inventory.png`：库存管理后台总览，1440×900。
+- `design/proxy-shop-mockups/png/11-add-stock.png`：新增库存表单，1440×900。
+- `design/proxy-shop-mockups/png/12-confirm-stock.png`：新增库存确认，1440×900。
+- `design/proxy-shop-mockups/png/13-showcase.png`：对外展示主视觉，1920×1080。
+- 复现命令：`node design/proxy-shop-mockups/capture.mjs`。核对命令：`node design/proxy-shop-mockups/capture.mjs --check`。详细说明见 `design/proxy-shop-mockups/README.md`。
 
 - [ ] 第一条指令在仓库根执行 `npm run build && node --test scripts/proxy-shop/integrated.test.mjs`。使用已有 Node.js 24、项目依赖和 Chrome。旧临时库存目录仅用于接手时的基线复测。集成后不要设置 `INVENTORY_SERVICE_DIR`。
 - [ ] 等待本地验收。保留四方分支，不合并、不推送、不部署。以下为主线历史待办。
@@ -110,6 +128,11 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-28 | Codex 完成代理商城高保真设计稿
+- 新增 `design/proxy-shop-mockups/`。包含商城首页、订单确认、历史订单、受限收银台、已购项、单条续费、模拟关联、库存后台、新增库存和宣传主视觉。
+- 生成 13 张合成数据 PNG。桌面画面为 1440×900。宣传主视觉为 1920×1080。使用本机 Chrome 150 通过 `capture.mjs` 导出和逐字节核对。
+- 设计稿不请求真实支付、库存或供应商服务。根 `package-lock.json` 改动未暂存。
+
 ### 2026-12-28 | Codex 完成代理商城本地四方集成
 
 订单 `629a5bb`、库存 `bdf0ab8`、后台 `4d85668`、桌面 `e73a93a` 已串联。`a78d1f5` 统一收银路径、后台目录、续费幂等和重试处理。构建、支付回归及四方离线流程通过。未触碰生产服务。
@@ -127,7 +150,3 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 - **完成内容**：在 `release-1.8.7` 提交 v1.8.7 版本号与 2 号 Logo 全套图标变更（`bcf8994`，9 文件），将 `e3550cb`（`api.linqiuscience.com` 双域与默认 API 切换）、`392b330`（可信域收银兼容）、`a4cf754`（8 项安全与指纹加固及 3 套验证脚本）与 `bcf8994` 以 fast-forward 合入 `main`，更新 `HANDOFF.md` 并推送 `origin/main`。已将验收安装包备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），并清理已合入的 `release-1.8.7`、`feat-domain-linqiuscience` 工作树与本地分支（保留官网相关 `feat-official-website` 与 `web-v2-*` 工作树不动）。
 - **验证情况**：9 个图标与版本文件 UTF-8 无 BOM、新增零注释；`HANDOFF.md` UTF-8 无 BOM、零凭据；`main` 与 `origin/main` 指向一致；备份安装包大小与 SHA-256 严格一致；`profiles.json` SHA-256 零漂移（`FA2E7C6C...05908282`）；未推送 `upstream`，未执行 `npm install`，未触碰 v2rayN 与 `%APPDATA%\geekez-browser`。
 - **交接说明**：v1.8.7 回滚基线为 `caab097`（一键回滚：`git reset --hard caab097`）；远端后端已处于 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`（D1 `0001`–`0005` + 双域 + 易支付 3 Secret）。
-
-### 2026-12-27 | Codex 完成 Item 28 支付域名兼容修复
-
-订单链接跟随可信请求域。支付回调优先使用 PUBLIC_BASE_URL。生产验收限只读请求，发布版本见 Orca 回执。

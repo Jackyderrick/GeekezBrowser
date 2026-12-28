@@ -1,0 +1,53 @@
+main {
+  width: 1920px;
+  height: 1080px;
+  position: relative;
+  isolation: isolate;
+  margin: auto;
+  overflow: hidden;
+  padding: 76px 130px;
+  background:
+    radial-gradient(ellipse 37% 62% at 74% 51%, #174ea9, transparent),
+    radial-gradient(ellipse 65% 64% at 72% 61%, #0c2b6c, transparent),
+    linear-gradient(125deg, #081631, #040b1b 46%, #071631);
+}
+main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("network.svg") 75% 76% / 2390px auto no-repeat;
+  mask-image: linear-gradient(105deg, transparent 18%, #0002 40%, black 71%);
+  opacity: .62;
+}
+.art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("orbit.svg") center / 100% no-repeat;
+}
+.art img { position: absolute; top: 141px; left: 849px; width: 1010px; }
+header, .category, .features, .features span { display: flex; align-items: center; }
+header { gap: 16px; font-size: 29px; font-weight: 600; letter-spacing: 1px; }
+header > .icon { width: 37px; height: 37px; color: #88bbff; }
+.concept { margin-left: 8px; line-height: 31px; padding-left: 25px; border-left: 1px solid #486085; font-size: 22px; color: #aec1de; font-weight: 400; }
+.stamp { margin-left: auto; font-size: 19px; padding: 9px 17px; font-weight: 400; gap: 11px; background: #0f2546; border-radius: 10px; }
+.stamp .icon { width: 21px; height: 21px; }
+section { position: absolute; top: 291px; left: 130px; }
+.category { font: 600 19px/1.5 var(--mono); letter-spacing: 3px; gap: 21px; color: #9acbff; }
+.flag { transform: scale(1.24); margin-left: 4px; }
+h1 { font-size: 112px; letter-spacing: 3px; line-height: 1.29; margin: 29px 0 58px -6px; font-weight: 800; -webkit-text-stroke: 2.5px; }
+h1 span {
+  display: block;
+  width: max-content;
+  background: linear-gradient(93deg, #6398ff, #51bbff 43%, #79f8ff);
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 2px transparent;
+}
+.features { font-size: 24px; color: #e4efff; letter-spacing: 1px; }
+.features span { gap: 12px; line-height: 28px; }
+.features span + span { border-left: 1px solid #3d587d; margin-left: 28px; padding-left: 28px; }
+.features .icon { width: 27px; height: 27px; color: #73b4ff; }
+footer { position: absolute; bottom: 68px; font-size: 18px; color: #a2b5d3; letter-spacing: .5px; gap: 12px; }
+footer .icon { width: 22px; height: 22px; color: #95b3e5; }
