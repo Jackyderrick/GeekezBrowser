@@ -23,7 +23,7 @@
 | `/admin/`、`/admin/index.html` | `index.html` | `text/html; charset=utf-8` |
 | `/admin/styles.css` | `styles.css` | `text/css; charset=utf-8` |
 
-库存服务提交 `10da7f2` 目前从 `inventory-service/inventory-admin/` 读取占位页面。集成时将该服务的 `adminDirectory` 指向仓库根下的 `inventory-admin/`。保留原有静态路径白名单。无需提供预览脚本、测试、文档或截图。请勿用普通静态文件服务器代替授权服务。
+集成分支已将服务端 `adminDirectory` 指向仓库根下的 `inventory-admin/`。启动命令见 `inventory-service/README.md`。保留原有静态路径白名单。无需提供预览脚本、测试、文档或截图。请勿用普通静态文件服务器代替授权服务。
 
 从本机浏览器顶层窗口打开服务的 `/admin/`。支持 `127.0.0.1`、`localhost` 和 `[::1]`。页面不提供远程服务地址设置。请求使用同源模式、禁用缓存并拒绝重定向。服务需要允许同源请求并返回 JSON。
 

@@ -4,16 +4,17 @@
 
 ## 启动
 
+只在本机演示时使用以下命令。终端会显示动态端口。在本机打开 `http://127.0.0.1:<端口>/admin/`。退出时按 Ctrl+C。
+
 ```sh
-INVENTORY_INTERNAL_AUTH=replace-with-runtime-secret \
-INVENTORY_ADMIN_ENABLED=true \
-INVENTORY_ADMIN_TOKEN=replace-with-admin-token \
-npm --prefix inventory-service start
+INVENTORY_DEMO_ENABLED=true INVENTORY_ADMIN_ENABLED=true npm --prefix inventory-service start
 ```
 
-服务默认绑定 `127.0.0.1`，默认监听动态端口。生产部署必须通过受信 HTTPS 入口，并让内部请求经服务绑定或 mTLS 到达服务。服务会拒绝非回环绑定，除非显式设置 `INVENTORY_SERVICE_BINDING=true` 或 `INVENTORY_REQUIRE_MTLS=true`。内部请求仍必须发送 `X-Internal-Auth`。
+合成服务要求显式开启 `INVENTORY_DEMO_ENABLED`。服务拒绝生产环境和非回环监听。后台默认关闭。开启后，回环访问 `GET /admin/` 可建立短时 HttpOnly 会话。写请求执行来源校验。
 
-配置缺失时内部接口返回 `503 CONFIGURATION_MISSING`。后台默认关闭。回环演示打开后台时，`GET /admin/` 建立短时 HttpOnly 会话，后台写请求还会检查同源来源。非回环后台需要管理员令牌、显式放行和 HTTPS 设置。
+内部接口还要求运行时注入 `INVENTORY_INTERNAL_AUTH`。缺失时返回 `503 CONFIGURATION_MISSING`。运行 `node --test scripts/proxy-shop/integrated.test.mjs` 可使用独立的临时服务完成四方联调。先在根目录执行 `npm run build`。测试注入临时认证信息。
+
+本目录不提供生产履约。生产库存需另行接入受信 HTTPS 的服务绑定或 mTLS。模拟通道标记不能代替证书校验。
 
 ## 持久化
 
@@ -31,7 +32,7 @@ npm --prefix inventory-service start
 - `POST /internal/renew` 接收 `allocationId`、`userId`、`lineId` 和正整数 `days`，返回 `allocationId`、`expiresAt`。
 - `POST /internal/release` 接收 `reservationId` 和 `lineId`，返回 `{ok:true}`。
 
-日期使用 UTC ISO 字符串。`lineId` 是锁仓幂等键，`orderId` 会在重复请求时校验一致。重复激活返回原分配结果。相同续费参数的重复回调返回原续费结果。用户或行归属不一致返回 `403 OWNERSHIP_MISMATCH`。所有错误都返回 `{error,message}`。
+日期使用 UTC ISO 字符串。`lineId` 是锁仓幂等键，`orderId` 会在重复请求时校验一致。重复激活返回原分配结果。每笔新续费使用新订单行号。相同续费行的重复回调返回原续费结果。已过期且未激活的预留允许原订单行重新锁仓。用户不匹配返回 `403 OWNERSHIP_MISMATCH`。所有错误都返回 `{error,message}`。
 
 激活到期后，服务在 `INVENTORY_DEMO_GRACE_HOURS` 指定的演示宽限期内允许续费，默认 72 小时。续费可能重新分配其他可用库存单位，服务不承诺保留原 IP。
 
@@ -40,7 +41,7 @@ npm --prefix inventory-service start
 - `GET /admin/api/inventory` 返回库存单位及 `available`、`reserved`、`active`、`expired`、`released` 计数。
 - `POST /admin/api/inventory` 接收 `sku` 和正整数 `quantity`，只用于本地授权演示新增合成记录。
 
-页面由服务端在 `/admin/` 提供 `index.html` 和相对路径 `styles.css`。页面不含内部认证令牌。
+服务使用仓库根目录的 `inventory-admin/`。页面由服务端在 `/admin/` 提供 `index.html` 和相对路径 `styles.css`。页面不含内部认证令牌。
 
 ## 测试
 

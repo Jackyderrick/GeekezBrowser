@@ -1,45 +1,39 @@
-# 订单窗口云服务交接
+# 代理商城订单与离线联调
 
-## 目标验收
+## 当前状态
 
-- D1 迁移编号核对为 `0006_proxy_shop.sql`。
-- `proxy_products` 提供 `us_res_static` 的 30、90、365 天商品，价格为 6000、15000、50000 分。
-- `proxy_orders`、`proxy_order_lines`、`proxy_allocations` 保存父单、子行和用户分配。
-- `requestId` 在用户范围内唯一。重复请求返回原订单。相同 requestId 的不同请求体返回 409。
-- 数量限制为 1 至 20。续费必须带单个有效的 allocationId。
-- `/api/proxy-shop/state` 和 `/api/proxy-shop/orders` 返回顶层成功字段。时间为 UTC ISO 字符串。
-- `/pay/proxy/:id` 使用现有收银字段。`/api/payment/notify` 先验签，再按 PX 订单分支处理。金额严格按人民币分比对。
-- 支付回调只会把订单置为 `paid_pending_fulfillment`，再调用库存服务。重复回调不会重复履约。
-- 履约失败会释放未完成预留，订单保留 `paid_pending_fulfillment`，最多自动重试 3 次。人工入口为 `POST /api/admin/proxy-orders/:id/retry`，必须管理员认证且显式启用 `PROXY_MANUAL_RETRY_ENABLED=true`。
+订单模块提交为 `629a5bb`。集成分支为 `jixu/shop-v1`。独立订单测试直接加载当前分支的 `inventory-service/src/server.js`。联调只使用合成库存、临时账户和本机收银模拟。
 
-## 文件符号
+## 验收路径
 
-- `cloud/migrations/0006_proxy_shop.sql`
-- `cloud/src/proxy-shop-routes.js`
-- `cloud/src/inventory-adapter.js`
-- `cloud/src/payment-routes.js` 的 PX 回调分支和代理支付返回页
-- `cloud/src/index.js` 的路由挂载
-- `cloud/test/proxy-shop-flow.mjs`
+在仓库根目录使用已有的 Node.js 24、云端依赖、桌面依赖和 Chrome。
 
-## 验证命令及结果
-
-```text
-node --check cloud/src/proxy-shop-routes.js
-node --check cloud/src/inventory-adapter.js
-cd cloud && npm run test:payment
-cd cloud && npm run test:payment-lifecycle
-cd cloud && INVENTORY_SERVICE_DIR=/path/to/inventory-service npm run test:proxy-shop
+```sh
+npm --prefix cloud run test:proxy-shop
+npm run build
+node --test scripts/proxy-shop/integrated.test.mjs
 ```
 
-本地验证使用库存服务提交 `10da7f2` 的 `src/server.js`，动态 localhost 端口和临时库存数据文件。支付回调使用测试密钥生成签名。未发起真实扣款，未部署云端。现有支付测试 93 项通过，生命周期测试 233 项通过，代理商城端到端测试通过。
+第一条命令只运行云端与合成库存测试。最后一条命令自动完成以下操作。
 
-## 下一步首条指令
+1. `cloud/test/proxy-shop-fixture.mjs` 在内存 SQLite 中应用本地全部迁移。测试在两个动态回环端口启动库存服务和受限的本地 Worker 入口。
+2. `scripts/proxy-shop/integrated.test.mjs` 用桌面认证模块注册临时用户。Chrome 加载已构建的 Vue 和 preload。测试替代 Electron 传输和打开外部浏览器的动作。
+3. 根目录的中文库存后台通过同源会话补充 2 条合成库存。桌面批购 2 条 90 天商品。后台重载后显示 2 条预留。
+4. 测试拦截收银表单并核对签名。它只向本地 Worker 提交签名回调。重复通知后仍只有 2 条分配。单条续费 30 天后，后台显示 2 条激活、0 条可用。
+5. 测试关闭浏览器和两个服务。测试删除临时账号目录和库存文件。无需填写真实配置。不要把测试工具部署到 Worker。
 
-在集成窗口先 cherry-pick 库存服务提交，再运行 `cd cloud && INVENTORY_SERVICE_DIR=../inventory-service npm run test:proxy-shop`。随后检查 `inventory-service/src/server.js` 的 `adminDirectory` 仍指向根目录 `inventory-admin`，再执行根目录 `npm run build`。
+## 接口与数据
 
-## 约束排雷
+- `cloud/migrations/0006_proxy_shop.sql` 新增商品、父单、子行和分配表。原有迁移止于 `0005`。未变更远端数据库。
+- `cloud/src/proxy-shop-routes.js` 提供 `GET /api/proxy-shop/state`、`POST /api/proxy-shop/orders`、`GET /pay/proxy/:id` 和管理员重试。商城沿用用户认证。成功字段位于顶层。错误为非 2xx 的 `{error,message}`。状态最多返回最近 50 笔订单和 100 条分配。
+- 占位商品 `us_res_static` 为 30、90、365 天。演示价格分别为 6000、15000、50000 分。服务端只信任启用的商品。新购数量为 1 至 20。续费数量为 1 且分配必须归属当前用户、处于有效期。云端 `uses` 记录续费次数。桌面独立内存演示用该字段显示模拟环境关联数。
+- `(user_id, request_id)` 唯一。请求内容发生变化时返回 409。每一笔续费使用自己的订单行号。相同订单行重放不重复延期。部分预留失败时释放已知预留。释放失败会记入审计，锁仓到期后自动回收。
+- `cloud/src/inventory-adapter.js` 只经 `INVENTORY_SERVICE` 或 `INVENTORY_MTLS` 的 `fetch` 调用配置的 `INVENTORY_BASE_URL`。必须为受信 HTTPS 源。服务同时验证 `X-Internal-Auth`。测试绑定只在测试进程内转到本机动态端口。生产代码没有 HTTP 回退或模拟付款入口。
+- `cloud/src/payment-routes.js` 先检查支付配置、商户和签名。`PX` 分支再核对成功状态、交易号和整数分。签名错误、金额不符、交易号复用均不能履约。收银返回页只展示状态。原套餐订单不进入商城履约。
+- `cloud/src/proxy-fulfillment.js` 先持久化 `paid_pending_fulfillment`。过期到账记录 `proxy_late_payment` 并延后处理。未完成子行才可重试。激活响应丢失时沿用原预留重放。分配变更和子行完成使用同一批事务。
+- 自动履约共最多 3 次，含首次。两次重试分别等待 60 秒和 120 秒。处理租约为 300 秒。到期的重复通知或 `workerApp.scheduled` 均可触发。每次定时调用最多处理 3 笔。本轮只在离线测试中触发，未配置线上定时任务。
+- `audit_logs` 记录预留失败、释放失败、逾期支付、部分失败、次数用尽和管理员操作。自动次数用尽后保持待履约。只有管理员且 `PROXY_MANUAL_RETRY_ENABLED=true` 才能调用 `POST /api/admin/proxy-orders/:id/retry`。未接外部告警。
 
-- `INVENTORY_BASE_URL` 缺失时商城库存显示不可用。生产库存地址必须为受信 HTTPS，内部请求必须有 `X-Internal-Auth`，并按部署环境使用服务绑定或 mTLS。
-- 不要在生产开启模拟支付。离线测试只能使用本地测试账户和签名回调。
-- 不要回滚或提交工作区自带的根 `package-lock.json` 改动。
-- 根 `HANDOFF.md` 由订单窗口集成时统一更新。
+## 下一步
+
+先按根目录 `HANDOFF.md` 的验收命令复测。保留本地演示边界。真实供应商、生产 D1、支付网关、生产绑定、原生 Electron 和 Windows 包均未联调。不要向仓库写入凭据。不要提交根目录现有锁文件改动。

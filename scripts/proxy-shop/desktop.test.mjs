@@ -15,7 +15,7 @@ const origin = 'http://127.0.0.1:8765';
 const catalog = [{ sku, days: 30, priceCents: 6000 }];
 const baseOrder = {
     id: 'order_1', days: 30, quantity: 1, amountCents: 6000, status: 'pending_payment',
-    createdAt: new Date(now).toISOString(), payUrl: origin + '/pay/order_1'
+    createdAt: new Date(now).toISOString(), payUrl: origin + '/pay/proxy/order_1'
 };
 const baseState = { available: 7, catalog, orders: [baseOrder], allocations: [] };
 const json = (value, status = 200) => Response.json(value, { status });
@@ -195,7 +195,7 @@ test('top-level local HTTP contract uses existing auth, strips private fields, a
         for await (const chunk of request) body += chunk;
         calls.push([request.method, request.url, Boolean(request.headers.authorization), body && JSON.parse(body)]);
         response.setHeader('Content-Type', 'application/json');
-        const order = { ...baseOrder, payUrl: localOrigin + '/api/proxy-shop/pay/order_1', unexpected: 'omitted' };
+        const order = { ...baseOrder, payUrl: localOrigin + '/pay/proxy/order_1', unexpected: 'omitted' };
         response.end(JSON.stringify(request.method === 'POST' ? { order } : {
             ...baseState, orders: [order], allocations: [allocation], unexpected: 'omitted'
         }));
@@ -220,7 +220,7 @@ test('top-level local HTTP contract uses existing auth, strips private fields, a
     assert.deepEqual(calls[0], ['GET', '/api/proxy-shop/state', true, '']);
     assert.deepEqual(calls.at(-1), ['POST', '/api/proxy-shop/orders', true, expected]);
     assert.equal((await shop.invoke('checkout', { orderId: created.id, expectedAmountCents: created.amountCents, url: 'https://example.invalid' })).ok, true);
-    assert.deepEqual(shop.opened, [localOrigin + '/api/proxy-shop/pay/order_1']);
+    assert.deepEqual(shop.opened, [localOrigin + '/pay/proxy/order_1']);
 });
 
 test('checkout re-reads server order and refuses mismatched or malformed destinations and nonpending orders', async () => {
@@ -235,9 +235,10 @@ test('checkout re-reads server order and refuses mismatched or malformed destina
     assert.equal((await shop.state()).orders[0].canPay, true);
     await expectFailure(shop.pay(baseOrder.id), 'INVALID_INPUT');
     for (const payUrl of [
-        null, '', 'file:///local', 'https://example.invalid/pay/order_1', origin + '/pay/wrong',
-        origin + '/pay/order_1?next=other', origin + '/pay/order_1#x', origin + '/other/../pay/order_1',
-        origin + '/pay/order_1\n', 'http://127.0.0.1:8766/pay/order_1', 'http://test@127.0.0.1:8765/pay/order_1'
+        origin + '/pay/order_1', origin + '/api/proxy-shop/pay/order_1', origin + '/api/proxy-shop/orders/order_1/pay',
+        null, '', 'file:///local', 'https://example.invalid/pay/proxy/order_1', origin + '/pay/proxy/wrong',
+        origin + '/pay/proxy/order_1?next=other', origin + '/pay/proxy/order_1#x', origin + '/other/../pay/proxy/order_1',
+        origin + '/pay/proxy/order_1\n', 'http://127.0.0.1:8766/pay/proxy/order_1', 'http://test@127.0.0.1:8765/pay/proxy/order_1'
     ]) {
         current.payUrl = payUrl;
         await expectFailure(shop.invoke('checkout', payload), 'CHECKOUT_UNAVAILABLE');

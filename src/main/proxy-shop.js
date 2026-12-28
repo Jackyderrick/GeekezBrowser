@@ -44,8 +44,7 @@ function isLocalOrigin(origin) {
 
 function isTrustedCheckout(origin, order) {
     if (!isLocalOrigin(origin) || !isId(order.id)) return false;
-    return [`/pay/${order.id}`, `/api/proxy-shop/pay/${order.id}`, `/api/proxy-shop/orders/${order.id}/pay`]
-        .some(path => order.payUrl === origin + path);
+    return order.payUrl === origin + `/pay/proxy/${order.id}`;
 }
 
 function presentOrder(order, origin, demo) {

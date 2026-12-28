@@ -213,7 +213,7 @@ test('local checkout waits for server status, refreshes on focus and renders fai
     const opened = [];
     const pending = {
         id: 'synthetic-order', amountCents: 6000, days: 30, quantity: 1, status: 'pending_payment',
-        createdAt: new Date().toISOString(), payUrl: origin + '/pay/synthetic-order'
+        createdAt: new Date().toISOString(), payUrl: origin + '/pay/proxy/synthetic-order'
     };
     const snapshot = {
         available: 10, catalog: [{ sku: 'us_res_static', priceCents: 6000, days: 30 }],

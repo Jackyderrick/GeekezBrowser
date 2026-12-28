@@ -7,7 +7,7 @@ import { createConfig, isLoopback } from './config.js'
 import { ServiceError, fail } from './errors.js'
 import { InventoryStore } from './store.js'
 
-const adminDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'inventory-admin')
+const adminDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'inventory-admin')
 const staticFiles = new Map([
   ['/admin/', ['index.html', 'text/html; charset=utf-8']],
   ['/admin/index.html', ['index.html', 'text/html; charset=utf-8']],
@@ -15,7 +15,7 @@ const staticFiles = new Map([
 ])
 
 function constantTimeEqual(left, right) {
-  if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) return false
+  if (typeof left !== 'string' || typeof right !== 'string' || Buffer.byteLength(left) !== Buffer.byteLength(right)) return false
   return crypto.timingSafeEqual(Buffer.from(left), Buffer.from(right))
 }
 
@@ -98,6 +98,7 @@ function sameOrigin(request) {
 
 export function createInventoryService(options = {}) {
   const config = createConfig(options)
+  if (!config.demoEnabled) fail(503, 'DEMO_DISABLED', 'synthetic inventory requires explicit local demo mode')
   const store = options.store || new InventoryStore(config)
   const adminSessions = new Map()
   let sweepTimer
@@ -250,14 +251,15 @@ export function createInventoryService(options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const service = createInventoryService()
-  service.start().then(address => {
-    process.stdout.write(`inventory-service listening on ${typeof address === 'string' ? address : `${address.address}:${address.port}`}\n`)
-  }).catch(error => {
+  try {
+    const service = createInventoryService()
+    const address = await service.start()
+    process.stdout.write(`inventory-service listening on ${address.address}:${address.port}\n`)
+    const shutdown = () => service.stop()
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
+  } catch (error) {
     process.stderr.write(`${error.message}\n`)
     process.exitCode = 1
-  })
-  const shutdown = () => service.stop().finally(() => process.exit(0))
-  process.once('SIGINT', shutdown)
-  process.once('SIGTERM', shutdown)
+  }
 }

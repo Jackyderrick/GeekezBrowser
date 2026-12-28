@@ -8,6 +8,7 @@ import { kernelRoutes } from './kernel-routes.js'
 import { respondError, respondSuccess } from './json-responses.js'
 import { paymentRoutes } from './payment-routes.js'
 import { proxyShopRoutes } from './proxy-shop-routes.js'
+import { retryDueProxyOrders } from './proxy-fulfillment.js'
 import { syncRoutes } from './sync-routes.js'
 
 const workerApp = new Hono()
@@ -35,5 +36,7 @@ workerApp.onError((error, context) => {
   console.error('[geekez-cloud-api] unhandled error:', errorDetail)
   return respondError(context, 'INTERNAL_ERROR', '服务内部错误', 500)
 })
+
+workerApp.scheduled = async (_event, environment) => retryDueProxyOrders(environment)
 
 export default workerApp

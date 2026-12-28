@@ -1,78 +1,101 @@
-const LOCAL_INVENTORY_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const INVENTORY_TIMEOUT_MS = 5000
+const unavailable = () => new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务不可用', 503)
+const invalidResponse = () => new InventoryAdapterError('INVENTORY_INVALID_RESPONSE', '库存服务返回无效响应', 502)
 
 export class InventoryAdapterError extends Error {
-  constructor(code, message, status = 502) {
+  constructor(code, message, status) {
     super(message)
-    this.name = 'InventoryAdapterError'
     this.code = code
     this.status = status
   }
 }
 
-export const resolveInventoryBaseUrl = (environment) => String(environment?.INVENTORY_BASE_URL ?? '').trim().replace(/\/+$/, '')
-
-const resolveInventoryUrl = (environment, path) => {
-  const baseUrl = resolveInventoryBaseUrl(environment)
-  if (!baseUrl) throw new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务未配置', 503)
-  let parsedUrl
+const inventoryChannel = (environment) => {
+  const binding = environment.INVENTORY_SERVICE ?? environment.INVENTORY_MTLS
+  const internalAuth = String(environment.INVENTORY_INTERNAL_AUTH ?? '').trim()
+  let url
   try {
-    parsedUrl = new URL(baseUrl)
-  } catch (error) {
-    throw new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务地址无效', 503)
+    url = new URL(environment.INVENTORY_BASE_URL)
+  } catch {
+    throw unavailable()
   }
-  const isLocalHost = LOCAL_INVENTORY_HOSTS.has(parsedUrl.hostname)
-  const allowLocalHttp = String(environment?.INVENTORY_ALLOW_INSECURE_LOCALHOST ?? '').toLowerCase() === 'true'
-  if (parsedUrl.protocol !== 'https:' && !(isLocalHost && allowLocalHttp)) {
-    throw new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务必须使用受信 HTTPS 通道', 503)
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      url.pathname !== '/' || url.hostname === 'localhost' || url.hostname.endsWith('.localhost') ||
+      url.hostname.startsWith('[') || /^[0-9.]+$/.test(url.hostname) ||
+      !internalAuth || internalAuth.startsWith('REPLACE_WITH_') || typeof binding?.fetch !== 'function') {
+    throw unavailable()
   }
-  return `${baseUrl}${path}`
+  return { binding, origin: url.origin, internalAuth }
 }
 
-const callInventory = async (environment, path, method, body) => {
-  const internalAuth = String(environment?.INVENTORY_INTERNAL_AUTH ?? '').trim()
-  if (!internalAuth) throw new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务内部认证未配置', 503)
-  const requestHeaders = { 'Content-Type': 'application/json', 'X-Internal-Auth': internalAuth }
-  const mtlsHeader = String(environment?.INVENTORY_MTLS_HEADER ?? '').trim()
-  const mtlsValue = String(environment?.INVENTORY_MTLS_VALUE ?? '').trim()
-  if (mtlsHeader && mtlsValue) requestHeaders[mtlsHeader] = mtlsValue
-  let response
+export const isInventoryConfigured = (environment) => {
   try {
-    response = await fetch(resolveInventoryUrl(environment, path), {
-      method,
-      headers: requestHeaders,
-      body: body === undefined ? undefined : JSON.stringify(body),
+    inventoryChannel(environment)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const callInventory = async (environment, path, body) => {
+  const { binding, origin, internalAuth } = inventoryChannel(environment)
+  let response
+  let result
+  try {
+    response = await binding.fetch(origin + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Auth': internalAuth },
+      body: body && JSON.stringify(body),
+      redirect: 'error',
       signal: AbortSignal.timeout(INVENTORY_TIMEOUT_MS)
     })
-  } catch (error) {
-    throw new InventoryAdapterError('INVENTORY_UNAVAILABLE', '库存服务暂时不可用', 503)
-  }
-  const responseText = await response.text()
-  let responseBody
-  try {
-    responseBody = responseText ? JSON.parse(responseText) : null
-  } catch (error) {
-    responseBody = null
+    result = await response.json()
+  } catch {
+    throw unavailable()
   }
   if (!response.ok) {
-    throw new InventoryAdapterError(
-      responseBody?.error || 'INVENTORY_REJECTED',
-      responseBody?.message || '库存服务拒绝请求',
-      response.status >= 500 ? 503 : 409
-    )
+    if (response.status === 409 && result?.error === 'STOCK_UNAVAILABLE') {
+      throw new InventoryAdapterError('OUT_OF_STOCK', '库存不足', 409)
+    }
+    if (response.status === 409 && result?.error === 'RESERVATION_NOT_AVAILABLE') {
+      throw new InventoryAdapterError('RESERVATION_NOT_AVAILABLE', '预留已失效', 409)
+    }
+    throw unavailable()
   }
-  if (!responseBody || typeof responseBody !== 'object') {
-    throw new InventoryAdapterError('INVENTORY_INVALID_RESPONSE', '库存服务返回无效响应', 502)
-  }
-  return responseBody
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalidResponse()
+  return result
 }
 
-export const readInventoryStock = (environment, sku) => callInventory(environment, `/internal/stock?sku=${encodeURIComponent(sku)}`, 'GET')
+const validateTimedResult = (record, id) => {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id) ||
+      typeof record.expiresAt !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(record.expiresAt) ||
+      !Number.isFinite(Date.parse(record.expiresAt))) throw invalidResponse()
+  return { ...record, expiresAt: new Date(record.expiresAt).toISOString() }
+}
 
-export const reserveInventory = (environment, reservation) => callInventory(environment, '/internal/reserve', 'POST', reservation)
+export const readInventoryStock = async (environment, sku) => {
+  const { available } = await callInventory(environment, `/internal/stock?sku=${encodeURIComponent(sku)}`)
+  if (!Number.isSafeInteger(available) || available < 0) throw invalidResponse()
+  return available
+}
 
-export const activateInventory = (environment, activation) => callInventory(environment, '/internal/activate', 'POST', activation)
+export const reserveInventory = async (environment, reservation) => {
+  const result = await callInventory(environment, '/internal/reserve', reservation)
+  return validateTimedResult(result, result.reservationId)
+}
 
-export const renewInventory = (environment, renewal) => callInventory(environment, '/internal/renew', 'POST', renewal)
+export const activateInventory = async (environment, activation) => {
+  const result = await callInventory(environment, '/internal/activate', activation)
+  return validateTimedResult(result, result.allocationId)
+}
 
-export const releaseInventory = (environment, release) => callInventory(environment, '/internal/release', 'POST', release)
+export const renewInventory = async (environment, renewal) => {
+  const result = await callInventory(environment, '/internal/renew', renewal)
+  if (result.allocationId !== renewal.allocationId) throw invalidResponse()
+  return validateTimedResult(result, result.allocationId)
+}
+
+export const releaseInventory = async (environment, release) => {
+  const result = await callInventory(environment, '/internal/release', release)
+  if (result.ok !== true) throw invalidResponse()
+}

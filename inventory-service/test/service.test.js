@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -6,6 +7,9 @@ import path from 'node:path'
 import { createInventoryService } from '../src/server.js'
 import { createConfig } from '../src/config.js'
 import { ServiceError } from '../src/errors.js'
+
+const internalAuth = randomUUID()
+const adminToken = randomUUID()
 
 async function temporaryDataFile() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'inventory-service-'))
@@ -26,12 +30,13 @@ async function createRunningService(overrides = {}) {
   const clock = overrides.clock || createClock()
   const dataFile = overrides.dataFile || await temporaryDataFile()
   const service = createInventoryService({
+    environment: {}, demoEnabled: true,
     host: '127.0.0.1',
     port: 0,
     dataFile,
-    internalAuth: 'internal-test-auth',
+    internalAuth,
     adminEnabled: true,
-    adminToken: 'admin-test-auth',
+    adminToken,
     now: clock.now,
     sweepIntervalMs: 600_000,
     reservationMinutes: 15,
@@ -57,13 +62,13 @@ async function request(baseUrl, pathname, options = {}) {
 }
 
 function internalHeaders() {
-  return { 'x-internal-auth': 'internal-test-auth' }
+  return { 'x-internal-auth': internalAuth }
 }
 
 async function addInventory(baseUrl, quantity = 1) {
   const result = await request(baseUrl, '/admin/api/inventory', {
     method: 'POST',
-    headers: { 'x-admin-auth': 'admin-test-auth', origin: baseUrl },
+    headers: { 'x-admin-auth': adminToken, origin: baseUrl },
     body: { sku: 'us_res_static', quantity }
   })
   assert.equal(result.response.status, 200)
@@ -75,7 +80,18 @@ test('admin adds persistent inventory and static page uses a session cookie', as
   try {
     let result = await request(running.baseUrl, '/admin/', { headers: { accept: 'text/html' } })
     assert.equal(result.response.status, 200)
-    assert.match(result.payload, /Inventory Admin/)
+    assert.equal(result.payload, await fs.readFile(new URL('../../inventory-admin/index.html', import.meta.url), 'utf8'))
+    const cookie = result.response.headers.get('set-cookie').split(';')[0]
+    const stylesheet = await request(running.baseUrl, '/admin/styles.css')
+    assert.equal(stylesheet.payload, await fs.readFile(new URL('../../inventory-admin/styles.css', import.meta.url), 'utf8'))
+    assert.equal((await request(running.baseUrl, '/admin/preview.js')).response.status, 404)
+    assert.equal((await request(running.baseUrl, '/admin/api/inventory')).response.status, 401)
+    const headers = { cookie, origin: running.baseUrl }
+    const update = await request(running.baseUrl, '/admin/api/inventory', {
+      method: 'POST', headers, body: { sku: 'us_res_static', quantity: 2 }
+    })
+    assert.equal(update.payload.created, 2)
+    assert.equal((await request(running.baseUrl, '/admin/api/inventory', { headers })).payload.counts.available, 2)
   } finally {
     await running.service.stop()
   }
@@ -148,7 +164,7 @@ test('reservation expiration releases stock and release callback is repeat-safe'
     const release = await request(running.baseUrl, '/internal/release', { method: 'POST', headers: internalHeaders(), body: { reservationId: reservation.payload.reservationId, lineId: 'line-expire' } })
     assert.equal(release.response.status, 200)
     assert.deepEqual(release.payload, { ok: true })
-    const admin = await request(running.baseUrl, '/admin/api/inventory', { headers: { 'x-admin-auth': 'admin-test-auth' } })
+    const admin = await request(running.baseUrl, '/admin/api/inventory', { headers: { 'x-admin-auth': adminToken } })
     assert.equal(admin.payload.counts.expired, 1)
   } finally {
     await running.service.stop()
@@ -160,7 +176,7 @@ test('release returns stock and rejects a cross-origin write', async () => {
   try {
     await addInventory(running.baseUrl)
     const reservation = await request(running.baseUrl, '/internal/reserve', { method: 'POST', headers: internalHeaders(), body: { sku: 'us_res_static', orderId: 'order-release', lineId: 'line-release', userId: 'user-release' } })
-    const denied = await request(running.baseUrl, '/admin/api/inventory', { method: 'POST', headers: { 'x-admin-auth': 'admin-test-auth', origin: 'http://evil.example' }, body: { sku: 'us_res_static', quantity: 1 } })
+    const denied = await request(running.baseUrl, '/admin/api/inventory', { method: 'POST', headers: { 'x-admin-auth': adminToken, origin: 'http://evil.example' }, body: { sku: 'us_res_static', quantity: 1 } })
     assert.equal(denied.response.status, 403)
     const release = await request(running.baseUrl, '/internal/release', { method: 'POST', headers: internalHeaders(), body: { reservationId: reservation.payload.reservationId, lineId: 'line-release' } })
     assert.equal(release.response.status, 200)
@@ -220,7 +236,7 @@ test('internal authentication and unsafe admin exposure fail closed', async () =
 
 test('admin remains closed unless explicitly enabled', async () => {
   const dataFile = await temporaryDataFile()
-  const service = createInventoryService({ host: '127.0.0.1', port: 0, dataFile, internalAuth: 'internal-test-auth', adminEnabled: false, sweepIntervalMs: 600_000 })
+  const service = createInventoryService({ environment: {}, demoEnabled: true, host: '127.0.0.1', port: 0, dataFile, internalAuth, adminEnabled: false, sweepIntervalMs: 600_000 })
   const address = await service.start()
   try {
     const response = await fetch(`http://127.0.0.1:${address.port}/admin/`)
@@ -262,4 +278,35 @@ test('mTLS assertion is required when the internal channel policy enables it', a
   } finally {
     await running.service.stop()
   }
+})
+
+test('distinct renewal lines extend twice and out-of-order replays survive restart', async () => {
+  const running = await createRunningService()
+  const input = { sku: 'us_res_static', orderId: 'order-1', lineId: 'line-1', userId: 'buyer' }
+  let renewal
+  let first
+  try {
+    await addInventory(running.baseUrl)
+    const reservation = await running.service.store.reserve(input)
+    const activation = await running.service.store.activate({ ...input, ...reservation, days: 30 })
+    renewal = { allocationId: activation.allocationId, userId: input.userId, lineId: 'renew-1', days: 90 }
+    first = await running.service.store.renew(renewal)
+    const second = await running.service.store.renew({ ...renewal, lineId: 'renew-2' })
+    assert.equal(Date.parse(second.expiresAt) - Date.parse(activation.expiresAt), 180 * 86400000)
+  } finally {
+    await running.service.stop()
+  }
+  const restarted = await createRunningService({ dataFile: running.dataFile })
+  try {
+    assert.deepEqual(await restarted.service.store.renew(renewal), first)
+    await assert.rejects(restarted.service.store.renew({ ...renewal, days: 30 }), { error: 'IDEMPOTENCY_CONFLICT' })
+  } finally {
+    await restarted.service.stop()
+  }
+})
+
+test('synthetic inventory requires an explicit local demo and cannot start in production', () => {
+  assert.throws(() => createInventoryService({ environment: {} }), { error: 'DEMO_DISABLED' })
+  assert.throws(() => createInventoryService({ environment: { NODE_ENV: 'production', INVENTORY_DEMO_ENABLED: 'true' } }), { error: 'DEMO_DISABLED' })
+  assert.throws(() => createInventoryService({ environment: {}, demoEnabled: true, host: '0.0.0.0', serviceBinding: true }), { error: 'DEMO_DISABLED' })
 })

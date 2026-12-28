@@ -26,10 +26,6 @@ function isExpired(value, now) {
   return new Date(value).getTime() <= now.getTime()
 }
 
-function clone(value) {
-  return JSON.parse(JSON.stringify(value))
-}
-
 function validateText(value, field, maximum = 200) {
   if (typeof value !== 'string' || value.trim() === '' || value.length > maximum) {
     fail(400, 'INVALID_INPUT', `${field} must be a non-empty string`)
@@ -69,7 +65,7 @@ export class InventoryStore {
   }
 
   createEmptyState() {
-    return { version: 1, items: [], reservations: {}, allocations: {} }
+    return { version: 1, items: [], reservations: {}, allocations: {}, renewals: {} }
   }
 
   normalize(input) {
@@ -85,6 +81,7 @@ export class InventoryStore {
     for (const allocation of Object.values(input.allocations)) {
       if (!allocation.id || !allocationStatuses.has(allocation.status)) throw new Error('invalid allocation')
     }
+    input.renewals ??= {}
     return input
   }
 
@@ -180,16 +177,17 @@ export class InventoryStore {
       const orderId = validateText(input?.orderId, 'orderId')
       const lineId = validateText(input?.lineId, 'lineId')
       const userId = validateText(input?.userId, 'userId')
+      if (state.renewals[`renew:${lineId}`]) fail(409, 'IDEMPOTENCY_CONFLICT', 'line was already used for renewal')
       const idempotencyKey = lineId
       const previous = Object.values(state.reservations).find(reservation => reservation.idempotencyKey === idempotencyKey)
       if (previous) {
         if (previous.sku !== sku || previous.orderId !== orderId || previous.userId !== userId) fail(409, 'IDEMPOTENCY_CONFLICT', 'lineId was already used with different reservation data')
         if (previous.status === 'reserved' || previous.status === 'activated') return { reservationId: previous.id, expiresAt: previous.expiresAt }
-        fail(409, 'RESERVATION_NOT_AVAILABLE', 'the previous reservation has already ended')
+        if (previous.status !== 'expired') fail(409, 'RESERVATION_NOT_AVAILABLE', 'the previous reservation has already ended')
       }
       const item = this.findFreeItem(sku)
       if (!item) fail(409, 'STOCK_UNAVAILABLE', 'no inventory is available for this sku')
-      const reservationId = identifier('res')
+      const reservationId = previous?.id ?? identifier('res')
       const expiresAt = new Date(now.getTime() + this.config.reservationMinutes * 60_000).toISOString()
       item.status = 'reserved'
       item.expiresAt = expiresAt
@@ -250,8 +248,6 @@ export class InventoryStore {
         status: 'active',
         expiresAt,
         graceUntil: null,
-        lastRenewKey: null,
-        lastRenewResponse: null,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString()
       }
@@ -265,10 +261,16 @@ export class InventoryStore {
       const userId = validateText(input?.userId, 'userId')
       const lineId = validateText(input?.lineId, 'lineId')
       const days = validateDays(input?.days)
-      if (allocation.userId !== userId || allocation.lineId !== lineId) fail(403, 'OWNERSHIP_MISMATCH', 'allocation does not belong to this user or line')
-      const renewKey = `${allocation.id}\u0000${userId}\u0000${lineId}\u0000${days}`
+      if (allocation.userId !== userId) fail(403, 'OWNERSHIP_MISMATCH', 'allocation does not belong to this user')
       if (allocation.status === 'released') fail(409, 'ALLOCATION_NOT_AVAILABLE', 'allocation was released')
-      if (allocation.status === 'active' && allocation.lastRenewKey === renewKey && allocation.lastRenewResponse) return clone(allocation.lastRenewResponse)
+      const renewKey = `renew:${lineId}`
+      const previous = state.renewals[renewKey]
+      if (previous) {
+        if (previous.allocationId !== allocation.id || previous.days !== days) fail(409, 'IDEMPOTENCY_CONFLICT', 'renewal line data does not match')
+        return { allocationId: allocation.id, expiresAt: previous.expiresAt }
+      }
+      const original = Object.values(state.reservations).find(reservation => reservation.lineId === lineId)
+      if (original && original.allocationId !== allocation.id) fail(403, 'OWNERSHIP_MISMATCH', 'line belongs to another reservation')
       let item = state.items.find(candidate => candidate.id === allocation.itemId)
       if (allocation.status === 'expired') {
         if (!allocation.graceUntil || isExpired(allocation.graceUntil, now)) fail(409, 'ALLOCATION_GRACE_EXPIRED', 'allocation renewal grace has expired')
@@ -289,9 +291,8 @@ export class InventoryStore {
       allocation.status = 'active'
       allocation.expiresAt = expiresAt
       allocation.updatedAt = now.toISOString()
-      allocation.lastRenewKey = renewKey
-      allocation.lastRenewResponse = { allocationId: allocation.id, expiresAt }
-      return clone(allocation.lastRenewResponse)
+      state.renewals[renewKey] = { allocationId: allocation.id, days, expiresAt }
+      return { allocationId: allocation.id, expiresAt }
     })
   }
 

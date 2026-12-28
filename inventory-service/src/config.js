@@ -24,6 +24,7 @@ function isLoopback(host) {
 export function createConfig(overrides = {}) {
   const environment = overrides.environment || process.env
   const host = overrides.host || environment.INVENTORY_HOST || '127.0.0.1'
+  const demoEnabled = overrides.demoEnabled ?? parseBoolean(environment.INVENTORY_DEMO_ENABLED, false)
   const adminEnabled = overrides.adminEnabled ?? parseBoolean(environment.INVENTORY_ADMIN_ENABLED, false)
   const adminAllowNonLoopback = overrides.adminAllowNonLoopback ?? parseBoolean(environment.INVENTORY_ADMIN_ALLOW_NON_LOOPBACK, false)
   const adminHttps = overrides.adminHttps ?? parseBoolean(environment.INVENTORY_ADMIN_HTTPS, false)
@@ -38,6 +39,7 @@ export function createConfig(overrides = {}) {
   const allowedSkus = overrides.allowedSkus || String(environment.INVENTORY_ALLOWED_SKUS || 'us_res_static').split(',').map(value => value.trim()).filter(Boolean)
   return {
     host,
+    demoEnabled: demoEnabled === true && environment.NODE_ENV !== 'production' && isLoopback(host),
     port: overrides.port ?? parsePositiveInteger(environment.INVENTORY_PORT, 0),
     dataFile: overrides.dataFile || environment.INVENTORY_DATA_FILE || defaultDataFile,
     internalAuth: overrides.internalAuth ?? (environment.INVENTORY_INTERNAL_AUTH || ''),

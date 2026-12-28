@@ -5,7 +5,7 @@ import { randomHex } from './crypto-helpers.js'
 import { loadEntitlement, loadSubscriptionSummary } from './entitlement-resolver.js'
 import { buildEpaySignature, verifyEpaySignature } from './epay-crypto.js'
 import { respondError, respondSuccess } from './json-responses.js'
-import { handleProxyPaymentNotify } from './proxy-shop-routes.js'
+import { handleProxyPaymentNotify } from './proxy-fulfillment.js'
 
 const SECONDS_PER_DAY = 86400
 const ORDER_PREFIX = 'FB'
@@ -247,7 +247,7 @@ const buildEpayFields = (request, env, order) => {
   return fields
 }
 
-const renderStatusHtml = (title, heading, message) => `<!doctype html>
+export const renderStatusHtml = (title, heading, message) => `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -269,7 +269,7 @@ p{color:#4e5969;font-size:14px;line-height:1.65;margin:0}
 </body>
 </html>`
 
-const renderCheckoutRedirectHtml = (paymentBaseUrl, fields, order) => {
+export const renderCheckoutRedirectHtml = (paymentBaseUrl, fields, order) => {
   const hiddenInputs = Object.entries(fields)
     .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
     .join('')
@@ -793,7 +793,7 @@ paymentRoutes.get('/api/payment/return', async (context) => {
         .bind(orderNo)
         .first()
     : null
-  const proxyOrderRow = proxyOrderId
+  const proxyOrderRow = !orderNo && proxyOrderId.startsWith('PX')
     ? await context.env.DB
         .prepare('SELECT status FROM proxy_orders WHERE id = ?')
         .bind(proxyOrderId)
@@ -807,11 +807,11 @@ paymentRoutes.get('/api/payment/return', async (context) => {
     renderStatusHtml(
       isPaid ? '支付已确认' : '支付处理中',
       isPaid ? '支付已确认' : '支付处理中',
-      isPaid
-        ? proxyOrderRow
-          ? '支付已确认，资源正在履约，请返回商城刷新订单状态。'
-          : '套餐权益已自动开通，请返回外贸指纹浏览器客户端查看最新配额。'
-        : '若您已完成支付，请稍候片刻返回外贸指纹浏览器客户端点击“刷新权益”。'
+      proxyOrderRow
+        ? '请返回商城刷新订单状态。支付结果以商城订单为准。'
+        : isPaid
+          ? '套餐权益已自动开通，请返回外贸指纹浏览器客户端查看最新配额。'
+          : '若您已完成支付，请稍候片刻返回外贸指纹浏览器客户端点击“刷新权益”。'
     ),
     200
   )

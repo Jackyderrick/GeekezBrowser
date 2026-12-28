@@ -4,7 +4,7 @@
 
 ## 下一步首条指令
 
-在集成窗口收到各方提交后，先核对本机测试服务的收银路径、资产状态和 `uses` 类型。保留同源和订单 ID 校验。只使用隔离的本地测试账号。然后执行以下命令。
+四方已在 `jixu/shop-v1` 完成本机联调。先执行 `npm run build && node --test scripts/proxy-shop/integrated.test.mjs`。保留同源和订单 ID 校验。只使用隔离的本地测试账号。然后执行以下命令。
 
 ```sh
 npm run build
@@ -34,7 +34,7 @@ node scripts/proxy-shop/preview.mjs
 - `src/renderer/src/components/ProxyShopModal.vue` 和 `src/renderer/src/composables/useProxyShop.js` 管理核对、提交、轮询和账号切换清理。相同请求在当前窗口重试时沿用请求 ID。订单只提交约定字段。主进程复核金额。刷新失败时禁止继续提交。
 - `App.vue`、`Sidebar.vue`、`Toolbar.vue` 和 `useUIStore.js` 接入导航与弹窗。中英文文案追加于 `src/renderer/i18n.js` 和 `src/renderer/locales/zh-CN.js` 末尾。保留原键顺序。
 - 默认禁用。打包版禁用。开发版仅可选择一个进程级开关。设置 `GEEKEZ_PROXY_SHOP_DEMO=1` 启用独立内存演示。另一路以 `GEEKEZ_PROXY_SHOP_ORIGIN` 指定 `http://127.0.0.1:<端口>`，不得加尾斜杠。该地址须与现有认证服务完全同源。桌面商城不改登录配置。请让集成测试在独立用户目录中先调用已有的 `cloud-auth-set-api-url`，再登录本机测试账号。旧认证模块会在下次启动时迁移默认 8787 地址。不要使用真实账户或现有用户目录。
-- 接口模式对订单重新取数。只有待付款订单、确认金额一致且地址严格匹配本机测试源才可打开收银台。当前允许的相对路径形式为 `/pay/{id}`、`/api/proxy-shop/pay/{id}` 和 `/api/proxy-shop/orders/{id}/pay`。服务须返回完整绝对地址。不允许附加参数或片段。渲染端只传订单 ID 和确认金额。收银台打开后仍以服务状态为准。接口模式没有模拟付款或环境关联操作。
+- 接口模式对订单重新取数。只有待付款订单、确认金额一致且地址严格匹配本机测试源才可打开收银台。集成后只允许 `/pay/proxy/{id}`。服务须返回完整绝对地址。不允许附加参数或片段。渲染端只传订单 ID 和确认金额。收银台打开后仍以服务状态为准。接口模式没有模拟付款或环境关联操作。
 - 仅支持 `us_res_static`。订单和资产 ID 限 1 至 128 位英数字、连字符或下划线。资产 `active` 或 `fulfilled` 且未到期时可续费。`uses` 支持非负整数或数组长度。未知资产状态禁止操作。未确认的接口差异由集成窗口核对。
 
 ## 验证记录
