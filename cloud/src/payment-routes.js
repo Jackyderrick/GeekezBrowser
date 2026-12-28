@@ -5,6 +5,7 @@ import { randomHex } from './crypto-helpers.js'
 import { loadEntitlement, loadSubscriptionSummary } from './entitlement-resolver.js'
 import { buildEpaySignature, verifyEpaySignature } from './epay-crypto.js'
 import { respondError, respondSuccess } from './json-responses.js'
+import { handleProxyPaymentNotify } from './proxy-shop-routes.js'
 
 const SECONDS_PER_DAY = 86400
 const ORDER_PREFIX = 'FB'
@@ -395,6 +396,7 @@ const handlePaymentNotify = async (context) => {
   }
 
   const orderNo = String(values.out_trade_no ?? '').trim()
+  if (orderNo.startsWith('PX')) return handleProxyPaymentNotify(context, values)
   if (!orderNo.startsWith(ORDER_PREFIX)) {
     return context.text('fail', 404)
   }
@@ -784,13 +786,20 @@ paymentRoutes.post('/api/payment/notify', handlePaymentNotify)
 
 paymentRoutes.get('/api/payment/return', async (context) => {
   const orderNo = String(context.req.query('order') ?? '').trim()
+  const proxyOrderId = String(context.req.query('proxy_order') ?? '').trim()
   const orderRow = orderNo
     ? await context.env.DB
         .prepare('SELECT status FROM payment_orders WHERE order_no = ?')
         .bind(orderNo)
         .first()
     : null
-  const isPaid = orderRow?.status === 'paid'
+  const proxyOrderRow = proxyOrderId
+    ? await context.env.DB
+        .prepare('SELECT status FROM proxy_orders WHERE id = ?')
+        .bind(proxyOrderId)
+        .first()
+    : null
+  const isPaid = orderRow?.status === 'paid' || proxyOrderRow?.status === 'fulfilled' || proxyOrderRow?.status === 'paid_pending_fulfillment'
 
   context.header('Content-Type', 'text/html; charset=utf-8')
   context.header('Cache-Control', 'no-store')
@@ -799,7 +808,9 @@ paymentRoutes.get('/api/payment/return', async (context) => {
       isPaid ? '支付已确认' : '支付处理中',
       isPaid ? '支付已确认' : '支付处理中',
       isPaid
-        ? '套餐权益已自动开通，请返回外贸指纹浏览器客户端查看最新配额。'
+        ? proxyOrderRow
+          ? '支付已确认，资源正在履约，请返回商城刷新订单状态。'
+          : '套餐权益已自动开通，请返回外贸指纹浏览器客户端查看最新配额。'
         : '若您已完成支付，请稍候片刻返回外贸指纹浏览器客户端点击“刷新权益”。'
     ),
     200
