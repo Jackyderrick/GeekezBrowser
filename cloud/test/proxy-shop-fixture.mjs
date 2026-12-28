@@ -39,7 +39,7 @@ const memoryD1 = (sqlite) => ({
   }
 })
 
-export const createFixture = async (context, quantity = 25) => {
+export const createFixture = async (context, quantity = 25, initializeDatabase) => {
   const temporary = await mkdtemp(join(tmpdir(), 'geekez-shop-'))
   const sqlite = new DatabaseSync(':memory:')
   const internalAuth = randomUUID()
@@ -50,13 +50,18 @@ export const createFixture = async (context, quantity = 25) => {
   })
   let server
   context.after(async () => {
-    if (server) await new Promise(resolveClose => server.close(resolveClose))
+    if (server) await new Promise(resolveClose => {
+      server.close(resolveClose)
+      server.closeAllConnections()
+    })
+    service.server.closeAllConnections()
     await service.stop()
     sqlite.close()
     await rm(temporary, { recursive: true, force: true })
   })
   sqlite.exec('PRAGMA foreign_keys = ON')
-  for (const file of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+  if (initializeDatabase) initializeDatabase(sqlite)
+  else for (const file of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
     sqlite.exec(await readFile(new URL(file, migrations), 'utf8'))
   }
   const { port } = await service.start()
@@ -76,6 +81,7 @@ export const createFixture = async (context, quantity = 25) => {
     PAYMENT_API_BASE: 'https://cashier.test',
     PAYMENT_PID: String(Date.now()),
     PAYMENT_KEY: randomUUID(),
+    INVENTORY_DEMO_ENABLED: 'true',
     INVENTORY_BASE_URL: 'https://inventory.test',
     INVENTORY_INTERNAL_AUTH: internalAuth,
     INVENTORY_SERVICE: { fetch: inventoryFetch }
@@ -130,6 +136,7 @@ export const createFixture = async (context, quantity = 25) => {
     const headers = { Authorization: `Bearer ${response.json.data.accessToken}` }
     return {
       userId: response.json.data.user.id,
+      item: id => call('/api/proxy-shop/items/' + id, { headers }),
       state: () => call('/api/proxy-shop/state', { headers }),
       retry: id => call(`/api/admin/proxy-orders/${id}/retry`, { method: 'POST', headers }),
       order: (overrides = {}) => call('/api/proxy-shop/orders', {

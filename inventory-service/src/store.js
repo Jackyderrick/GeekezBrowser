@@ -171,6 +171,20 @@ export class InventoryStore {
     })
   }
 
+  async readAllocations(input) {
+    return this.transact(state => {
+      const userId = validateText(input.userId, 'userId')
+      if (!Array.isArray(input.allocationIds) || input.allocationIds.length > 100) fail(400, 'INVALID_INPUT', 'invalid allocation list')
+      const allocations = []
+      for (const id of input.allocationIds) {
+        const item = state.allocations[validateText(id, 'allocationId', 128)]
+        if (item?.userId !== userId) continue
+        allocations.push({ allocationId: item.id, userId, sku: item.sku, status: item.status, expiresAt: item.expiresAt })
+      }
+      return { allocations }
+    })
+  }
+
   async reserve(input) {
     return this.transact(async (state, now) => {
       const sku = validateSku(input?.sku, this.config.allowedSkus)

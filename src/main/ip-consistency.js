@@ -342,6 +342,7 @@ const fetchExitIpSnapshot = async (options = {}) => {
         failureDetails.push('primary=api base url is empty');
     }
 
+    if (options.primaryOnly) throw new Error('EXIT_GEO_UNAVAILABLE');
     try {
         const fallbackPayload = await requestJsonPayload(IPINFO_FALLBACK_URL, requestOptions);
         const fallbackSnapshot = parseIpInfoSnapshot(

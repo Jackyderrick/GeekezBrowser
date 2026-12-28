@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "npm run test:auth && npm run test:sync && npm run test:security && npm run test:payment && npm run test:payment-lifecycle && npm run test:proxy-shop && npm run test:ip-geo && npm run test:kernel",
+    "test": "npm run test:auth && npm run test:sync && npm run test:security && npm run test:payment && npm run test:payment-lifecycle && npm run test:proxy-shop-migration && npm run test:proxy-shop && npm run test:ip-geo && npm run test:kernel",
     "test:sync": "node test/sync-admin-flow.mjs",
     "test:security": "node test/concurrency-security.mjs",
     "test:payment": "node test/payment-flow.mjs",
@@ -15,6 +15,7 @@
     "test:auth": "node test/auth-flow.mjs",
     "test:payment-lifecycle": "node test/payment-lifecycle.mjs",
     "test:proxy-shop": "node test/proxy-shop-flow.mjs",
+    "test:proxy-shop-migration": "node test/proxy-shop-migration.mjs",
     "test:ip-geo": "node test/ip-geo.mjs",
     "test:kernel": "node test/kernel-routes.mjs",
     "test:real-r2": "node test/real-r2-integration.mjs",

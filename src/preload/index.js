@@ -71,6 +71,7 @@ const allowedIpcChannels = new Set([
     'list-recycle-bin',
     'open-profile-urls',
     'open-url',
+    'proxy-shop-bind',
     'proxy-shop-checkout',
     'proxy-shop-create-order',
     'proxy-shop-demo-link',

@@ -5,7 +5,7 @@
             <div class="inline">
                 <span class="mark"><ShoppingBag :size="19" /></span>
                 <h2 id="shop-title">{{ $t('shopTitle') }}</h2>
-                <span v-if="state" class="badge warning">{{ $t(state.demo ? 'shopDemo' : 'shopLocal') }}</span>
+                <span v-if="state && (state.demo || state.local || state.synthetic)" class="badge warning">{{ $t(state.demo ? 'shopDemo' : 'shopLocal') }}</span>
             </div>
             <div class="inline">
                 <span v-if="lastUpdated && state" class="secondary small">{{ $t('shopUpdated') }} {{ formatTime(lastUpdated) }}</span>
@@ -41,6 +41,8 @@
                 <CircleAlert :size="16" /><span>{{ errorMessage }}</span>
                 <button :disabled="busy" @click="refresh">{{ $t('shopRetry') }}</button>
             </div>
+            <div v-else-if="timedOut" class="notice warning" role="status">{{ $t('shopTimedOut') }}</div>
+            <div v-else-if="savedName && tab === 'assets'" class="notice success" role="status">{{ t('shopBound', { name: savedName }) }}</div>
             <div v-else-if="awaitingDelivery" class="notice warning" role="status">
                 <Clock3 :size="16" />{{ $t('shopPendingHelp') }}
             </div>
@@ -149,13 +151,25 @@
                             <div class="inline">
                                 <strong>{{ $t('shopProduct') }}</strong>
                                 <span class="badge" :class="{ success: isActive(asset) }">
-                                    {{ $t(isActive(asset) ? 'shopActive' : asset.status === 'unavailable' ? 'shopDisabled' : 'shopStatus_expired') }}
+                                    {{ $t(statusLabel(asset)) }}
                                 </span>
                             </div>
-                            <p class="secondary">{{ $t('shopExpires') }} {{ formatDate(asset.expiresAt) }} · {{ t('shopUses', { count: asset.uses }) }}</p>
+                            <p class="secondary">{{ $t('shopExpires') }} {{ formatDate(asset.expiresAt) }} · {{ t(state.demo ? 'shopUses' : 'shopRenewals', { count: asset.uses }) }}</p>
                             <code>{{ asset.id }}</code>
                         </div>
-                        <button data-action="renew" :disabled="busy || !!errorCode || !isActive(asset) || !state.catalog.length" @click="startRenewal(asset)">
+                        <div v-if="state.canBind" class="inline">
+                            <select v-model="selections[asset.id]" :aria-label="$t('shopTarget')" :disabled="busy || !isActive(asset)">
+                                <option :value="undefined">{{ $t('shopNewProfile') }}</option>
+                                <option v-for="target in state.environments" :key="target.id" :value="target.id"
+                                    :disabled="target.running || target.allocationId === asset.id">
+                                    {{ target.name }} {{ target.running ? $t('shopRunning') : '' }}
+                                </option>
+                            </select>
+                            <button data-action="bind" :disabled="busy || !!errorCode || !isActive(asset)" @click="reviewBinding(asset)">
+                                {{ $t('shopBind') }}
+                            </button>
+                        </div>
+                        <button data-action="renew" :disabled="busy || !!errorCode || !canRenew(asset) || !state.catalog.length" @click="startRenewal(asset)">
                             <RefreshCw :size="13" />{{ $t('shopRenew') }}
                         </button>
                     </article>
@@ -188,7 +202,7 @@
             </main>
 
             <footer class="secondary">
-                <ShieldCheck :size="15" />{{ $t(state.demo ? 'shopDemoScope' : 'shopLocalScope') }}
+                <ShieldCheck :size="15" />{{ $t(state.demo ? 'shopDemoScope' : state.canBind ? 'shopManagedScope' : 'shopLocalScope') }}
             </footer>
         </template>
     </dialog>
@@ -197,7 +211,13 @@
         @cancel.prevent="cancelConfirmation">
         <template v-if="confirmation">
             <h2 id="shop-confirm">{{ confirmationTitle }}</h2>
-            <div v-if="confirmation.kind === 'link'" class="detail">
+            <div v-if="confirmation.kind === 'bind'" class="detail">
+                <strong>{{ confirmation.target?.name || $t('shopNewProfile') }}</strong>
+                <code>{{ confirmation.payload.id }}</code>
+                <p v-if="confirmation.reused">{{ $t('shopReuse') }}</p>
+                <p>{{ $t(confirmation.target ? 'shopReplaceHelp' : 'shopBindHelp') }}</p>
+            </div>
+            <div v-else-if="confirmation.kind === 'link'" class="detail">
                 <strong>{{ t('shopEnvironment', { id: confirmation.payload.environmentId }) }}</strong>
                 <code>{{ confirmation.payload.previousId || $t('shopNotLinked') }}</code>
                 <ArrowRight :size="15" />
@@ -212,7 +232,7 @@
                     <span>{{ t('shopDays', { days: confirmationItem.days }) }} × {{ confirmationItem.quantity }}</span>
                     <strong>{{ money(confirmation.order?.amountCents ?? confirmation.payload.expectedAmountCents) }}</strong>
                 </div>
-                <p class="secondary">{{ $t(confirmation.order ? state.demo ? 'shopSimulateHelp' : 'shopCheckoutHelp' : 'shopReviewHelp') }}</p>
+                <p class="secondary">{{ $t(confirmation.order ? state.demo ? 'shopSimulateHelp' : state.local ? 'shopCheckoutHelp' : 'shopCloudCheckout' : 'shopReviewHelp') }}</p>
             </div>
             <div class="inline actions">
                 <button autofocus :disabled="submitting" @click="cancelConfirmation">{{ $t('cancel') }}</button>
@@ -236,7 +256,7 @@ import { activeLanguage } from '../utils/language';
 const {
     state, loading, submitting, errorCode, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
     busy, plan, limit, validQuantity, totalCents, awaitingDelivery, activeAssets, renewalAllowed,
-    isActive, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
+    isActive, canRenew, statusLabel, reviewBinding, timedOut, savedName, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
     canChangeLink, refresh, submitConfirmation, close, openAccount
 } = useProxyShop();
 
@@ -261,12 +281,13 @@ const errorMessage = computed(() => {
 });
 const confirmationItem = computed(() => confirmation.value.order || confirmation.value.payload.request);
 const confirmationTitle = computed(() => {
+    if (confirmation.value.kind === 'bind') return window.t(confirmation.value.target ? 'shopReplace' : 'shopBind');
     if (confirmation.value.kind === 'link') return window.t(confirmation.value.payload.previousId ? 'shopReplace' : 'shopLink');
     if (confirmation.value.kind === 'checkout') return window.t(state.value.demo ? 'shopSimulate' : 'shopCheckout');
     return window.t(renewalId.value ? 'shopReviewRenew' : 'shopReview');
 });
 const confirmationLabel = computed(() => {
-    if (confirmation.value.kind === 'link') return window.t('shopConfirmChange');
+    if (['link', 'bind'].includes(confirmation.value.kind)) return window.t('shopConfirmChange');
     if (confirmation.value.kind === 'checkout') return window.t(state.value.demo ? 'shopSimulate' : 'shopOpenCheckout');
     return window.t('shopSubmit');
 });

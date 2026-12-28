@@ -4,7 +4,7 @@ import { writeAuditLog } from './audit-logger.js'
 import { randomHex } from './crypto-helpers.js'
 import { buildEpaySignature } from './epay-crypto.js'
 import {
-  InventoryAdapterError, isInventoryConfigured, readInventoryStock, releaseInventory, reserveInventory
+  InventoryAdapterError, isInventoryConfigured, readInventoryAllocations, readInventoryStock, releaseInventory, reserveInventory
 } from './inventory-adapter.js'
 import {
   isPaymentConfigured, renderCheckoutRedirectHtml, renderStatusHtml, resolvePaymentBaseUrl
@@ -13,6 +13,7 @@ import { fulfillProxyOrder, readProxyOrder } from './proxy-fulfillment.js'
 
 const SKU = 'us_res_static'
 const PROXY_ORDER_TTL_SECONDS = 900
+const RENEWAL_GRACE_SECONDS = 72 * 60 * 60
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 const respondError = (context, error, message, status) => context.json({ error, message }, status)
 
@@ -31,6 +32,7 @@ const checkoutOrigin = (context) => {
   try {
     const gateway = new URL(resolvePaymentBaseUrl(environment))
     const base = new URL(environment.PUBLIC_BASE_URL)
+    if (environment.INVENTORY_DEMO_ENABLED === 'true' && !gateway.hostname.endsWith('.test')) return null
     const local = base.protocol === 'http:' && base.hostname === '127.0.0.1' &&
       base.origin === new URL(context.req.url).origin && gateway.hostname.endsWith('.test')
     if (gateway.protocol !== 'https:' || gateway.username || gateway.password || gateway.search || gateway.hash ||
@@ -52,13 +54,28 @@ const publicOrder = (origin, row) => ({
   createdAt: new Date(row.created_at * 1000).toISOString()
 })
 
-const publicAllocation = (row) => ({
+const isRenewable = item => ['active', 'expired'].includes(item?.status) &&
+  Date.parse(item.expiresAt) + RENEWAL_GRACE_SECONDS * 1000 > Date.now()
+
+const publicAllocation = (row, item) => ({
   id: row.id,
   sku: row.sku,
-  status: Date.parse(row.expires_at) <= Date.now() ? 'expired' : row.status,
-  expiresAt: row.expires_at,
-  uses: row.uses
+  status: !item || item.status === 'released' ? 'unavailable'
+    : Date.parse(item.expiresAt) <= Date.now() ? 'expired' : item.status,
+  expiresAt: item?.expiresAt ?? row.expires_at,
+  uses: row.uses,
+  renewable: isRenewable(item)
 })
+
+const readOwnedAllocation = async (context, id, includeLink = false) => {
+  const userId = context.get('currentUser').id
+  const owned = await context.env.DB.prepare(`SELECT id FROM proxy_allocations
+    WHERE id = ? AND user_id = ? AND sku = ? AND status IN ('active', 'expired', 'unverified')`)
+    .bind(id, userId, SKU).first()
+  if (!owned) return null
+  const items = await readInventoryAllocations(context.env, userId, [id], includeLink)
+  return items.get(id)
+}
 
 const parseOrder = async (context) => {
   const body = await context.req.json().catch(() => null)
@@ -150,12 +167,27 @@ proxyShopRoutes.get('/api/proxy-shop/state', async (context) => {
     WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50`).bind(userId).all()
   const allocations = await database.prepare(`SELECT id, sku, status, expires_at, uses FROM proxy_allocations
     WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100`).bind(userId).all()
+  const owned = allocations.results.filter(row => ['active', 'expired', 'unverified'].includes(row.status))
+  const current = await readInventoryAllocations(context.env, userId, owned.map(row => row.id))
   return context.json({
+    synthetic: context.env.INVENTORY_DEMO_ENABLED === 'true',
     available,
     catalog: catalog.results,
     orders: orders.results.map(order => publicOrder(origin, order)),
-    allocations: allocations.results.map(publicAllocation)
+    allocations: allocations.results.map(row => publicAllocation(row, current.get(row.id)))
   })
+})
+
+proxyShopRoutes.get('/api/proxy-shop/items/:id', async (context) => {
+  if (context.env.INVENTORY_DEMO_ENABLED === 'true') return respondError(context, 'PROXY_UNAVAILABLE', '合成库存不可用于环境', 409)
+  const item = await readOwnedAllocation(context, context.req.param('id'), true)
+  const expiresAt = Date.parse(item?.expiresAt || '')
+  const proxyUrl = String(item?.proxyUrl || '').trim()
+  if (!item || item.sku !== SKU || item.status !== 'active' || !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+      !/^(?:socks5?|https?|vless|vmess|trojan|ss|hysteria2|hy2):\/\/[^\s]+$/i.test(proxyUrl)) {
+    return respondError(context, 'PROXY_UNAVAILABLE', '家宽线路当前不可用', 409)
+  }
+  return context.json({ id: item.allocationId, expiresAt, proxyUrl })
 })
 
 proxyShopRoutes.post('/api/proxy-shop/orders', async (context) => {
@@ -181,10 +213,12 @@ proxyShopRoutes.post('/api/proxy-shop/orders', async (context) => {
   const amountCents = product?.price_cents * quantity
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return respondError(context, 'PRODUCT_NOT_FOUND', '商品不可用', 404)
   if (allocationId) {
-    const allocation = await database.prepare(`SELECT expires_at FROM proxy_allocations
-      WHERE id = ? AND user_id = ? AND sku = ? AND status = 'active'`).bind(allocationId, userId, sku).first()
-    if (!allocation || !(Date.parse(allocation.expires_at) > Date.now())) {
+    const allocation = await readOwnedAllocation(context, allocationId)
+    if (!allocation) {
       return respondError(context, 'ALLOCATION_NOT_FOUND', '分配记录不存在或已失效', 404)
+    }
+    if (!isRenewable(allocation)) {
+      return respondError(context, 'GRACE_EXPIRED', '线路续费宽限期已结束', 409)
     }
   }
 
@@ -234,6 +268,12 @@ proxyShopRoutes.get('/pay/proxy/:id', async (context) => {
   }
   const origin = checkoutOrigin(context)
   if (!origin || !isInventoryConfigured(context.env)) return showStatus('收银台不可用', '商城配置不完整', 503)
+  const renewal = await database.prepare("SELECT allocation_id FROM proxy_order_lines WHERE order_id = ? AND line_status = 'renew_pending'")
+    .bind(order.id).first()
+  if (renewal) {
+    const items = await readInventoryAllocations(context.env, order.user_id, [renewal.allocation_id])
+    if (!isRenewable(items.get(renewal.allocation_id))) return showStatus('订单不可用', '线路已无法续费', 410)
+  }
   const { ready } = await database.prepare(`SELECT COUNT(*) AS ready FROM proxy_order_lines WHERE order_id = ?
     AND ((line_status = 'reserved' AND reservation_id IS NOT NULL) OR (line_status = 'renew_pending' AND allocation_id IS NOT NULL))`)
     .bind(order.id).first()

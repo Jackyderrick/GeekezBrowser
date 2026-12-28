@@ -157,7 +157,7 @@ test('English loading, failed refresh, empty catalog, sold-out state and session
     assert.match(await text('#proxyShopModal'), /Loading plans/);
     release();
     await wait('.empty button');
-    assert.match(await text('#proxyShopModal'), /Local service unreachable/);
+    assert.match(await text('#proxyShopModal'), /Shop unreachable/);
     await click('.empty button');
     await wait('.empty.compact');
     assert.match(await text('#proxyShopModal'), /No plans available/);
@@ -177,7 +177,7 @@ test('English loading, failed refresh, empty catalog, sold-out state and session
 test('missing configuration keeps the shop unavailable and forbids purchase', async t => {
     const { page, wait, text } = await preview(t, { options: { demoEnabled: false } });
     await wait('.empty button');
-    assert.match(await text('#proxyShopModal'), /未启用本地商城/);
+    assert.match(await text('#proxyShopModal'), /未配置受信服务/);
     assert.equal(await page.$('[data-action="review"]'), null);
 });
 

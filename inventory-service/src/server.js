@@ -183,6 +183,12 @@ export function createInventoryService(options = {}) {
       if (request.method === 'GET' && await serveStatic(request, response, pathname)) return
       fail(404, 'NOT_FOUND', 'route was not found')
     }
+    if (pathname.startsWith('/internal/')) response.setHeader('X-Inventory-Mode', 'synthetic')
+    if (pathname === '/internal/allocations' && request.method === 'POST') {
+      validateInternalRequest(request, config)
+      sendJson(response, 200, await store.readAllocations(await readBody(request, config.maxBodyBytes)))
+      return
+    }
     if (pathname === '/internal/stock' && request.method === 'GET') {
       validateInternalRequest(request, config)
       sendJson(response, 200, await store.stock(url.searchParams.get('sku')))

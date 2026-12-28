@@ -23,14 +23,16 @@ node scripts/proxy-shop/preview.mjs
 
 1. 打开侧栏「资源 → 代理商城」。检查本地演示标识和模拟范围。初始合成库存为 24 条。
 2. 选 30、90 或 365 天。单价分别为 60、150、500 元。每笔新购限 1 至 20 条，且不得超过库存。选 90 天和 2 条后应显示 300 元。取消核对不会下单。
-3. 确认下单后进入历史订单。待付款订单预留库存 15 分钟。进入收银台后须单独确认模拟付款。先显示待补单。约 3 秒后刷新可见已完成。自动刷新间隔为待补单 4 秒、待付款 15 秒。窗口恢复焦点也会刷新。
-4. 打开已购项。单条续费锁定数量 1。只延长所选资产的到期时间。无剩余库存时仍可续费。过期资产禁止续费和新增关联。
+3. 确认下单后进入历史订单。待付款订单预留库存 15 分钟。进入收银台后须单独确认模拟付款。先显示待补单。约 3 秒后刷新可见已完成。自动刷新间隔为待补单 4 秒、待付款 8 秒。连续刷新 2 分钟后暂停。窗口恢复焦点也会刷新。
+4. 打开已购项。单条续费锁定数量 1。只延长所选资产的到期时间。无剩余库存时仍可续费。到期后禁止使用和新增关联。到期不足 72 小时可续费。
 5. 模拟关联仅记录合成环境与不透明资产 ID。更改或清除原关联时须二次确认。运行中的模拟环境 03 禁止修改。此功能不读写任何真实环境。它不配置代理，不修改网络或浏览器指纹。
 
 ## 文件与对接
 
-- `src/main/proxy-shop.js` 的 `registerProxyShop` 读取当前账号并校验请求。它只调用 `GET /api/proxy-shop/state` 和 `POST /api/proxy-shop/orders`。成功数据位于顶层。错误采用非 2xx 的 `error` 和 `message`。前端只接收脱敏错误码。金额使用人民币分。时间使用 UTC ISO 格式。
-- `src/main/index.js` 限制主窗口、主框架和渲染页面地址。`electron.vite.config.js` 登记独立入口。`src/preload/index.js` 只新增 `proxy-shop-state`、`proxy-shop-create-order`、`proxy-shop-checkout` 和 `proxy-shop-demo-link`。
+整合版以根目录交接为准。非打包版仅在显式配置受信云端且与当前账号同源时允许真实绑定。合成库存不可绑定。下方本机范围说明仅适用于第一版演示。
+
+- `src/main/proxy-shop.js` 的 `registerProxyShop` 读取当前账号并校验请求。它调用 `GET /api/proxy-shop/state` 、`POST /api/proxy-shop/orders` 和受信服务的 `GET /api/proxy-shop/items/:id`。成功数据位于顶层。错误采用非 2xx 的 `error` 和 `message`。前端只接收脱敏错误码。金额使用人民币分。时间使用 UTC ISO 格式。
+- `src/main/index.js` 限制主窗口、主框架和渲染页面地址。`electron.vite.config.js` 登记独立入口。`src/preload/index.js` 允许 `proxy-shop-bind`、`proxy-shop-state`、`proxy-shop-create-order`、`proxy-shop-checkout` 和 `proxy-shop-demo-link`。
 - `src/renderer/src/components/ProxyShopModal.vue` 和 `src/renderer/src/composables/useProxyShop.js` 管理核对、提交、轮询和账号切换清理。相同请求在当前窗口重试时沿用请求 ID。订单只提交约定字段。主进程复核金额。刷新失败时禁止继续提交。
 - `App.vue`、`Sidebar.vue`、`Toolbar.vue` 和 `useUIStore.js` 接入导航与弹窗。中英文文案追加于 `src/renderer/i18n.js` 和 `src/renderer/locales/zh-CN.js` 末尾。保留原键顺序。
 - 默认禁用。打包版禁用。开发版仅可选择一个进程级开关。设置 `GEEKEZ_PROXY_SHOP_DEMO=1` 启用独立内存演示。另一路以 `GEEKEZ_PROXY_SHOP_ORIGIN` 指定 `http://127.0.0.1:<端口>`，不得加尾斜杠。该地址须与现有认证服务完全同源。桌面商城不改登录配置。请让集成测试在独立用户目录中先调用已有的 `cloud-auth-set-api-url`，再登录本机测试账号。旧认证模块会在下次启动时迁移默认 8787 地址。不要使用真实账户或现有用户目录。

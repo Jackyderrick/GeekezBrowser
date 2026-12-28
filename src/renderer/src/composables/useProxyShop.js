@@ -3,6 +3,8 @@ import { ipcService } from '../services/ipc.service';
 import { useCloudAuthStore } from '../store/useCloudAuthStore';
 import { useUIStore } from '../store/useUIStore';
 
+let retryRequest = null;
+
 export function useProxyShop() {
     const uiStore = useUIStore();
     const auth = useCloudAuthStore();
@@ -18,6 +20,8 @@ export function useProxyShop() {
     const selections = ref({});
     const time = ref(Date.now());
     const lastUpdated = ref(0);
+    const timedOut = ref(false);
+    const savedName = ref('');
     const busy = computed(() => loading.value || submitting.value);
     const plan = computed(() => state.value?.catalog.find(item => item.days === days.value));
     const limit = computed(() => renewalId.value ? 1 : Math.min(20, state.value?.available ?? 0));
@@ -26,8 +30,9 @@ export function useProxyShop() {
     const awaitingPayment = computed(() => state.value?.orders.some(order => order.status === 'pending_payment'));
     const awaitingDelivery = computed(() => state.value?.orders.some(order => order.status === 'paid_pending_fulfillment'));
     const activeAssets = computed(() => state.value?.allocations.filter(isActive) || []);
-    const renewalAllowed = computed(() => !renewalId.value || activeAssets.value.some(asset => asset.id === renewalId.value));
-    let retryRequest = null;
+    const renewalAllowed = computed(() => !renewalId.value || state.value?.allocations.some(asset => asset.id === renewalId.value && canRenew(asset)));
+    let pollUntil = 0;
+    let nextPoll = 0;
     let disposed = false;
     let clock;
 
@@ -35,14 +40,37 @@ export function useProxyShop() {
         return asset.status === 'active' && Date.parse(asset.expiresAt) > time.value;
     }
 
+    function canRenew(asset) {
+        return asset.renewable && Date.parse(asset.expiresAt) + 72 * 3600000 > time.value;
+    }
+
+    function statusLabel(asset) {
+        if (asset.status === 'unavailable') return 'shopDisabled';
+        if (isActive(asset)) return Date.parse(asset.expiresAt) - time.value <= 72 * 3600000 ? 'shopExpiring' : 'shopActive';
+        return canRenew(asset) ? 'shopGrace' : 'shopPastGrace';
+    }
+
+    function reviewBinding(asset) {
+        if (busy.value || errorCode.value || !state.value.canBind || !isActive(asset)) return;
+        savedName.value = '';
+        const profileId = selections.value[asset.id];
+        const target = state.value.environments.find(row => row.id === profileId);
+        if (profileId && (!target || target.running || target.allocationId === asset.id)) return;
+        confirmation.value = {
+            kind: 'bind', target, reused: state.value.environments.some(row => row.allocationId === asset.id),
+            payload: { id: asset.id, ...(target ? { profileId, revision: target.revision } : {}) }
+        };
+    }
+
     function changeTab(target) {
         tab.value = target;
+        savedName.value = '';
         if (target !== 'buy') renewalId.value = '';
         selections.value = {};
     }
 
     function startRenewal(asset) {
-        if (busy.value || errorCode.value || !isActive(asset)) return;
+        if (busy.value || errorCode.value || !canRenew(asset)) return;
         renewalId.value = asset.id;
         quantity.value = 1;
         changeTab('buy');
@@ -59,7 +87,7 @@ export function useProxyShop() {
             sku: plan.value.sku, days: plan.value.days, quantity: quantity.value,
             ...(renewalId.value ? { allocationId: renewalId.value } : {})
         };
-        const signature = JSON.stringify([details, totalCents.value]);
+        const signature = JSON.stringify([auth.state.user?.id, auth.state.apiBaseUrl, details, totalCents.value]);
         const requestId = retryRequest?.signature === signature ? retryRequest.requestId : crypto.randomUUID();
         confirmation.value = {
             kind: 'order', signature,
@@ -93,6 +121,11 @@ export function useProxyShop() {
 
     function applyState(snapshot) {
         state.value = snapshot;
+        if (!awaitingDelivery.value && !awaitingPayment.value) {
+            pollUntil = 0;
+            timedOut.value = false;
+        } else if (!pollUntil) restartPolling();
+        nextPoll = Date.now() + (awaitingDelivery.value ? 4000 : 8000);
         lastUpdated.value = time.value = Date.now();
         if (!plan.value) days.value = snapshot.catalog[0]?.days || 30;
         if (!snapshot.demo && tab.value === 'links') changeTab('buy');
@@ -115,8 +148,14 @@ export function useProxyShop() {
         return null;
     }
 
-    async function refresh() {
+    function restartPolling() {
+        pollUntil = Date.now() + 120000;
+        timedOut.value = false;
+    }
+
+    async function refresh(automatic = false) {
         if (disposed || busy.value || confirmation.value) return;
+        if (automatic !== true) restartPolling();
         loading.value = true;
         try {
             const snapshot = await invoke('proxy-shop-state');
@@ -134,7 +173,10 @@ export function useProxyShop() {
             if (action.kind === 'order') {
                 retryRequest = { signature: action.signature, requestId: action.payload.request.requestId };
                 const result = await invoke('proxy-shop-create-order', action.payload);
-                if (!result) return;
+                if (!result) {
+                    if (errorCode.value === 'OUT_OF_STOCK') retryRequest = null;
+                    return;
+                }
                 retryRequest = null;
                 const { order } = result;
                 const orders = [order, ...state.value.orders.filter(item => item.id !== order.id)];
@@ -143,6 +185,11 @@ export function useProxyShop() {
                 changeTab('orders');
             } else if (action.kind === 'checkout') {
                 if (!(await invoke('proxy-shop-checkout', action.payload))) return;
+            } else if (action.kind === 'bind') {
+                const saved = await invoke('proxy-shop-bind', { ...action.payload, confirmed: true });
+                if (!saved?.id) return;
+                savedName.value = action.target?.name || saved.id;
+                selections.value = {};
             } else {
                 const result = await invoke('proxy-shop-demo-link', { ...action.payload, confirmed: true });
                 if (result) {
@@ -151,6 +198,7 @@ export function useProxyShop() {
                 }
                 return;
             }
+            restartPolling();
             const snapshot = await invoke('proxy-shop-state');
             if (snapshot) applyState(snapshot);
         } finally {
@@ -168,34 +216,43 @@ export function useProxyShop() {
         uiStore.openCloudAccount();
     }
 
-    function refreshPending() {
-        if (!document.hidden && !errorCode.value && (awaitingDelivery.value || awaitingPayment.value)) refresh();
+    function onFocus() {
+        time.value = Date.now();
+        if (!document.hidden) refresh();
     }
 
     watch(() => [auth.state.authenticated, auth.state.user?.id, auth.state.apiBaseUrl].join('|'), () => {
         disposed = true;
+        retryRequest = null;
         uiStore.closeProxyShop();
     });
 
     onMounted(() => {
         refresh();
-        window.addEventListener('focus', refreshPending);
+        window.addEventListener('focus', onFocus);
         clock = setInterval(() => {
             time.value = Date.now();
-            if (time.value - lastUpdated.value >= (awaitingDelivery.value ? 4000 : 15000)) refreshPending();
+            if (!pollUntil || document.hidden || busy.value || confirmation.value) return;
+            if (time.value >= pollUntil) {
+                timedOut.value = true;
+                pollUntil = 0;
+            } else if (time.value >= nextPoll) {
+                nextPoll = time.value + 8000;
+                refresh(true);
+            }
         }, 1000);
     });
 
     onUnmounted(() => {
         disposed = true;
-        window.removeEventListener('focus', refreshPending);
+        window.removeEventListener('focus', onFocus);
         clearInterval(clock);
     });
 
     return {
         state, loading, submitting, errorCode, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
         busy, plan, limit, validQuantity, totalCents, awaitingDelivery, activeAssets, renewalAllowed,
-        isActive, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
+        isActive, canRenew, statusLabel, reviewBinding, timedOut, savedName, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
         canChangeLink, refresh, submitConfirmation, close, openAccount
     };
 }

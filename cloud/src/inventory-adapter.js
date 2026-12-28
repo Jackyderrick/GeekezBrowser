@@ -49,6 +49,7 @@ const callInventory = async (environment, path, body) => {
       redirect: 'error',
       signal: AbortSignal.timeout(INVENTORY_TIMEOUT_MS)
     })
+    if (response.headers.get('X-Inventory-Mode') === 'synthetic' && environment.INVENTORY_DEMO_ENABLED !== 'true') throw unavailable()
     result = await response.json()
   } catch {
     throw unavailable()
@@ -77,6 +78,19 @@ export const readInventoryStock = async (environment, sku) => {
   const { available } = await callInventory(environment, `/internal/stock?sku=${encodeURIComponent(sku)}`)
   if (!Number.isSafeInteger(available) || available < 0) throw invalidResponse()
   return available
+}
+
+export const readInventoryAllocations = async (environment, userId, allocationIds, includeLink = false) => {
+  const records = new Map()
+  if (!allocationIds.length) return records
+  const { allocations } = await callInventory(environment, '/internal/allocations', { userId, allocationIds, includeLink })
+  if (!Array.isArray(allocations) || allocations.length > allocationIds.length) throw invalidResponse()
+  for (const item of allocations) {
+    if (item?.userId !== userId || item.sku !== 'us_res_static' || !allocationIds.includes(item.allocationId) ||
+        records.has(item.allocationId) || !['active', 'expired', 'released'].includes(item.status)) throw invalidResponse()
+    records.set(item.allocationId, validateTimedResult(item, item.allocationId))
+  }
+  return records
 }
 
 export const reserveInventory = async (environment, reservation) => {

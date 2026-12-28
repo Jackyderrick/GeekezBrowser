@@ -44,7 +44,7 @@ test('shop authentication, explicit configuration, protected inventory channel a
   Object.assign(env, configured, { INVENTORY_SERVICE: undefined, INVENTORY_MTLS: configured.INVENTORY_SERVICE })
   assert.equal((await buyer.state()).json.available, 25)
   delete env.INVENTORY_MTLS
-  for (const overrides of [{ PAYMENT_API_BASE: 'http://cashier.test' }, { PAYMENT_KEY: '' }, { PUBLIC_BASE_URL: '' }]) {
+  for (const overrides of [{ PAYMENT_API_BASE: 'http://cashier.test' }, { PAYMENT_API_BASE: 'https://cashier.invalid' }, { PAYMENT_KEY: '' }, { PUBLIC_BASE_URL: '' }]) {
     Object.assign(env, configured, overrides)
     expectError(await buyer.state(), 503, 'PAYMENT_NOT_CONFIGURED')
     expectError(await buyer.order(), 503, 'PAYMENT_NOT_CONFIGURED')
@@ -142,9 +142,16 @@ test('two equal-term renewal orders extend one allocation twice without consumin
   assert.equal(state.allocations[0].id, asset.id)
   assert.equal(state.allocations[0].uses, 2)
   assert.equal(Date.parse(state.allocations[0].expiresAt) - Date.parse(asset.expiresAt), 180 * 86400000)
-  fixture.sqlite.exec("UPDATE proxy_allocations SET expires_at = '2000-01-01T00:00:00.000Z'")
+  const inventory = fixture.env.INVENTORY_SERVICE
+  const fetchInventory = inventory.fetch
+  inventory.fetch = async (url, options) => {
+    if (!url.endsWith('/internal/allocations')) return fetchInventory(url, options)
+    const result = await (await fetchInventory(url, options)).json()
+    result.allocations[0].expiresAt = new Date(0).toISOString()
+    return Response.json(result)
+  }
   assert.equal((await buyer.state()).json.allocations[0].status, 'expired')
-  expectError(await buyer.order(renewal), 404, 'ALLOCATION_NOT_FOUND')
+  expectError(await buyer.order(renewal), 409, 'GRACE_EXPIRED')
 })
 
 test('partial reservation releases every acquired unit and the failed order cannot be paid', async t => {
@@ -272,7 +279,10 @@ test('a failed local renewal write rolls back both rows and replays the original
     WHEN NEW.line_status = 'fulfilled' BEGIN SELECT RAISE(ABORT, 'test fault'); END`)
   await fixture.notify(renewal)
   assert.equal(fixture.getOrder(renewal.id).status, 'paid_pending_fulfillment')
-  assert.deepEqual((await buyer.state()).json.allocations[0], before)
+  const stored = fixture.sqlite.prepare('SELECT uses, expires_at FROM proxy_allocations WHERE id = ?').get(before.id)
+  assert.equal(stored.uses, 0)
+  assert.equal(stored.expires_at, before.expiresAt)
+  assert.equal(Date.parse((await buyer.state()).json.allocations[0].expiresAt) - Date.parse(before.expiresAt), 30 * 86400000)
   fixture.sqlite.exec('DROP TRIGGER reject_line')
   fixture.makeDue(renewal.id)
   await fixture.tick()
@@ -334,4 +344,56 @@ test('a release outage leaves a durable alert and the reservation expires automa
   assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'proxy_inventory_release_failure'").get().n, 1)
   fixture.advanceInventory(901000)
   assert.equal((await buyer.state()).json.available, 1)
+})
+
+test('owned live allocations follow external changes and enforce the exact renewal boundary', async t => {
+  const fixture = await createFixture(t, 1)
+  const buyer = await fixture.register()
+  const other = await fixture.register()
+  await fixture.notify(await createOrder(buyer))
+  const asset = (await buyer.state()).json.allocations[0]
+  expectError(await buyer.item(asset.id), 409, 'PROXY_UNAVAILABLE')
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const { env } = fixture
+  const live = { allocationId: asset.id, userId: buyer.userId, sku: asset.sku, status: 'active',
+    expiresAt: new Date(now + 1).toISOString(), proxyUrl: 'http://example.invalid' }
+  env.INVENTORY_DEMO_ENABLED = 'false'
+  expectError(await buyer.state(), 503, 'INVENTORY_UNAVAILABLE')
+  env.INVENTORY_SERVICE.fetch = async (url, options) => {
+    if (url.includes('/internal/stock')) return Response.json({ available: 0 })
+    assert.ok(url.endsWith('/internal/allocations'))
+    const request = JSON.parse(options.body)
+    assert.equal(request.userId, buyer.userId)
+    assert.deepEqual(request.allocationIds, [asset.id])
+    return Response.json({ allocations: [live] })
+  }
+  expectError(await other.item(asset.id), 409, 'PROXY_UNAVAILABLE')
+  const state = await buyer.state()
+  assert.doesNotMatch(state.text, /proxyUrl|example.invalid/)
+  assert.equal(state.json.allocations[0].expiresAt, live.expiresAt)
+  assert.equal((await buyer.item(asset.id)).json.proxyUrl, live.proxyUrl)
+  live.userId = other.userId
+  expectError(await buyer.item(asset.id), 502, 'INVENTORY_INVALID_RESPONSE')
+  live.userId = buyer.userId
+  t.mock.timers.tick(1)
+  expectError(await buyer.item(asset.id), 409, 'PROXY_UNAVAILABLE')
+  assert.equal((await buyer.state()).json.allocations[0].status, 'expired')
+  const renewal = { allocationId: asset.id }
+  await createOrder(buyer, renewal)
+  live.expiresAt = new Date(Date.now() - 72 * 3600000 + 1).toISOString()
+  assert.equal((await buyer.state()).json.allocations[0].renewable, true)
+  const last = await createOrder(buyer, renewal)
+  t.mock.timers.tick(1)
+  assert.equal((await buyer.state()).json.allocations[0].renewable, false)
+  expectError(await buyer.order(renewal), 409, 'GRACE_EXPIRED')
+  assert.equal((await fixture.call(new URL(last.payUrl).pathname)).status, 410)
+  t.mock.timers.tick(1)
+  expectError(await buyer.order(renewal), 409, 'GRACE_EXPIRED')
+  live.expiresAt = new Date(Date.now() + 86400000).toISOString()
+  assert.equal((await buyer.state()).json.allocations[0].status, 'active')
+  assert.equal((await buyer.item(asset.id)).status, 200)
+  live.status = 'released'
+  expectError(await buyer.item(asset.id), 409, 'PROXY_UNAVAILABLE')
+  expectError(await buyer.order(renewal), 409, 'GRACE_EXPIRED')
 })

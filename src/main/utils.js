@@ -583,7 +583,7 @@ function parseProxyLink(link, tag) {
             throw new Error('Unsupported protocol');
         }
     } catch (e) {
-        console.error('Parse Proxy Error:', e?.message || e);
+        console.error('Parse Proxy Error');
         throw e;
     }
     return outbound;

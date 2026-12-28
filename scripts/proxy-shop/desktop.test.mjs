@@ -159,6 +159,8 @@ test('only synthetic environments can link active IDs, with running and stale re
     shop.advance(31 * 86400000);
     assert.equal((await shop.state()).allocations[0].status, 'expired');
     await expectFailure(link(), 'ASSET_UNAVAILABLE');
+    assert.ok(await shop.create(quote(1, first.id)));
+    shop.advance(2 * 86400000);
     await expectFailure(shop.invoke('create-order', quote(1, first.id)), 'ASSET_UNAVAILABLE');
 });
 

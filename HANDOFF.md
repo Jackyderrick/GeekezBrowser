@@ -1,60 +1,30 @@
-# HANDOFF.md — 双 Agent 交接日志
+# GeekEZ Browser 家宽商城交接
 
-> 规则：每次阶段性完工或切换 Agent 前更新本文件；仅保留最近 5 条交接记录；**严禁写入任何敏感凭据**。
+## 1. 目标验收与当前状态
 
-## 当前状态
+2026-12-28。仅在 jixu/shop-v1 整合。第一父提交 152db2d571e7788d4be7c0b8c4dd135d2ebf53bb。第二父提交 87b14b62db94de10d4f08956a73222e994fec116。共同祖先 d8739e896102ce09cbc83e956b52d7e5776c4ec0。
+采用 v1 单入口、四表、收银、补单、合成库存和中文后台。吸收 feat 的持久绑定、运行校验、宽限续费和刷新。隔离验收通过。未部署。提交及远端状态以 Git 实查为准。
 
-- **最后更新**：2026-12-28。`jixu/shop-v1` 基于 `main` 的 `d8739e8`。四方本地第一版集成已完成。未合并到 `main`。未推送、部署或扣款。
-- **验收目标**：后台补充 2 条合成库存。桌面注册测试账户并批购 2 条 90 天商品。收银回调重放后只产生 2 条分配。单条续费 30 天后只延长该分配。后台重载显示 2 条激活、0 条可用。
-- **验证结果**：上述路径已用 Chrome、编译后的 Vue 与 preload、本机 Worker、内存 SQLite 和持久化临时库存跑通。测试替代 Electron 传输及外部浏览器打开动作。网关表单在本地拦截。所有通知均验签。
+## 2. 文件与关键符号
 
-| 模块 | 原分支与来源 | 本分支提交 |
-| --- | --- | --- |
-| 云端订单与支付 | `jixu/shop-v1` | `629a5bb` |
-| 合成库存 | `jixu/shop-stock-v1` · `10da7f2` | `bdf0ab8` |
-| 中文库存后台 | `jixu/shop-admin-v1` · `ce715f4` | `4d85668` |
-| 桌面商城 | `jixu/shop-desktop-v1` · `d22e41c05c` | `e73a93a` |
-| 四方对接与离线验收 | `jixu/shop-v1` | `a78d1f5` |
+- cloud/migrations/0006_proxy_shop.sql 保留 v1。0007_normalize_proxy_shop.sql 兼容两种同名已记账库。保留价格、订单、交易号、行号、分配及续费计数。旧三表缺少有效期，迁入 unverified，需库存服务核实归属和时效。
+- cloud/src/proxy-shop-routes.js 的 readOwnedAllocation 和 inventory-adapter.js 的 readInventoryAllocations 使用受信服务。proxy-fulfillment.js 保留请求幂等、交易号防复用、尝试次数条件更新、60/120 秒退避和每次最多 3 单。库存清扫默认 30 秒。
+- src/main/index.js 的 bindAllocation 校验用户确认、快照版本和运行锁。通过 Xray 标准输入探活并校验出口。原子替换 profiles.json，仅保存分配引用。src/main/proxy-shop.js 的 resolveAllocation 拦截过期资产。monitorAllocation 每 60 秒复查，到期、链路变化或超时停用。
+- ProxyShopModal.vue 和 useProxyShop.js 统一双语交互。待付款每 8 秒、待补单每 4 秒刷新，2 分钟暂停。回焦或重开后恢复。到期仅可续费，满 72 小时拒绝。刷新只同步分配。
 
-**文件和入口**
+## 3. 验证命令与真实结果
 
-- `cloud/migrations/0006_proxy_shop.sql` 新增商品、父子单和分配表。未改 `0001` 至 `0005`。演示单价为 6000、15000、50000 分。
-- `cloud/src/proxy-shop-routes.js` 管理商城、PX 收银和授权人工重试。`payment-routes.js` 复用原验签入口。`proxy-fulfillment.js` 的 `fulfillProxyOrder` 与 `retryDueProxyOrders` 负责逐行履约和补单。`inventory-adapter.js` 只接受受信 HTTPS 和服务绑定或 mTLS。详细契约见 `cloud/PROXY_SHOP_HANDOFF.md`。
-- `inventory-service/src/server.js` 的 `adminDirectory` 已指向仓库根 `inventory-admin/`。仅托管后台 HTML 和 CSS。`inventory-service/src/store.js` 按续费订单行持久化幂等结果。
-- `src/main/proxy-shop.js` 的 `registerProxyShop` 只放行本机同源 `/pay/proxy/:id`。`ProxyShopModal.vue` 提供下单、订单和已购项。打包版禁用。未改正常浏览器运行逻辑。
+- npm run build 通过。npm --prefix cloud run test:payment、test:payment-lifecycle、test:proxy-shop、test:proxy-shop-migration、test:ip-geo、test:kernel 分别通过 93、233、13、4、37、62 项。
+- 空库、0005、已记账 v1 四表、已记账 feat 三表均在内存 SQLite 和本地 Miniflare/workerd D1 通过。各 4 条。检查账本、外键、旧数据、注册、查询、下单与付款。SQLite 还验证两种旧库补单和通知重放。本地 D1 使用隔离临时脚本 check-d1.mjs 和两个父提交的原 0006。
+- npm --prefix inventory-service test 通过 14 项。node --test inventory-admin/test/admin.test.mjs 通过 10 项。node --test scripts/proxy-shop/desktop.test.mjs scripts/proxy-shop/managed.test.mjs 通过 18 项。node --test --test-concurrency=1 scripts/proxy-shop/renderer.test.mjs scripts/proxy-shop/integrated.test.mjs 通过 6 项。
+- Electron 运行 scripts/proxy-shop/native.cjs 通过 1 组。真实隐藏窗口和 preload，模拟账户、资产及写入回调。managed.test.mjs 用临时文件验证保存、失败回退、重启和熔断。node scripts/verify-proxy-shop-xray.mjs <Chrome路径> <Xray路径> 通过 1 组。真实进程仅访问合成页面。
+- node scripts/verify-*.mjs 中 sec-preload-fp、sec-net-boundaries、batch-import-ip-refresh、p0c-onboard-quota、p1d-forms、p1e-list-ops、p1f-proxy-settings 分别通过 209、64、189、118、107、165、105 项。
 
-**本地复验**
+## 4. 剩余步骤与首条指令
 
-```sh
-cd cloud && npm run test:payment && npm run test:payment-lifecycle && npm run test:proxy-shop
-cd ..
-npm run build
-npm --prefix inventory-service test
-node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.mjs scripts/proxy-shop/renderer.test.mjs scripts/proxy-shop/integrated.test.mjs
-```
+首条指令为 git status -sb。用 git log -1 --format=%H%n%P 核对双亲。若仍有 MERGE_HEAD，保留现场并检查暂存内容。发布和真实交易需另行授权。未测生产 D1、供应商、真实付款、真实账户线路或安装包。
 
-- 支付 93 项、生命周期 233 项、商城 12 组、库存 14 项通过。主进程、preload、渲染构建通过。后台 10 项、桌面 15 项、四方联调 1 项通过。无失败、无跳过。
-- `node scripts/verify-p0c-onboard-quota.mjs`、`node scripts/verify-p1d-forms.mjs`、`node scripts/verify-p1e-list-ops.mjs` 分别通过 118、107、165 项。首个脚本提示现有模块类型警告。
-- 桌面独立演示执行 `node scripts/proxy-shop/preview.mjs`。后台独立预览打开 `inventory-admin/index.html` 后手动开启。托管后台执行 `INVENTORY_DEMO_ENABLED=true INVENTORY_ADMIN_ENABLED=true npm --prefix inventory-service start`。在终端显示的回环地址打开 `/admin/`。两种独立预览不共享库存。联调使用下方命令。
-
-**约束与未接入项**
-
-- 只用合成库存和临时账户。演示服务拒绝生产环境或非回环监听。生产 Worker 未配置库存绑定、远端迁移、定时触发、外部告警或真实履约。未联调真实支付、供应商、原生 Electron、系统外部浏览器及 Windows 安装包。
-- 过期到账或部分失败保留 `paid_pending_fulfillment`。自动履约最多 3 次，含首次。审计记录失败和重试耗尽。管理员入口默认关闭。激活响应丢失时重放原预留。不要释放可能已成功激活的单元。
-- 根 `package-lock.json` 为接手前已有改动。已核对内容未变化。禁止暂存或回滚。未在根目录安装依赖。本机没有 claude-mem 工具。本轮以工作树和交接为准。
-
-**主线历史基线（以下为集成前状态）**
-
-- **依赖状态**：构建使用离线依赖和 FP Core 148。Xray 26.12.22 已同步至主仓的 `resources/bin/` 与 `resources/bin/win32-x64/`。两份二进制均由 Git 忽略，回滚代码不会回滚本地资产。
-- **后端状态**：`cloud/` 已完成生产部署（Worker 版本 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`，双自定义域名 `https://api.linqiuscience.com` 与 `https://browser-api.ddda.dpdns.org` 并存，远端 D1 迁移 `0001`–`0005` 全量应用，易支付 3 个 Secret 已就绪，`checkoutUrl` 跟随可信请求域且回调锁定 `https://api.linqiuscience.com`）；本轮发版收口未执行云端变更。
-- **客户端状态**：已完成至 v1.8.7。在 v1.8.6 基线之上，v1.8.7 切换默认云端 API 域至 `https://api.linqiuscience.com`，完成安全与指纹加固（preload 97 通道严格白名单、确定性 `audioNoise`、内核解压 ZipSlip/符号链接边界、回收站全链路原子符号链接拦截、代理刷新 pinned DNS 防重绑定、R2 禁 3xx 重定向、`cloud-auth` 远端 HTTPS 与私网拦截、Xray 黑洞补齐链路本地与 ULA 网段）。桌面与客户端内图标采用 05 旋翼指纹核。新安装包内置 FP Core 148 和 Xray 26.12.22。
-- **构建状态**：主仓备份 `dist/外贸指纹浏览器-1.8.7-x64.exe`，308591295 字节，SHA-256 `DF3524979ED7C3D4C1E152B6C41D31922C7CA439A50D99ACC2C7C4FBD7A9E95C`。
-- **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
-
-## 下一步待办（Next Up）
-
-- [ ] 第一条指令在仓库根执行 `npm run build && node --test scripts/proxy-shop/integrated.test.mjs`。使用已有 Node.js 24、项目依赖和 Chrome。旧临时库存目录仅用于接手时的基线复测。集成后不要设置 `INVENTORY_SERVICE_DIR`。
-- [ ] 等待本地验收。保留四方分支，不合并、不推送、不部署。以下为主线历史待办。
+### 下一步待办（主线历史）
 
 - [ ] 等待主人验收 05 图标与未签名安装包。
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
@@ -80,7 +50,11 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 - [x] 在新版实机桌面客户端完成内置 `FP Core 148` 零下载秒开启动与 CreepJS/BrowserScan/Pixelscan 三站实测验收（随 v1.8.3 收口）。
 - [ ] 取得上游作者 EchoHS 书面商业授权后替换产品图标与品牌信息
 
-## 活跃约束与已知坑
+## 5. 约束与排雷
+
+打包版保持关闭。未显式设置受信服务时拒绝交易。合成库存需显式演示开关和测试收银台，不能绑定真实环境。正式库存需受信 HTTPS 与 Service Binding 或 mTLS，并支持按用户批量读取分配。管理员重试开关 PROXY_MANUAL_RETRY_ENABLED 默认关闭。不要恢复旧分支的本机硬编码接口、第二套页面、订单表或迁移。不要在根目录安装依赖。
+
+### 活跃约束与已知坑
 
 - **新增规则（2026-12-01 用户下达，立即生效）**：代码文件内禁止任何注释；变量 / 函数 / 模块 / 文件名必须自解释用途；汇报与回复采用 ASD-STE100 写法。`cloud/` 已按此规则清理注释。
 - `cloud/wrangler.toml` 已替换为真实 D1 ID 与 R2 桶名 `geekez-sync`。本地调试前需确认 `cloud/.dev.vars` 中 `R2_ACCOUNT_ID` / `R2_BUCKET_NAME` 与生产一致，但不得写入真实 S3 密钥到仓库内任何文件。
@@ -108,7 +82,11 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 - **v1.8.4 ASAR 静态数据模块约束**：`src/renderer/index.html` 须保留 `/timezones.js` 与 `/cities.js` module 入口，确保构建产物以相对路径打入 ASAR 包。
 - **v1.8.4 离线冲突备份约束**：`src/main/webdav-sync.js` 的 `writeLocalBackup` 须支持 `passphraseOverride` 参数，兼容离线 `.gksync` 冲突导入时的本地加密备份。
 
-## 最近交接记录（最多保留 5 条）
+### 最近交接记录（最多保留 5 条）
+
+### 2026-12-28 | Codex 完成家宽商城择优整合与隔离验收
+
+保留 v1 数据和订单契约。补齐旧库兼容、确认绑定、到期停用、自动刷新和原生回归。验收记录见第 3 节。
 
 ### 2026-12-28 | Codex 完成代理商城本地四方集成
 
@@ -127,7 +105,3 @@ node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.
 - **完成内容**：在 `release-1.8.7` 提交 v1.8.7 版本号与 2 号 Logo 全套图标变更（`bcf8994`，9 文件），将 `e3550cb`（`api.linqiuscience.com` 双域与默认 API 切换）、`392b330`（可信域收银兼容）、`a4cf754`（8 项安全与指纹加固及 3 套验证脚本）与 `bcf8994` 以 fast-forward 合入 `main`，更新 `HANDOFF.md` 并推送 `origin/main`。已将验收安装包备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），并清理已合入的 `release-1.8.7`、`feat-domain-linqiuscience` 工作树与本地分支（保留官网相关 `feat-official-website` 与 `web-v2-*` 工作树不动）。
 - **验证情况**：9 个图标与版本文件 UTF-8 无 BOM、新增零注释；`HANDOFF.md` UTF-8 无 BOM、零凭据；`main` 与 `origin/main` 指向一致；备份安装包大小与 SHA-256 严格一致；`profiles.json` SHA-256 零漂移（`FA2E7C6C...05908282`）；未推送 `upstream`，未执行 `npm install`，未触碰 v2rayN 与 `%APPDATA%\geekez-browser`。
 - **交接说明**：v1.8.7 回滚基线为 `caab097`（一键回滚：`git reset --hard caab097`）；远端后端已处于 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`（D1 `0001`–`0005` + 双域 + 易支付 3 Secret）。
-
-### 2026-12-27 | Codex 完成 Item 28 支付域名兼容修复
-
-订单链接跟随可信请求域。支付回调优先使用 PUBLIC_BASE_URL。生产验收限只读请求，发布版本见 Orca 回执。

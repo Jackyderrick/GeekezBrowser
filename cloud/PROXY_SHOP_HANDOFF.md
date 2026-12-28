@@ -24,11 +24,11 @@ node --test scripts/proxy-shop/integrated.test.mjs
 
 ## 接口与数据
 
-- `cloud/migrations/0006_proxy_shop.sql` 新增商品、父单、子行和分配表。原有迁移止于 `0005`。未变更远端数据库。
+- `cloud/migrations/0006_proxy_shop.sql` 新增商品、父单、子行和分配表。`0007_normalize_proxy_shop.sql` 将两种同名旧库统一到四表。旧三表缺失的有效期由受信库存核实。未变更远端数据库。
 - `cloud/src/proxy-shop-routes.js` 提供 `GET /api/proxy-shop/state`、`POST /api/proxy-shop/orders`、`GET /pay/proxy/:id` 和管理员重试。商城沿用用户认证。成功字段位于顶层。错误为非 2xx 的 `{error,message}`。状态最多返回最近 50 笔订单和 100 条分配。
-- 占位商品 `us_res_static` 为 30、90、365 天。演示价格分别为 6000、15000、50000 分。服务端只信任启用的商品。新购数量为 1 至 20。续费数量为 1 且分配必须归属当前用户、处于有效期。云端 `uses` 记录续费次数。桌面独立内存演示用该字段显示模拟环境关联数。
+- 占位商品 `us_res_static` 为 30、90、365 天。演示价格分别为 6000、15000、50000 分。服务端只信任启用的商品。新购数量为 1 至 20。续费数量为 1 且分配必须归属当前用户、处于有效期或到期不足 72 小时。云端 `uses` 记录续费次数。桌面独立内存演示用该字段显示模拟环境关联数。
 - `(user_id, request_id)` 唯一。请求内容发生变化时返回 409。每一笔续费使用自己的订单行号。相同订单行重放不重复延期。部分预留失败时释放已知预留。释放失败会记入审计，锁仓到期后自动回收。
-- `cloud/src/inventory-adapter.js` 只经 `INVENTORY_SERVICE` 或 `INVENTORY_MTLS` 的 `fetch` 调用配置的 `INVENTORY_BASE_URL`。必须为受信 HTTPS 源。服务同时验证 `X-Internal-Auth`。测试绑定只在测试进程内转到本机动态端口。生产代码没有 HTTP 回退或模拟付款入口。
+- `cloud/src/inventory-adapter.js` 只经 `INVENTORY_SERVICE` 或 `INVENTORY_MTLS` 的 `fetch` 调用配置的 `INVENTORY_BASE_URL`。必须为受信 HTTPS 源。服务同时验证 `X-Internal-Auth`。测试绑定只在测试进程内转到本机动态端口。状态接口通过 `POST /internal/allocations` 按用户批量核实分配。仅主进程使用的 `GET /api/proxy-shop/items/:id` 要求所有权和有效期。合成库存需显式演示开关和测试收银台，禁止绑定。
 - `cloud/src/payment-routes.js` 先检查支付配置、商户和签名。`PX` 分支再核对成功状态、交易号和整数分。签名错误、金额不符、交易号复用均不能履约。收银返回页只展示状态。原套餐订单不进入商城履约。
 - `cloud/src/proxy-fulfillment.js` 先持久化 `paid_pending_fulfillment`。过期到账记录 `proxy_late_payment` 并延后处理。未完成子行才可重试。激活响应丢失时沿用原预留重放。分配变更和子行完成使用同一批事务。
 - 自动履约共最多 3 次，含首次。两次重试分别等待 60 秒和 120 秒。处理租约为 300 秒。到期的重复通知或 `workerApp.scheduled` 均可触发。每次定时调用最多处理 3 笔。本轮只在离线测试中触发，未配置线上定时任务。
@@ -36,4 +36,4 @@ node --test scripts/proxy-shop/integrated.test.mjs
 
 ## 下一步
 
-先按根目录 `HANDOFF.md` 的验收命令复测。保留本地演示边界。真实供应商、生产 D1、支付网关、生产绑定、原生 Electron 和 Windows 包均未联调。不要向仓库写入凭据。不要提交根目录现有锁文件改动。
+先按根目录 `HANDOFF.md` 的验收命令复测。保留本地演示边界。真实供应商、生产 D1、支付网关、生产绑定和 Windows 包均未联调。不要向仓库写入凭据。不要提交根目录现有锁文件改动。

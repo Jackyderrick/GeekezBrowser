@@ -1,4 +1,5 @@
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
+const { DEFAULT_API_BASE_URL } = require('./cloud-auth');
 
 const SKU = 'us_res_static';
 const PERIODS = [30, 90, 365];
@@ -43,7 +44,7 @@ function isLocalOrigin(origin) {
 }
 
 function isTrustedCheckout(origin, order) {
-    if (!isLocalOrigin(origin) || !isId(order.id)) return false;
+    if ((!isLocalOrigin(origin) && origin !== DEFAULT_API_BASE_URL) || !isId(order.id)) return false;
     return order.payUrl === origin + `/pay/proxy/${order.id}`;
 }
 
@@ -72,13 +73,15 @@ function presentState(state, origin, demo, now) {
             && Number.isSafeInteger(useCount) && useCount >= 0);
         const expired = status === 'expired' || Date.parse(expiresAt) <= now;
         const active = status === 'active' || status === 'fulfilled';
-        return { id, sku, expiresAt, uses: useCount, status: expired ? 'expired' : active ? 'active' : 'unavailable' };
+        const renewable = (active || status === 'expired') && item.renewable !== false && Date.parse(expiresAt) + 3 * DAY_MS > now;
+        return { id, sku, expiresAt, uses: useCount, renewable,
+            status: !active && status !== 'expired' ? 'unavailable' : expired ? 'expired' : 'active' };
     });
     ensure(new Set(plans.map(plan => plan.days)).size === plans.length
         && new Set(purchases.map(order => order.id)).size === purchases.length
         && new Set(assets.map(asset => asset.id)).size === assets.length);
     return {
-        demo, available, catalog: plans.sort((a, b) => a.days - b.days),
+        demo, local: isLocalOrigin(origin), synthetic: state.synthetic === true, available, catalog: plans.sort((a, b) => a.days - b.days),
         orders: purchases.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
         allocations: assets,
         environments: demo ? state.environments : []
@@ -89,7 +92,7 @@ function checkQuote(state, request, expectedAmountCents) {
     const plan = state.catalog.find(item => item.days === request.days && item.sku === request.sku);
     ensure(plan && plan.priceCents * request.quantity === expectedAmountCents, 'QUOTE_CHANGED');
     if (request.allocationId) {
-        ensure(state.allocations.some(item => item.id === request.allocationId && item.status === 'active'), 'ASSET_UNAVAILABLE');
+        ensure(state.allocations.some(item => item.id === request.allocationId && item.renewable), 'ASSET_UNAVAILABLE');
     } else {
         ensure(request.quantity <= state.available, 'OUT_OF_STOCK');
     }
@@ -181,10 +184,10 @@ function mapFailure(status, error) {
 
 function registerProxyShop({
     ipcMain, cloudAuth, shell, isTrustedSender, isPackaged, origin, demoEnabled,
-    fetchImpl = globalThis.fetch, now = Date.now
+    fetchImpl = globalThis.fetch, now = Date.now, bindAllocation, listEnvironments
 }) {
     const demo = isPackaged === false && demoEnabled === true && !origin ? createDemoShop(now) : null;
-    const configured = isPackaged === false && !demoEnabled && isLocalOrigin(origin);
+    const configured = isPackaged === false && !demoEnabled && (isLocalOrigin(origin) || origin === DEFAULT_API_BASE_URL);
 
     function account() {
         ensure(configured, 'SHOP_UNAVAILABLE');
@@ -195,12 +198,12 @@ function registerProxyShop({
         return state.user.id;
     }
 
-    async function requestApi(userId, request) {
+    async function requestApi(userId, request, path = request ? 'orders' : 'state') {
         ensure(account() === userId, 'AUTH_REQUIRED');
         const access = await cloudAuth.getValidAccessToken();
         ensure(access && account() === userId, 'AUTH_REQUIRED');
         try {
-            const response = await fetchImpl(origin + '/api/proxy-shop/' + (request ? 'orders' : 'state'), {
+            const response = await fetchImpl(origin + '/api/proxy-shop/' + path, {
                 method: request ? 'POST' : 'GET',
                 headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
                 body: request ? JSON.stringify(request) : undefined,
@@ -219,7 +222,19 @@ function registerProxyShop({
 
     async function loadState(userId) {
         const raw = await requestApi(userId);
-        return presentState(raw, origin, false, now());
+        const state = presentState(raw, origin, false, now());
+        state.canBind = !state.local && !state.synthetic && Boolean(bindAllocation);
+        if (state.canBind) state.environments = await listEnvironments();
+        return state;
+    }
+
+    async function resolveAllocation(id, owner = account()) {
+        ensure(isId(id) && origin === DEFAULT_API_BASE_URL, 'ASSET_UNAVAILABLE');
+        const item = await requestApi(owner, null, 'items/' + id);
+        ensure(item.id === id && Number.isSafeInteger(item.expiresAt) && item.expiresAt > now()
+            && typeof item.proxyUrl === 'string' && /^(?:socks5?|https?|vless|vmess|trojan|ss|hysteria2|hy2):\/\/[^\s]+$/i.test(item.proxyUrl),
+        'ASSET_UNAVAILABLE');
+        return { id, expiresAt: item.expiresAt, proxyUrl: item.proxyUrl };
     }
 
     function handleChannel(channel, action) {
@@ -265,11 +280,61 @@ function registerProxyShop({
         }
         return { demo: Boolean(demo) };
     });
+    handleChannel('proxy-shop-bind', async (payload, userId) => {
+        ensure(!demo && bindAllocation && origin === DEFAULT_API_BASE_URL, 'FORBIDDEN');
+        ensure(payload?.confirmed === true && isId(payload.id) &&
+            (payload.profileId === undefined || (isId(payload.profileId) && typeof payload.revision === 'string')), 'INVALID_INPUT');
+        const item = await resolveAllocation(payload.id, userId);
+        const saved = await bindAllocation(payload, item, () => ensure(account() === userId, 'AUTH_REQUIRED'));
+        ensure(isId(saved?.id), 'REQUEST_FAILED');
+        return { id: saved.id };
+    });
     handleChannel('proxy-shop-demo-link', payload => {
         ensure(demo, 'FORBIDDEN');
         demo.link(payload);
         return demo.getState();
     });
+    return { resolveAllocation };
 }
 
-module.exports = { registerProxyShop };
+function monitorAllocation(item, resolveAllocation, stop) {
+    const digest = url => createHash('sha256').update(url).digest('hex');
+    const original = digest(item.proxyUrl);
+    item.proxyUrl = null;
+    let timer;
+    let deadline;
+    let ended = false;
+    function cancel() {
+        ended = true;
+        clearTimeout(timer);
+        clearTimeout(deadline);
+    }
+    function disconnect() {
+        if (ended) return;
+        cancel();
+        stop();
+    }
+    function schedule() {
+        const remaining = item.expiresAt - Date.now();
+        if (remaining <= 0) return disconnect();
+        timer = setTimeout(async () => {
+            if (Date.now() >= item.expiresAt) return disconnect();
+            deadline = setTimeout(disconnect, Math.min(15000, item.expiresAt - Date.now())).unref();
+            try {
+                const latest = await resolveAllocation(item.id);
+                if (ended) return;
+                if (digest(latest.proxyUrl) !== original || Date.now() >= item.expiresAt) return disconnect();
+                item.expiresAt = latest.expiresAt;
+                schedule();
+            } catch {
+                disconnect();
+            } finally {
+                clearTimeout(deadline);
+            }
+        }, Math.min(remaining, 60000)).unref();
+    }
+    schedule();
+    return cancel;
+}
+
+module.exports = { registerProxyShop, monitorAllocation };

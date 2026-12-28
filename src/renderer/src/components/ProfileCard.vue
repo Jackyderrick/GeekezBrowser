@@ -145,6 +145,10 @@ const bringToFrontLabel = computed(() => {
 
 const proxyDisplay = computed(() => {
     const raw = String(props.profile.proxyStr || '').trim();
+    if (raw.startsWith('managed://')) {
+        const label = translate('shopManaged');
+        return { proto: 'US', host: label, matched: false, latencyState: 'unmatched', latencyText: '', title: label };
+    }
     if (!raw) {
         return {
             proto: translate('proxyDirectTag'),
