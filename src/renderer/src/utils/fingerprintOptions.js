@@ -46,11 +46,6 @@ export function setHostPlatform(platform) {
     return hostPlatform.value;
 }
 
-export const browserTypeOptions = [
-    makeOption('auto', 'Auto Random', '自动随机'),
-    makeOption('chrome', 'Google Chrome', 'Google Chrome')
-];
-
 export function getBrowserVersionPresetOptions() {
     const major = kernelMajorVersion.value;
     return [
@@ -59,20 +54,6 @@ export function getBrowserVersionPresetOptions() {
         makeOption(`chrome:${major}`, `Chrome v${major}`, `Chrome v${major}`)
     ];
 }
-
-export const tlsClientHelloOptions = [
-    makeOption('auto', 'Auto (Map by Browser Version)', '自动（按浏览器版本映射）'),
-    makeOption('chrome', 'Chrome uTLS', 'Chrome 指纹'),
-    makeOption('firefox', 'Firefox uTLS', 'Firefox 指纹'),
-    makeOption('safari', 'Safari uTLS', 'Safari 指纹'),
-    makeOption('ios', 'iOS Safari uTLS', 'iOS Safari 指纹'),
-    makeOption('android', 'Android uTLS', 'Android 指纹'),
-    makeOption('qq', 'QQ uTLS', 'QQ 指纹'),
-    makeOption('360', '360 uTLS', '360 指纹'),
-    makeOption('random', 'Random uTLS', '随机指纹'),
-    makeOption('randomized', 'Randomized uTLS', '随机化指纹'),
-    makeOption('hellorandomizednoalpn', 'Randomized (No ALPN)', '随机化（无 ALPN）')
-];
 
 const WEBGL_PROFILE_CATALOG = [
     makeOption('win_intel_uhd_620', 'Windows - Intel UHD 620', 'Windows - Intel UHD 620'),

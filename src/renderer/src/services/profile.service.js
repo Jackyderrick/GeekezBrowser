@@ -153,13 +153,6 @@ export const profileService = {
         return await ipcService.invoke('refresh-proxy-ip', changeIpUrl);
     },
 
-    async listRecycleBin() {
-        if (window.electronAPI && typeof window.electronAPI.listRecycleBin === 'function') {
-            return await window.electronAPI.listRecycleBin();
-        }
-        return await ipcService.invoke('list-recycle-bin');
-    },
-
     async deleteBatch(ids = []) {
         const results = [];
         for (const id of ids) {

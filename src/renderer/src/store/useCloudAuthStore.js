@@ -83,18 +83,6 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         return result;
     };
 
-    const saveApiUrl = (apiBaseUrl) => callChannel('cloud-auth-set-api-url', apiBaseUrl);
-
-    const testConnection = async (apiBaseUrl) => {
-        try {
-            const result = await ipcService.invoke('cloud-auth-test-connection', { apiBaseUrl });
-            if (result && result.ok) return { ok: true, data: result.data };
-            return { ok: false, error: result?.error || { code: 'UNKNOWN', message: '连接测试失败' } };
-        } catch (error) {
-            return { ok: false, error: { code: 'IPC_ERROR', message: error?.message || '连接测试失败' } };
-        }
-    };
-
     const login = async (email, password) => {
         const result = await callChannel('cloud-auth-login', { email, password });
         if (result.ok) resetAccountOrderState();
@@ -252,10 +240,6 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         }
     };
 
-    const clearActiveOrder = () => {
-        activeOrder.value = null;
-    };
-
     const subscribeStateChanges = (callback) => {
         if (!window.electronAPI?.onCloudAuthState) return () => { };
         return window.electronAPI.onCloudAuthState((nextState) => {
@@ -285,8 +269,6 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         findRecommendedOffer,
         applyState,
         refreshState,
-        saveApiUrl,
-        testConnection,
         login,
         register,
         logout,
@@ -299,7 +281,6 @@ export const useCloudAuthStore = defineStore('cloudAuth', () => {
         createOrder,
         getOrder,
         openCheckoutUrl,
-        clearActiveOrder,
         subscribeStateChanges
     };
 });

@@ -95,47 +95,6 @@ function extractFunctionSource(fileContent, signature) {
     throw new Error(`Closing brace not found for: ${signature}`);
 }
 
-function extractBraceBlock(fileContent, anchor) {
-    const startIndex = fileContent.indexOf(anchor);
-    assert.notEqual(startIndex, -1, `Block anchor not found: ${anchor}`);
-    const openBraceIndex = fileContent.indexOf('{', startIndex);
-    let depth = 0;
-    let inSingleQuote = false;
-    let inDoubleQuote = false;
-    let inTemplate = false;
-    let escaped = false;
-    for (let index = openBraceIndex; index < fileContent.length; index++) {
-        const ch = fileContent[index];
-        if (escaped) {
-            escaped = false;
-            continue;
-        }
-        if (ch === '\\' && (inSingleQuote || inDoubleQuote || inTemplate)) {
-            escaped = true;
-            continue;
-        }
-        if (!inDoubleQuote && !inTemplate && ch === '\'') {
-            inSingleQuote = !inSingleQuote;
-            continue;
-        }
-        if (!inSingleQuote && !inTemplate && ch === '"') {
-            inDoubleQuote = !inDoubleQuote;
-            continue;
-        }
-        if (!inSingleQuote && !inDoubleQuote && ch === '`') {
-            inTemplate = !inTemplate;
-            continue;
-        }
-        if (inSingleQuote || inDoubleQuote || inTemplate) continue;
-        if (ch === '{') depth += 1;
-        if (ch === '}') {
-            depth -= 1;
-            if (depth === 0) return fileContent.slice(startIndex, index + 1);
-        }
-    }
-    throw new Error(`Block closing brace not found for: ${anchor}`);
-}
-
 function verifySpeechAndBypassFlags(mainSource) {
     const launchArgsStart = mainSource.indexOf('const launchArgs = [');
     const launchArgsEnd = mainSource.indexOf('];', launchArgsStart);

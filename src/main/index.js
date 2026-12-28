@@ -2239,14 +2239,6 @@ function isGoogleAuthLikeUrl(rawUrl) {
     return false;
 }
 
-function isPreNavigationUrl(rawUrl) {
-    const value = String(rawUrl || '').trim().toLowerCase();
-    return !value ||
-        value === 'about:blank' ||
-        value === 'chrome://newtab/' ||
-        value === 'chrome://new-tab-page/';
-}
-
 function normalizeProxyStr(proxyStr) {
     const raw = String(proxyStr || '').trim();
     if (!raw || isDirectProxy(raw)) return raw;
@@ -3416,34 +3408,6 @@ function disableNativePasswordManager(userDataDir) {
     }
 }
 
-// Settings management
-function loadSettings() {
-    try {
-        if (fs.existsSync(SETTINGS_FILE)) {
-            return normalizeSettingsSnapshot(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')));
-        }
-    } catch (e) {
-        console.error('Failed to load settings:', e);
-    }
-    return {
-        enableRemoteDebugging: false,
-        enableUaWebglModify: false,
-        closeBehavior: CLOSE_BEHAVIOR.TRAY
-    };
-}
-
-function saveSettings(settings) {
-    try {
-        const normalized = normalizeSettingsSnapshot(settings || {});
-        fs.writeFileSync(SETTINGS_FILE, JSON.stringify(normalized, null, 2));
-        cachedCloseBehavior = normalizeCloseBehavior(normalized.closeBehavior);
-        return true;
-    } catch (e) {
-        console.error('Failed to save settings:', e);
-        return false;
-    }
-}
-
 function readSettingsSync() {
     try {
         if (!fs.existsSync(SETTINGS_FILE)) return normalizeSettingsSnapshot({});
@@ -3842,18 +3806,15 @@ async function resolveTrayIconImage() {
         ]
         : [
             path.join(app.getAppPath(), 'resources', 'logo.ico'),
-            path.join(app.getAppPath(), 'resources', 'icon.ico'),
             path.join(app.getAppPath(), 'resources', 'logo.svg')
         ];
 
     const candidates = [
         ...platformCandidates,
         path.join(app.getAppPath(), 'resources', 'logo.ico'),
-        path.join(app.getAppPath(), 'resources', 'icon.ico'),
         path.join(app.getAppPath(), 'resources', 'logo.svg'),
         path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
         path.join(process.resourcesPath, 'logo.svg'),
-        path.join(process.resourcesPath, 'icon.ico'),
         path.join(process.resourcesPath, 'logo.ico'),
         path.join(process.resourcesPath, 'icon.png'),
         path.join(__dirname, '..', 'renderer', 'icon.png')
@@ -3879,16 +3840,14 @@ function resolveWindowIconPath() {
     const candidates = process.platform === 'win32'
         ? [
             path.join(app.getAppPath(), 'resources', 'logo.ico'),
-            path.join(app.getAppPath(), 'resources', 'icon.ico'),
             path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
-            path.join(process.resourcesPath, 'icon.ico'),
+            path.join(process.resourcesPath, 'logo.ico'),
             path.join(__dirname, '..', 'renderer', 'icon.png')
         ]
         : [
             path.join(app.getAppPath(), 'src', 'renderer', 'icon.png'),
             path.join(app.getAppPath(), 'resources', 'logo.ico'),
-            path.join(app.getAppPath(), 'resources', 'icon.ico'),
-            path.join(process.resourcesPath, 'icon.ico'),
+            path.join(process.resourcesPath, 'logo.ico'),
             path.join(__dirname, '..', 'renderer', 'icon.png')
         ];
     for (const candidate of candidates) {
@@ -4995,26 +4954,7 @@ ipcMain.handle('download-xray-update', async (e, url) => {
             return null;
         }
         const xrayBinary = findXrayBinary(extractDir);
-        console.log('[Update Debug] Searched in:', extractDir);
-        console.log('[Update Debug] Found binary:', xrayBinary);
         if (!xrayBinary) {
-            // 列出所有文件帮助调试
-            const allFiles = [];
-            function listAllFiles(dir, prefix = '') {
-                const files = fs.readdirSync(dir);
-                files.forEach(file => {
-                    const fullPath = path.join(dir, file);
-                    const stat = fs.statSync(fullPath);
-                    if (stat.isDirectory()) {
-                        allFiles.push(prefix + file + '/');
-                        listAllFiles(fullPath, prefix + file + '/');
-                    } else {
-                        allFiles.push(prefix + file);
-                    }
-                });
-            }
-            listAllFiles(extractDir);
-            console.log('[Update Debug] All extracted files:', allFiles);
             throw new Error('Xray binary not found in package');
         }
 

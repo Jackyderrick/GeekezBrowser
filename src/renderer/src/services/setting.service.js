@@ -103,14 +103,6 @@ export const settingService = {
         return await ipcService.invoke('import-data');
     },
 
-    async fetchUrl(url) {
-        return await ipcService.invoke('fetch-url', url);
-    },
-
-    async getProxyRemark(url) {
-        return await ipcService.invoke('get-proxy-remark', url);
-    },
-
     async getKernelStatus() {
         return await ipcService.invoke('get-kernel-status');
     },

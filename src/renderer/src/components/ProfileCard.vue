@@ -99,6 +99,7 @@
 </template>
 
 <script setup>
+import { formatProxyLatency } from '../utils/formatProxyLatency';
 import { computed, onMounted, onUnmounted, reactive } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
@@ -172,10 +173,7 @@ const proxyDisplay = computed(() => {
         };
     }
     const state = resolveProxyLatencyState(node);
-    const latency = Number(node.latency);
-    const latencyText = state === 'ok'
-        ? translate('listUxProxyLatencyOk').replace('{latency}', String(Math.round(latency)))
-        : state === 'failed' ? translate('listUxProxyLatencyFailed') : translate('listUxProxyLatencyUntested');
+    const latencyText = formatProxyLatency(node, state);
     const nodeRemark = String(node.remark || '').trim() || remark || host || '—';
     return {
         proto,

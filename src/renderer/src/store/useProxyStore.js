@@ -51,7 +51,6 @@ export const useProxyStore = defineStore('proxy', () => {
         return nodes.filter(p => p.groupId === currentGroup.value);
     });
 
-    const manualNodes = computed(() => (settings.value.preProxies || []).filter(p => !p.groupId || p.groupId === 'manual'));
     const subscriptions = computed(() => settings.value.subscriptions || []);
 
     const proxyStatusText = computed(() => {
@@ -64,11 +63,6 @@ export const useProxyStore = defineStore('proxy', () => {
         else if (settings.value.mode === 'balance') modeText = window.t ? window.t('modeBalance') : 'Balance';
         else modeText = window.t ? window.t('modeFailover') : 'Failover';
         return `${modeText} [${count}]`;
-    });
-
-    const proxyStatusStyle = computed(() => {
-        if (!settings.value.enablePreProxy) return { color: 'var(--text-secondary)', border: '1px solid var(--border)' };
-        return { color: 'var(--accent)', border: '1px solid var(--accent)' };
     });
 
     const setTesting = (id, active) => {
@@ -98,14 +92,6 @@ export const useProxyStore = defineStore('proxy', () => {
                 console.error('[ProxyStore] Failed to persist proxy latency:', error);
             });
         }, delay);
-    };
-
-    const flushPendingSave = async () => {
-        if (persistTimer) {
-            clearTimeout(persistTimer);
-            persistTimer = null;
-        }
-        return saveSettings();
     };
 
     const loadSettings = async () => {
@@ -302,13 +288,10 @@ export const useProxyStore = defineStore('proxy', () => {
         batchValidationReport,
         modes,
         currentGroupNodes,
-        manualNodes,
         subscriptions,
         proxyStatusText,
-        proxyStatusStyle,
         loadSettings,
         saveSettings,
-        flushPendingSave,
         switchGroup,
         testLatency,
         testCurrentGroup,

@@ -271,6 +271,7 @@
 </template>
 
 <script setup>
+import { translateWithParams } from '../utils/translateWithParams';
 import { ref, reactive, computed, watch, nextTick } from 'vue';
 import SearchableSelect from './SearchableSelect.vue';
 import PlatformAccountFields from './PlatformAccountFields.vue';
@@ -349,14 +350,6 @@ const CITY_AUTO_VALUE = 'auto';
 const NO_OVERRIDE_VALUE = 'none';
 
 const translate = (key) => (window.t ? window.t(key) : key);
-
-function translateWithParams(key, params) {
-    let text = String(translate(key));
-    Object.entries(params || {}).forEach(([name, value]) => {
-        text = text.split(`{${name}}`).join(String(value));
-    });
-    return text;
-}
 
 const timezoneOptions = computed(() => {
     const rawTimezones = window.TIMEZONES || [];

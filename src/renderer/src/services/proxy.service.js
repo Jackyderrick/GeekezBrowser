@@ -109,10 +109,6 @@ export function getProxyInvalidReasonText(reason) {
 }
 
 export const proxyService = {
-    analyzeProxyLines(rawText) {
-        return analyzeProxyLines(rawText);
-    },
-
     async testLatency(url) {
         try {
             const res = await ipcService.invoke('test-proxy-latency', url);
@@ -123,21 +119,6 @@ export const proxyService = {
             };
         } catch (error) {
             return { success: false, latency: -1, error: error.message || 'Error' };
-        }
-    },
-
-    async testBatchLatency(nodes) {
-        try {
-            return await ipcService.invoke(
-                'test-proxy-latency-batch',
-                nodes.map((p) => ({ id: p.id, url: p.url }))
-            );
-        } catch (error) {
-            const promises = nodes.map(async (p) => {
-                const res = await this.testLatency(p.url);
-                return { id: p.id, ...res };
-            });
-            return await Promise.all(promises);
         }
     },
 
@@ -181,9 +162,5 @@ export const proxyService = {
             console.error('[Proxy Service] Sync failed:', error);
             return { success: false, error: error.message || 'Update failed' };
         }
-    },
-
-    async saveSettings(settings) {
-        return await ipcService.saveSettings(settings);
     }
 };

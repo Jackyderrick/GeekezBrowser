@@ -21,21 +21,6 @@ export const ipcService = {
     },
 
     /**
-     * 发送单向 IPC 消息
-     */
-    send(channel, ...args) {
-        try {
-            if (!window.electronAPI || !window.electronAPI.send) {
-                console.warn(`[IPC Service] window.electronAPI.send not ready for channel: ${channel}`);
-                return;
-            }
-            window.electronAPI.send(channel, ...args);
-        } catch (error) {
-            console.error(`[IPC Service] Error sending to ${channel}:`, error);
-        }
-    },
-
-    /**
      * 监听 IPC 事件
      */
     on(channel, callback) {
@@ -68,13 +53,6 @@ export const ipcService = {
      */
     setTitleBarColor(colors) {
         this.invoke('set-title-bar-color', colors);
-    },
-
-    /**
-     * 唤起外部浏览器打开 URL
-     */
-    openUrl(url) {
-        this.invoke('open-url', url);
     },
 
     /**

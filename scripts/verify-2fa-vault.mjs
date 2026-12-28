@@ -1588,9 +1588,9 @@ async function verifyComplianceAndRegression() {
         .filter(line => line.trim().length > 0);
     const commentedAddedLines = addedLines.filter(line => hasCodeComments(line));
     check('all added source lines have zero comments', commentedAddedLines.length === 0, commentedAddedLines.slice(0, 5).join(' || '));
-    const trackedDiffNames = spawnSync('git', ['diff', '--name-only', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
-    const changedNames = String(trackedDiffNames.stdout || '').split(/\r?\n/).filter(Boolean);
-    check('BatchActionBar.vue untouched', !changedNames.includes('src/renderer/src/components/BatchActionBar.vue'));
+    const batchActionBar = fs.readFileSync(path.join(REPO_ROOT, 'src/renderer/src/components/BatchActionBar.vue'), 'utf8');
+    check('BatchActionBar uses shared proxy latency formatting', batchActionBar.includes('formatProxyLatency(node, resolveProxyLatencyState(node))'));
+    check('BatchActionBar stays independent of the account vault', !/useAccountVaultStore|accountVault|account-vault/i.test(batchActionBar));
 
     const enSource = fs.readFileSync(I18N_PATH, 'utf8');
     const zhSource = fs.readFileSync(ZH_LOCALE_PATH, 'utf8');

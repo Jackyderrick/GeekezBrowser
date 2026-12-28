@@ -2,8 +2,6 @@ const MAXIMUM_OBJECT_KEY_LENGTH = 256
 const CONTROL_CODE_POINT_LIMIT = 32
 const DELETE_CODE_POINT = 127
 
-export { MAXIMUM_OBJECT_KEY_LENGTH }
-
 const containsControlCharacter = (keyText) => {
   for (let index = 0; index < keyText.length; index += 1) {
     const codePoint = keyText.charCodeAt(index)
@@ -26,5 +24,3 @@ export const isValidObjectKey = (keyValue) => {
 export const buildTenantKeyPrefix = (userId) => `users/${userId}/`
 
 export const buildTenantObjectKey = (userId, objectKey) => `${buildTenantKeyPrefix(userId)}${objectKey}`
-
-export const stripTenantKeyPrefix = (userId, fullKey) => fullKey.slice(buildTenantKeyPrefix(userId).length)

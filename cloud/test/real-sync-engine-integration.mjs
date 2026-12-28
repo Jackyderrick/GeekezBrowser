@@ -3,21 +3,24 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { requireIntegrationEnv } from './real-integration-env.mjs'
+
+const API_BASE_URL = requireIntegrationEnv('API_BASE_URL').trim().replace(/\/+$/, '')
+const ADMIN_EMAIL = requireIntegrationEnv('ADMIN_EMAIL')
+const ADMIN_PASSWORD = requireIntegrationEnv('ADMIN_PASSWORD')
+const ADMIN_DEVICE_ID = requireIntegrationEnv('ADMIN_DEVICE_ID')
+const USER_PASSWORD = requireIntegrationEnv('USER_PASSWORD')
+const R2_ACCOUNT_ID = requireIntegrationEnv('R2_ACCOUNT_ID')
+const R2_BUCKET_NAME = requireIntegrationEnv('R2_BUCKET_NAME')
+const R2_ACCESS_KEY_ID = requireIntegrationEnv('R2_ACCESS_KEY_ID')
+const R2_SECRET_ACCESS_KEY = requireIntegrationEnv('R2_SECRET_ACCESS_KEY')
+const SYNC_PASSPHRASE = requireIntegrationEnv('SYNC_PASSPHRASE')
 
 const requireModule = createRequire(import.meta.url)
 const { WebDavSync } = requireModule('../../src/main/webdav-sync.js')
 const { ByocR2Store } = requireModule('../../src/main/r2-store.js')
 
-const API_BASE_URL = String(process.env.API_BASE_URL || 'https://geekez-cloud-api.power.workers.dev').replace(/\/+$/, '')
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'wb-t2-admin-mx5bj42u@example.com'
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'AdminPassw0rd!'
-const ADMIN_DEVICE_ID = process.env.ADMIN_DEVICE_ID || 'device-admin-mx5bj42u'
-const R2_ACCOUNT_ID = String(process.env.R2_ACCOUNT_ID || '')
-const R2_BUCKET_NAME = String(process.env.R2_BUCKET_NAME || '')
-const R2_ACCESS_KEY_ID = String(process.env.R2_ACCESS_KEY_ID || '')
-const R2_SECRET_ACCESS_KEY = String(process.env.R2_SECRET_ACCESS_KEY || '')
 const RUN_SUFFIX = Date.now().toString(36)
-const SYNC_PASSPHRASE = 'real-integration-passphrase-2026'
 const PLATFORM_FOLDER = `Engine-${RUN_SUFFIX}`
 const BYOC_FOLDER = `Byoc-Engine-${RUN_SUFFIX}`
 
@@ -107,13 +110,12 @@ const removeFolderObjects = async (store) => {
 }
 
 const main = async () => {
-  console.log(`API_BASE_URL=${API_BASE_URL}`)
   console.log(`platformFolder=${PLATFORM_FOLDER}`)
   console.log(`byocFolder=${BYOC_FOLDER}`)
 
   const email = `wb-real-engine-${RUN_SUFFIX}@example.com`
   const registerResponse = await callApi('POST', '/api/auth/register', {
-    body: { email, password: 'RealPassw0rd!', deviceId: `device-engine-${RUN_SUFFIX}`, deviceName: 'Engine Device', os: 'Windows 11' }
+    body: { email, password: USER_PASSWORD, deviceId: `device-engine-${RUN_SUFFIX}`, deviceName: 'Engine Device', os: 'Windows 11' }
   })
   reportValue('engine user register returns 200', registerResponse.status, 200)
   const userAccessToken = registerResponse.body?.data?.accessToken

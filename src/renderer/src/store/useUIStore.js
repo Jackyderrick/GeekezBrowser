@@ -84,7 +84,6 @@ export const useUIStore = defineStore('ui', () => {
         editModalVisible.value = false;
     };
 
-    const openExportModal = () => { exportModalVisible.value = true; };
     const closeExportModal = () => { exportModalVisible.value = false; };
 
     const openExportSelectModal = (type) => {
@@ -214,18 +213,6 @@ export const useUIStore = defineStore('ui', () => {
 
     const setProgressTask = (task) => {
         progressTask.value = String(task || '');
-    };
-
-    const openProgressTask = (options = {}) => {
-        progressTask.value = String(options.task || 'launch');
-        progressTitle.value = String(options.title || '');
-        progressWarn.value = String(options.warn || '');
-        progressMessage.value = String(options.message || '');
-        progressPercent.value = 0;
-        progressStep.value = 0;
-        progressTotalSteps.value = 0;
-        progressProfileName.value = '';
-        progressModalVisible.value = true;
     };
 
     const openSingleLaunchFailure = (profileOrId, failure = {}) => {
@@ -358,7 +345,6 @@ export const useUIStore = defineStore('ui', () => {
         closeAddModal,
         openEditModal,
         closeEditModal,
-        openExportModal,
         closeExportModal,
         openExportSelectModal,
         closeExportSelectModal,
@@ -385,7 +371,6 @@ export const useUIStore = defineStore('ui', () => {
         toggleLang,
         closeAlertModal,
         setProgressTask,
-        openProgressTask,
         openSingleLaunchFailure,
         updateSingleLaunchFailure,
         openBatchLaunchFailure,

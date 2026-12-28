@@ -280,6 +280,7 @@
 </template>
 
 <script setup>
+import { translateWithParams } from '../utils/translateWithParams';
 import { ref, computed, onMounted, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -306,14 +307,6 @@ const bookmarkTagDraft = ref('');
 const passwordTagDraft = ref('');
 
 const translate = (key) => (typeof window !== 'undefined' && window.t ? window.t(key) : key);
-
-const translateWithParams = (key, params) => {
-    let text = translate(key);
-    Object.entries(params || {}).forEach(([name, value]) => {
-        text = text.split(`{${name}}`).join(String(value));
-    });
-    return text;
-};
 
 const settingsFooterHint = computed(() => {
     if (settingsStore.activeTab === 'default-bookmarks') return translate('defaultBookmarkHint');

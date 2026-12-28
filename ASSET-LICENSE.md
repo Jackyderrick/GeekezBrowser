@@ -8,7 +8,6 @@ This license applies to the GeekEZ and GeekEZ Browser logos, icons, brand artwor
 
 - `resources/logo.svg`
 - `resources/logo.ico`
-- `resources/icon.ico`
 - `src/renderer/icon.png`
 - GeekEZ logo artwork embedded in the application's user interface
 - documentation screenshots and promotional images containing GeekEZ brand artwork

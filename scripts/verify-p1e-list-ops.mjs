@@ -86,7 +86,7 @@ function extractTranslationKeys(source, startMarker, endMarker) {
     const block = source.slice(startIndex, endIndex);
     const keys = [];
     const values = new Map();
-    const keyPattern = /^\s{4}([A-Za-z0-9_]+):\s*("(?:[^"\\]|\\.)*")\s*,?\s*$/gm;
+    const keyPattern = /^\s{4}"?([A-Za-z0-9_-]+)"?:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$/gm;
     let match;
     while ((match = keyPattern.exec(block)) !== null) {
         keys.push(match[1]);
@@ -317,17 +317,18 @@ check('i18n has no keys missing in en', missingInEn.length === 0, missingInEn.jo
 const newPrefixKeys = [...enKeySet].filter(key => key.startsWith('listUx') || key.startsWith('batchOps'));
 check('i18n appends listUx and batchOps keys', newPrefixKeys.some(key => key.startsWith('listUx')) && newPrefixKeys.some(key => key.startsWith('batchOps')));
 check('i18n new keys exist in both languages', newPrefixKeys.every(key => zhKeySet.has(key)));
-const newKeysEn = enTranslations.keys.filter(key => key.startsWith('listUx') || key.startsWith('batchOps'));
-const newKeysZh = zhTranslations.keys.filter(key => key.startsWith('listUx') || key.startsWith('batchOps'));
-check('i18n new keys have no duplicate definitions', new Set(newKeysEn).size === newKeysEn.length && new Set(newKeysZh).size === newKeysZh.length);
+equalValue('no duplicate English keys', enTranslations.keys.length, enKeySet.size);
+equalValue('no duplicate Chinese keys', zhTranslations.keys.length, zhKeySet.size);
 
 const baselineEn = extractTranslationKeys(readBaselineFile('src/renderer/i18n.js'), 'const enTranslations = {', '\n};');
 const baselineZh = extractTranslationKeys(readBaselineFile('src/renderer/locales/zh-CN.js'), 'window.zhCN = {', '\n};');
-equalValue('i18n en keys only appended', enTranslations.keys.slice(0, baselineEn.keys.length).join(','), baselineEn.keys.join(','));
-equalValue('i18n zh keys only appended', zhTranslations.keys.slice(0, baselineZh.keys.length).join(','), baselineZh.keys.join(','));
-const changedBaselineValues = baselineEn.keys.filter(key => enTranslations.values.get(key) !== baselineEn.values.get(key))
-    .concat(baselineZh.keys.filter(key => zhTranslations.values.get(key) !== baselineZh.values.get(key)));
-equalValue('i18n existing key values unchanged', changedBaselineValues.length, 0);
+for (const [language, baseline, current] of [['en', baselineEn, enTranslations], ['zh', baselineZh, zhTranslations]]) {
+    const retainedKeys = baseline.keys.filter((key, index) => baseline.keys.lastIndexOf(key) === index && current.values.has(key));
+    equalValue(language + ' retained baseline key count', retainedKeys.length, 780);
+    equalValue(language + ' retained key order', current.keys.slice(0, retainedKeys.length).join(','), retainedKeys.join(','));
+    const changedValues = retainedKeys.filter(key => current.values.get(key) !== baseline.values.get(key));
+    check(language + ' retained translations unchanged', changedValues.length === 0, changedValues.join(','));
+}
 
 const changedFiles = [
     'src/renderer/src/components/ProfileList.vue',

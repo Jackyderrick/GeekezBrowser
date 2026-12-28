@@ -1,19 +1,21 @@
 import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
+import { requireIntegrationEnv } from './real-integration-env.mjs'
+
+const API_BASE_URL = requireIntegrationEnv('API_BASE_URL').trim().replace(/\/+$/, '')
+const ADMIN_EMAIL = requireIntegrationEnv('ADMIN_EMAIL')
+const ADMIN_PASSWORD = requireIntegrationEnv('ADMIN_PASSWORD')
+const ADMIN_DEVICE_ID = requireIntegrationEnv('ADMIN_DEVICE_ID')
+const USER_PASSWORD = requireIntegrationEnv('USER_PASSWORD')
+const R2_ACCOUNT_ID = requireIntegrationEnv('R2_ACCOUNT_ID')
+const R2_BUCKET_NAME = requireIntegrationEnv('R2_BUCKET_NAME')
+const R2_ACCESS_KEY_ID = requireIntegrationEnv('R2_ACCESS_KEY_ID')
+const R2_SECRET_ACCESS_KEY = requireIntegrationEnv('R2_SECRET_ACCESS_KEY')
 
 const requireModule = createRequire(import.meta.url)
 const { PlatformR2Store, ByocR2Store } = requireModule('../../src/main/r2-store.js')
 
-const API_BASE_URL = String(process.env.API_BASE_URL || 'https://geekez-cloud-api.power.workers.dev').replace(/\/+$/, '')
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'wb-t2-admin-mx5bj42u@example.com'
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'AdminPassw0rd!'
-const ADMIN_DEVICE_ID = process.env.ADMIN_DEVICE_ID || 'device-admin-mx5bj42u'
-const R2_ACCOUNT_ID = String(process.env.R2_ACCOUNT_ID || '')
-const R2_BUCKET_NAME = String(process.env.R2_BUCKET_NAME || '')
-const R2_ACCESS_KEY_ID = String(process.env.R2_ACCESS_KEY_ID || '')
-const R2_SECRET_ACCESS_KEY = String(process.env.R2_SECRET_ACCESS_KEY || '')
 const RUN_SUFFIX = Date.now().toString(36)
-const USER_PASSWORD = 'RealPassw0rd!'
 
 let checkCount = 0
 let failureCount = 0
@@ -68,8 +70,6 @@ const issueRedeemCode = async (administratorToken) => {
 }
 
 const main = async () => {
-  console.log(`API_BASE_URL=${API_BASE_URL}`)
-  console.log(`r2CredentialsConfigured=${Boolean(R2_ACCOUNT_ID && R2_BUCKET_NAME && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY)}`)
 
   const healthResponse = await callApi('GET', '/api/health')
   reportValue('health returns 200', healthResponse.status, 200)
@@ -117,8 +117,7 @@ const main = async () => {
   const putPresignedUrl = String(putPresignResponse.body?.data?.url || '')
   reportCheck(
     putPresignedUrl.startsWith(`https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET_NAME}/users/${userA.userId}/`),
-    'put presigned url targets real tenant path',
-    putPresignedUrl.slice(0, 140)
+    'put presigned url targets real tenant path'
   )
 
   const putUploadResponse = await fetch(putPresignedUrl, { method: 'PUT', body: objectPayload })
@@ -171,28 +170,24 @@ const main = async () => {
   await platformStore.remove(platformName)
   reportCheck(!(await platformStore.list()).has(platformName), 'PlatformR2Store remove clears object')
 
-  if (R2_ACCOUNT_ID && R2_BUCKET_NAME && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY) {
-    const byocStore = new ByocR2Store({
-      r2AccountId: R2_ACCOUNT_ID,
-      r2BucketName: R2_BUCKET_NAME,
-      r2AccessKeyId: R2_ACCESS_KEY_ID,
-      r2SecretAccessKey: R2_SECRET_ACCESS_KEY,
-      folder: 'Byoc-Real'
-    })
-    await byocStore.test()
-    reportCheck(true, 'ByocR2Store test round trip against real R2')
-    const byocName = `byoc-${RUN_SUFFIX}.bin`
-    const byocPayload = crypto.randomBytes(4096)
-    await byocStore.putVerified(byocName, byocPayload)
-    const byocEcho = await byocStore.get(byocName)
-    reportCheck(Boolean(byocEcho?.data?.equals(byocPayload)), 'ByocR2Store verified read matches write')
-    reportCheck((await byocStore.list()).has(byocName), 'ByocR2Store list contains written object')
-    await byocStore.remove(byocName)
-    reportCheck(!(await byocStore.list()).has(byocName), 'ByocR2Store remove clears object')
-    reportValue('ByocR2Store missing object returns null', await byocStore.get(`absent-${RUN_SUFFIX}`), null)
-  } else {
-    console.log('SKIP | ByocR2Store real checks require R2 access key environment variables')
-  }
+  const byocStore = new ByocR2Store({
+    r2AccountId: R2_ACCOUNT_ID,
+    r2BucketName: R2_BUCKET_NAME,
+    r2AccessKeyId: R2_ACCESS_KEY_ID,
+    r2SecretAccessKey: R2_SECRET_ACCESS_KEY,
+    folder: 'Byoc-Real'
+  })
+  await byocStore.test()
+  reportCheck(true, 'ByocR2Store test round trip against real R2')
+  const byocName = `byoc-${RUN_SUFFIX}.bin`
+  const byocPayload = crypto.randomBytes(4096)
+  await byocStore.putVerified(byocName, byocPayload)
+  const byocEcho = await byocStore.get(byocName)
+  reportCheck(Boolean(byocEcho?.data?.equals(byocPayload)), 'ByocR2Store verified read matches write')
+  reportCheck((await byocStore.list()).has(byocName), 'ByocR2Store list contains written object')
+  await byocStore.remove(byocName)
+  reportCheck(!(await byocStore.list()).has(byocName), 'ByocR2Store remove clears object')
+  reportValue('ByocR2Store missing object returns null', await byocStore.get(`absent-${RUN_SUFFIX}`), null)
 
   const deletePresignResponse = await callApi('POST', '/api/sync/presign', {
     token: userA.accessToken,

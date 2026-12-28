@@ -29,11 +29,6 @@ const normalizeFiniteNumber = (value) => {
     return Number.isFinite(numericValue) ? numericValue : null;
 };
 
-const normalizeAccuracyNumber = (value) => {
-    const numericValue = normalizeFiniteNumber(value);
-    return numericValue !== null && numericValue > 0 ? numericValue : null;
-};
-
 const defaultResolveIpLanguage = () => 'en-US';
 
 const defaultNormalizeLanguageList = (language, providedLanguages) => {

@@ -154,7 +154,7 @@
                     <label v-for="node in proxyNodes" :key="node.id" class="batch-ops-option" :class="{ active: selectedProxyKey === node.id }">
                         <input v-model="selectedProxyKey" type="radio" name="batch-proxy-option" :value="node.id">
                         <span class="batch-ops-option-name" :title="node.url">{{ node.remark || node.url }}</span>
-                        <span v-if="nodeLatencyText(node)" class="batch-ops-latency" :class="nodeLatencyState(node)">{{ nodeLatencyText(node) }}</span>
+                        <span class="batch-ops-latency" :class="resolveProxyLatencyState(node)">{{ formatProxyLatency(node, resolveProxyLatencyState(node)) }}</span>
                     </label>
                     <p v-if="proxyNodes.length === 0" class="batch-ops-empty">{{ $t('batchOpsProxyNoNodes') }}</p>
                 </div>
@@ -196,6 +196,7 @@
 </template>
 
 <script setup>
+import { formatProxyLatency } from '../utils/formatProxyLatency';
 import { computed, ref } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProxyStore } from '../store/useProxyStore';
@@ -232,18 +233,6 @@ const isBusy = computed(() => Boolean(props.busy) || localBusy.value);
 const runningSelectedCount = computed(() => profileStore.selectedIds.filter(id => profileStore.isRunning(id)).length);
 const proxyNodes = computed(() => (proxyStore.settings.preProxies || []).filter(node => node && node.id));
 const existingTags = computed(() => profileStore.availableTags);
-
-function nodeLatencyState(node) {
-    return resolveProxyLatencyState(node);
-}
-
-function nodeLatencyText(node) {
-    const state = resolveProxyLatencyState(node);
-    if (state === 'ok') return translate('listUxProxyLatencyOk').replace('{latency}', String(Math.round(Number(node.latency))));
-    if (state === 'failed') return translate('listUxProxyLatencyFailed');
-    if (state === 'untested') return translate('listUxProxyLatencyUntested');
-    return '';
-}
 
 function openProxyPanel() {
     if (isBusy.value) return;

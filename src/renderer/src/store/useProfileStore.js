@@ -446,16 +446,6 @@ export const useProfileStore = defineStore('profile', () => {
         return await runBatchCookieExport(targets, (profileId, exportFormat) => profileService.exportCookies(profileId, exportFormat), format);
     };
 
-    const createProfile = async (data) => {
-        try {
-            await profileService.saveProfile(data);
-            await loadProfiles();
-        } catch (e) {
-            console.error('Failed to create profile:', e);
-            throw e;
-        }
-    };
-
     const updateProfile = async (profile) => {
         try {
             await profileService.updateProfile(profile);
@@ -544,7 +534,6 @@ export const useProfileStore = defineStore('profile', () => {
         batchUpdateProxy,
         batchUpdateTags,
         exportSelectedCookies,
-        createProfile,
         updateProfile,
         deleteProfile,
         reorderProfiles

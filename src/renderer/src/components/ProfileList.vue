@@ -192,6 +192,8 @@
 </template>
 
 <script setup>
+import { translateWithParams } from '../utils/translateWithParams';
+import { formatProxyLatency } from '../utils/formatProxyLatency';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useUIStore } from '../store/useUIStore';
 import { useProfileStore, matchProxyNodeForProfile, resolveProxyLatencyState } from '../store/useProfileStore';
@@ -426,10 +428,7 @@ function proxyView(profile) {
         };
     }
     const state = resolveProxyLatencyState(node);
-    const latency = Number(node.latency);
-    const latencyText = state === 'ok'
-        ? translate('listUxProxyLatencyOk').replace('{latency}', String(Math.round(latency)))
-        : state === 'failed' ? translate('listUxProxyLatencyFailed') : translate('listUxProxyLatencyUntested');
+    const latencyText = formatProxyLatency(node, state);
     const nodeRemark = String(node.remark || '').trim() || host;
     return {
         direct: false,
@@ -608,14 +607,6 @@ async function handleCopyId(profile) {
 
 function hasChangeIpUrl(profile) {
     return Boolean(String(profile?.changeIpUrl || '').trim());
-}
-
-function translateWithParams(key, params = {}) {
-    let text = String(translate(key));
-    Object.entries(params).forEach(([name, value]) => {
-        text = text.split(`{${name}}`).join(String(value));
-    });
-    return text;
 }
 
 function describeIpRefreshFailure(result) {

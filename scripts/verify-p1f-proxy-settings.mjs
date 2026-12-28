@@ -74,8 +74,6 @@ const confirmModal = texts.get('confirmModal');
 const i18nSource = texts.get('i18n');
 const zhSource = texts.get('zhLocale');
 const settingsStoreSource = texts.get('settingsStore');
-const selfSource = texts.get('selfTest');
-const componentTexts = [proxyModal, settingsModal, advancedSettings, confirmModal];
 
 const encodingTargets = ['proxyModal', 'settingsModal', 'advancedSettings', 'confirmModal', 'i18n', 'zhLocale', 'selfTest'];
 for (const name of encodingTargets) {
