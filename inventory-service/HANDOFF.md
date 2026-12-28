@@ -16,7 +16,7 @@
 - `src/store.js` 导出 `InventoryStore`，负责持久化、原子事务、状态机和幂等。
 - `src/server.js` 导出 `createInventoryService`，负责 HTTP 路由、认证和静态后台。
 - `src/errors.js` 导出 `ServiceError` 和 `fail`，统一错误响应。
-- `inventory-admin/index.html` 与 `styles.css` 是服务端静态后台资源。
+- 集成后使用根目录 `inventory-admin/index.html` 与 `inventory-admin/styles.css`。同名子目录保留原提交占位文件。
 - `test/service.test.js` 是独立 Node 测试。
 
 ## 验证命令和结果
@@ -24,11 +24,11 @@
 - `node --check inventory-service/src/config.js` 通过。
 - `node --check inventory-service/src/store.js` 通过。
 - `node --check inventory-service/src/server.js` 通过。
-- `npm --prefix inventory-service test` 通过，9 项测试全部通过。
+- `npm --prefix inventory-service test` 通过，集成后 14 项全部通过。
 
 ## 下一步首条指令
 
-在本分支执行 `git diff --check && git status -sb`，再由订单窗口按提交号集成，不要修改其他工作区。
+订单窗口已完成集成。按根目录 `HANDOFF.md` 复验。独立运行需要显式启用 `INVENTORY_DEMO_ENABLED=true`。仅限回环和非生产环境。
 
 ## 约束排雷
 

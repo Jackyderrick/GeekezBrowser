@@ -4,8 +4,47 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-28，完成 05 旋翼指纹核与 Xray 26.12.22 离线打包。
-- **当前分支 / 基线**：`main`，回滚基线 `f764720`。回滚命令为 `git revert --no-edit f764720..HEAD`。
+- **最后更新**：2026-12-28。`jixu/shop-v1` 基于 `main` 的 `d8739e8`。四方本地第一版集成已完成。未合并到 `main`。未推送、部署或扣款。
+- **验收目标**：后台补充 2 条合成库存。桌面注册测试账户并批购 2 条 90 天商品。收银回调重放后只产生 2 条分配。单条续费 30 天后只延长该分配。后台重载显示 2 条激活、0 条可用。
+- **验证结果**：上述路径已用 Chrome、编译后的 Vue 与 preload、本机 Worker、内存 SQLite 和持久化临时库存跑通。测试替代 Electron 传输及外部浏览器打开动作。网关表单在本地拦截。所有通知均验签。
+
+| 模块 | 原分支与来源 | 本分支提交 |
+| --- | --- | --- |
+| 云端订单与支付 | `jixu/shop-v1` | `629a5bb` |
+| 合成库存 | `jixu/shop-stock-v1` · `10da7f2` | `bdf0ab8` |
+| 中文库存后台 | `jixu/shop-admin-v1` · `ce715f4` | `4d85668` |
+| 桌面商城 | `jixu/shop-desktop-v1` · `d22e41c05c` | `e73a93a` |
+| 四方对接与离线验收 | `jixu/shop-v1` | `a78d1f5` |
+
+**文件和入口**
+
+- `cloud/migrations/0006_proxy_shop.sql` 新增商品、父子单和分配表。未改 `0001` 至 `0005`。演示单价为 6000、15000、50000 分。
+- `cloud/src/proxy-shop-routes.js` 管理商城、PX 收银和授权人工重试。`payment-routes.js` 复用原验签入口。`proxy-fulfillment.js` 的 `fulfillProxyOrder` 与 `retryDueProxyOrders` 负责逐行履约和补单。`inventory-adapter.js` 只接受受信 HTTPS 和服务绑定或 mTLS。详细契约见 `cloud/PROXY_SHOP_HANDOFF.md`。
+- `inventory-service/src/server.js` 的 `adminDirectory` 已指向仓库根 `inventory-admin/`。仅托管后台 HTML 和 CSS。`inventory-service/src/store.js` 按续费订单行持久化幂等结果。
+- `src/main/proxy-shop.js` 的 `registerProxyShop` 只放行本机同源 `/pay/proxy/:id`。`ProxyShopModal.vue` 提供下单、订单和已购项。打包版禁用。未改正常浏览器运行逻辑。
+
+**本地复验**
+
+```sh
+cd cloud && npm run test:payment && npm run test:payment-lifecycle && npm run test:proxy-shop
+cd ..
+npm run build
+npm --prefix inventory-service test
+node --test inventory-admin/test/admin.test.mjs scripts/proxy-shop/desktop.test.mjs scripts/proxy-shop/renderer.test.mjs scripts/proxy-shop/integrated.test.mjs
+```
+
+- 支付 93 项、生命周期 233 项、商城 12 组、库存 14 项通过。主进程、preload、渲染构建通过。后台 10 项、桌面 15 项、四方联调 1 项通过。无失败、无跳过。
+- `node scripts/verify-p0c-onboard-quota.mjs`、`node scripts/verify-p1d-forms.mjs`、`node scripts/verify-p1e-list-ops.mjs` 分别通过 118、107、165 项。首个脚本提示现有模块类型警告。
+- 桌面独立演示执行 `node scripts/proxy-shop/preview.mjs`。后台独立预览打开 `inventory-admin/index.html` 后手动开启。托管后台执行 `INVENTORY_DEMO_ENABLED=true INVENTORY_ADMIN_ENABLED=true npm --prefix inventory-service start`。在终端显示的回环地址打开 `/admin/`。两种独立预览不共享库存。联调使用下方命令。
+
+**约束与未接入项**
+
+- 只用合成库存和临时账户。演示服务拒绝生产环境或非回环监听。生产 Worker 未配置库存绑定、远端迁移、定时触发、外部告警或真实履约。未联调真实支付、供应商、原生 Electron、系统外部浏览器及 Windows 安装包。
+- 过期到账或部分失败保留 `paid_pending_fulfillment`。自动履约最多 3 次，含首次。审计记录失败和重试耗尽。管理员入口默认关闭。激活响应丢失时重放原预留。不要释放可能已成功激活的单元。
+- 根 `package-lock.json` 为接手前已有改动。已核对内容未变化。禁止暂存或回滚。未在根目录安装依赖。本机没有 claude-mem 工具。本轮以工作树和交接为准。
+
+**主线历史基线（以下为集成前状态）**
+
 - **依赖状态**：构建使用离线依赖和 FP Core 148。Xray 26.12.22 已同步至主仓的 `resources/bin/` 与 `resources/bin/win32-x64/`。两份二进制均由 Git 忽略，回滚代码不会回滚本地资产。
 - **后端状态**：`cloud/` 已完成生产部署（Worker 版本 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`，双自定义域名 `https://api.linqiuscience.com` 与 `https://browser-api.ddda.dpdns.org` 并存，远端 D1 迁移 `0001`–`0005` 全量应用，易支付 3 个 Secret 已就绪，`checkoutUrl` 跟随可信请求域且回调锁定 `https://api.linqiuscience.com`）；本轮发版收口未执行云端变更。
 - **客户端状态**：已完成至 v1.8.7。在 v1.8.6 基线之上，v1.8.7 切换默认云端 API 域至 `https://api.linqiuscience.com`，完成安全与指纹加固（preload 97 通道严格白名单、确定性 `audioNoise`、内核解压 ZipSlip/符号链接边界、回收站全链路原子符号链接拦截、代理刷新 pinned DNS 防重绑定、R2 禁 3xx 重定向、`cloud-auth` 远端 HTTPS 与私网拦截、Xray 黑洞补齐链路本地与 ULA 网段）。桌面与客户端内图标采用 05 旋翼指纹核。新安装包内置 FP Core 148 和 Xray 26.12.22。
@@ -13,6 +52,9 @@
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
+
+- [ ] 第一条指令在仓库根执行 `npm run build && node --test scripts/proxy-shop/integrated.test.mjs`。使用已有 Node.js 24、项目依赖和 Chrome。旧临时库存目录仅用于接手时的基线复测。集成后不要设置 `INVENTORY_SERVICE_DIR`。
+- [ ] 等待本地验收。保留四方分支，不合并、不推送、不部署。以下为主线历史待办。
 
 - [ ] 等待主人验收 05 图标与未签名安装包。
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
@@ -68,6 +110,10 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-28 | Codex 完成代理商城本地四方集成
+
+订单 `629a5bb`、库存 `bdf0ab8`、后台 `4d85668`、桌面 `e73a93a` 已串联。`a78d1f5` 统一收银路径、后台目录、续费幂等和重试处理。构建、支付回归及四方离线流程通过。未触碰生产服务。
+
 ### 2026-12-28 | Codex 完成 05 旋翼指纹核
 - 更新桌面磁贴、顶栏、云账号、favicon 与托盘兜底。版本仍为 1.8.7。已实跑验证两处 Xray 26.12.22。安装包与主仓备份哈希一致。
 - 离线构建、桌面回归、安全测试通过。工作树临时目录曾触发测试联接 EEXIST，独立临时目录复测通过。ASAR 共 122 包，必需依赖缺失 0。主程序与安装包均嵌入新图标 7 帧。
@@ -85,8 +131,3 @@
 ### 2026-12-27 | Codex 完成 Item 28 支付域名兼容修复
 
 订单链接跟随可信请求域。支付回调优先使用 PUBLIC_BASE_URL。生产验收限只读请求，发布版本见 Orca 回执。
-
-### 2026-12-27 | CodeBuddy → 结单（v1.8.5 与 v1.8.6 合入 main、推送 origin/main 与工作树/分支清理）
-- **完成内容**：将 `release-1.8.6`（`5b47dc7`、`d1a548c`、`79f52b7`、`7a1e42a`、`f8cd93b`、`59a5bdf`，44 文件）fast-forward 合入 `main` 并推送 `origin/main`。交付 v1.8.5（环境回收站与彻底清理、批量导入环境、代理 IP 刷新、Guard 人工输入模拟、免费档定价元数据）与 v1.8.6（2FA 账号保险库、窗口网格管理、Guard 弹窗 2FA 联动、Windows 窗口置前修复）。两版安装包已备份至 `GeekezBrowser/dist/`：v1.8.5（291,481,854 字节，SHA-256 `3179FF3407969D27AC9BBDDF72C624D8341CFB2481B7C133B57DDC400A34833E`）与 v1.8.6（291,307,723 字节，SHA-256 `E374AF9261DA728234D0E06C591300BB9CE5393B0238380A79B9748E9AFEAA1C`）。8 个临时工作树与本地分支已清理。
-- **验证情况**：`main` 与 `origin/main` 指向一致；`HANDOFF.md` 为 UTF-8 无 BOM；备份安装包 SHA-256 与验收值一致；`profiles.json` SHA-256 操作前后零漂移；未执行 `npm install`、`wrangler deploy`、`wrangler d1`，未触碰云端与本机安装客户端。
-- **交接说明**：远端 D1 仍未应用 `0004` 与 `0005`，易支付 3 个 Secret 仍未写入；回滚基线为 `77e4207`。

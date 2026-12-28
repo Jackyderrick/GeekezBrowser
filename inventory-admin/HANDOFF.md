@@ -27,7 +27,7 @@
 
 ## 下一步待办与约束
 
-1. 仅由订单集成窗口在整合分支接入。先将库存服务的 `adminDirectory` 指向仓库根下的 `inventory-admin/`。保留原有的 `/admin/`、`/admin/index.html`、`/admin/styles.css` 白名单。
+1. 订单集成窗口已将库存服务的 `adminDirectory` 指向仓库根下的 `inventory-admin/`。保留原有的 `/admin/`、`/admin/index.html`、`/admin/styles.css` 白名单。
 2. 运行 `node --test inventory-admin/test/admin.test.mjs`。再用隔离数据文件和授权回环服务复验读取、补充、重载。不要向前端提供内部密钥。
 3. 后台默认关闭。服务端负责管理授权和写入来源校验。前端锁仅覆盖当前页面。接口没有跨页面幂等保证。编辑内嵌脚本后按 README 更新 CSP 摘要。
 4. 环境启动任务产生了根目录 `package-lock.json` 变更。本模块未改写、回滚或暂存该文件。当前环境未提供 claude-mem。公共交接由集成窗口维护。
