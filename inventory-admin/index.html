@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0nuU3n40AcCmbfOYntnt3Z+iLQTVor8kzqt76TWJRt4='; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="application-name" content="外贸指纹浏览器 · Inventory Admin">
+  <title>美国库存 · 外贸指纹浏览器管理后台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="layers" viewBox="0 0 32 32">
+      <path fill="#244cca" d="M1 21l15-8 15 8-15 8z"/>
+      <path fill="#89adff" d="M1 15.5l15-8 15 8-15 8z"/>
+      <path fill="#335ff2" d="M1 10l15-8 15 8-15 8z"/>
+    </symbol>
+    <symbol id="flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v7l-6 9a1.4 1.4 0 0 0 1.4 2h13.2a1.4 1.4 0 0 0 1.4-2l-6-9V3M8 14h8"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8.1 8.1 0 0 0-14.3-3L3.5 10M3.5 4v6h6M4 14a8.1 8.1 0 0 0 14.3 3l2.2-3M20.5 20v-6h-6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="sort" viewBox="0 0 24 24"><path d="M6 9l6-6 6 6M6 15l6 6 6-6"/></symbol>
+    <symbol id="package" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13"/></symbol>
+    <symbol id="available" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
+    <symbol id="reserved" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.4"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="active" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+    <symbol id="expired" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="released" viewBox="0 0 24 24"><path d="M4 10a8.4 8.4 0 1 1 1.5 7M4 4v6h6"/></symbol>
+  </svg>
+
+  <header>
+    <div class="container brand-bar">
+      <div class="brand"><svg aria-hidden="true"><use href="#layers"/></svg>外贸指纹浏览器</div>
+      <span class="section-name">库存管理</span>
+      <span class="mode"><svg class="icon" aria-hidden="true"><use href="#flask"/></svg><span id="mode">本地演示</span></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="heading">
+      <div>
+        <h1>
+          <svg class="flag" viewBox="0 0 38 26" aria-hidden="true">
+            <rect width="38" height="26" fill="#fff"/>
+            <path stroke="#d94752" stroke-width="2" d="M0 1H38M0 5H38M0 9H38M0 13H38M0 17H38M0 21H38M0 25H38"/>
+            <rect width="17" height="14" fill="#344989"/>
+            <path stroke="#fff" stroke-width="1.3" stroke-dasharray="1.3 2" d="M1.3 2h15M3 4.5h12M1.3 7h15M3 9.5h12M1.3 12h15"/>
+          </svg>
+          美国库存
+        </h1>
+        <p class="product">国家级 · 静态住宅 <code>us_res_static</code></p>
+      </div>
+      <div class="actions">
+        <button id="reload" disabled><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg><span>刷新</span></button>
+        <button id="add" class="primary" disabled><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>补充模拟库存</button>
+      </div>
+    </div>
+    <noscript>管理界面需要 JavaScript。请启用后刷新页面。</noscript>
+    <div class="message" id="preview-notice" hidden>合成数据仅供预览。所有操作仅在当前页面生效。重新加载页面后清空。</div>
+    <div id="message" class="message" role="status" hidden></div>
+    <section class="summary" aria-label="库存统计，选择状态可筛选明细">
+      <button class="total" data-filter="" disabled>
+        <span>库存总量</span><strong id="total">—</strong>
+        <svg class="illustration" viewBox="0 0 130 120" aria-hidden="true">
+          <defs>
+            <g id="cube" stroke="#deebff" stroke-linejoin="round" stroke-width="1.1">
+              <path fill="#8baeff" d="M0 14 24 0l24 14-24 14z"/>
+              <path fill="#4875fc" d="M0 14v28l24 14V28z"/>
+              <path fill="#284ed6" d="M48 14v28L24 56V28z"/>
+            </g>
+          </defs>
+          <path d="M2 90l82-48 52 30M23 112l82-48 35 20M0 63l100 58M26 52l100 58" fill="none" stroke="#a4c3ff" opacity=".55"/>
+          <use href="#cube" x="17" y="46" opacity=".68"/><use href="#cube" x="69" y="46" opacity=".75"/>
+          <use href="#cube" x="43" y="61"/><use href="#cube" x="43" y="27"/>
+        </svg>
+      </button>
+      <div class="statuses" id="statuses"></div>
+    </section>
+
+    <section class="details" aria-labelledby="details-title">
+      <div class="toolbar">
+        <h2 id="details-title">库存明细</h2>
+        <div class="filters">
+          <label class="search">
+            <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
+            <input id="query" type="search" placeholder="搜索库存编号或 SKU" aria-label="搜索库存编号或 SKU" autocomplete="off" maxlength="120">
+          </label>
+          <label class="select">
+            <select id="status" aria-label="生命周期状态"><option value="">全部状态</option></select>
+            <svg class="icon" aria-hidden="true"><use href="#down"/></svg>
+          </label>
+          <label class="select">
+            <select id="expiry" aria-label="到期筛选">
+              <option value="">全部到期时间</option>
+              <option value="day">24 小时内到期</option>
+              <option value="week">7 天内到期</option>
+              <option value="past">已到期</option>
+              <option value="none">无到期时间</option>
+            </select>
+            <svg class="icon" aria-hidden="true"><use href="#down"/></svg>
+          </label>
+        </div>
+      </div>
+      <div id="results">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">库存编号</th>
+              <th scope="col">产品 SKU</th>
+              <th scope="col">状态</th>
+              <th scope="col" id="expiry-column" aria-sort="none">
+                <button id="sort-expiry" aria-label="按到期时间排序">到期时间 (UTC)<svg class="icon" aria-hidden="true"><use href="#sort"/></svg></button>
+              </th>
+              <th scope="col">剩余时间</th>
+            </tr>
+          </thead>
+          <tbody id="items"></tbody>
+        </table>
+        <div id="empty">
+          <svg class="icon" aria-hidden="true"><use href="#package"/></svg>
+          <h3 id="empty-title">库存暂不可用</h3>
+          <p id="empty-description">请检查管理服务与页面配置。</p>
+          <button id="recover" hidden></button>
+        </div>
+      </div>
+      <footer>
+        <span id="updated"></span>
+        <div class="pagination">
+          <span id="range" role="status"></span>
+          <button id="previous" aria-label="上一页" disabled><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+          <button id="next" aria-label="下一页" disabled><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-note">
+    <form id="stock-form" novalidate>
+      <h2 id="dialog-title">补充模拟库存</h2>
+      <p class="dialog-product">美国 · 国家级静态住宅 <code>us_res_static</code></p>
+      <div id="editor">
+        <label for="quantity">补充数量</label>
+        <div class="quantity">
+          <button type="button" id="decrease" aria-label="减少一条"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button>
+          <input id="quantity" name="quantity" type="text" inputmode="numeric" autocomplete="off" aria-describedby="quantity-hint" required>
+          <button type="button" id="increase" aria-label="增加一条"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+        </div>
+        <p id="quantity-hint">请输入 1 至 100,000 之间的整数。</p>
+      </div>
+      <p id="confirmation" hidden></p>
+      <p id="dialog-note"></p>
+      <div class="actions">
+        <button type="button" id="cancel">取消</button>
+        <button type="submit" class="primary" id="submit">下一步</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    'use strict'
+
+    const productSku = 'us_res_static'
+    const statusNames = { available: '可用', reserved: '已预留', active: '使用中', expired: '已过期', released: '已释放' }
+    const statusKeys = Object.keys(statusNames)
+    const day = 86400000
+    const maxQuantity = 100000
+    const pageSize = 10
+    const byId = id => document.getElementById(id)
+    const formatNumber = value => value.toLocaleString('zh-CN')
+    const localFile = location.protocol === 'file:'
+    const localAdmin = ['http:', 'https:'].includes(location.protocol)
+      && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+      && ['/admin/', '/admin/index.html'].includes(location.pathname)
+      && window.self === window.top
+
+    class InventoryError extends Error {
+      constructor(message, status = 0) {
+        super(message)
+        this.status = status
+      }
+    }
+
+    async function requestInventory(quantity) {
+      const writing = quantity !== undefined
+      const response = await fetch('/admin/api/inventory', {
+        method: writing ? 'POST' : 'GET',
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: writing ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
+        body: writing ? JSON.stringify({ sku: productSku, quantity }) : undefined
+      })
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null)
+        const reasons = {
+          400: '请求参数无效，请核对产品和数量。',
+          401: '管理会话无效或已过期，请重新打开管理页面。',
+          403: '没有操作权限，请检查本地访问授权和请求来源。',
+          404: '管理服务未启用或接口不存在。',
+          429: '请求过于频繁，请稍后再试。'
+        }
+        const reason = failure?.error === 'INVALID_ADMIN_SOURCE'
+          ? '写入来源校验失败，请从本地管理页面操作。'
+          : reasons[response.status] || '管理服务暂时无法处理请求。'
+        throw new InventoryError(reason, response.status)
+      }
+      return response.json()
+    }
+
+    function validateSnapshot(payload) {
+      const invalid = () => { throw new InventoryError('库存数据格式或统计不一致，请检查服务。') }
+      if (!Array.isArray(payload?.items) || !payload.counts) invalid()
+      const allCounts = Object.fromEntries(statusKeys.map(key => [key, 0]))
+      const counts = { ...allCounts }
+      const items = []
+      const ids = new Set()
+      for (const item of payload.items) {
+        if (!item || typeof item.id !== 'string' || !item.id.trim() || ids.has(item.id)
+          || typeof item.sku !== 'string' || !item.sku.trim() || !statusKeys.includes(item.status)) invalid()
+        ids.add(item.id)
+        allCounts[item.status]++
+        if (item.sku !== productSku) continue
+        const expiresAt = item.expiresAt
+        let deadline = null
+        if (expiresAt !== null) {
+          if (typeof expiresAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(expiresAt)) invalid()
+          deadline = Date.parse(expiresAt)
+          if (!Number.isFinite(deadline) || new Date(deadline).toISOString().slice(0, 19) !== expiresAt.slice(0, 19)) invalid()
+        }
+        counts[item.status]++
+        items.push({ id: item.id, sku: productSku, status: item.status, deadline })
+      }
+      if (statusKeys.some(key => allCounts[key] !== payload.counts[key])) invalid()
+      return { items, counts, time: Date.now() }
+    }
+
+    function errorDescription(error) {
+      if (error instanceof InventoryError) return error.message
+      if (error.name === 'TimeoutError') return '请求超时。'
+      if (error instanceof SyntaxError) return '服务未返回有效的库存数据。'
+      return '无法连接管理服务，请检查本地服务配置。'
+    }
+
+    function filterInventory(items, query, status, expiry, now, order) {
+      const keyword = query.trim().toLowerCase()
+      if (!keyword && !status && !expiry && !order) return items
+      const results = items.filter(item => {
+        if (status && item.status !== status) return false
+        if (keyword && !item.id.toLowerCase().includes(keyword) && !item.sku.includes(keyword)) return false
+        if (!expiry) return true
+        if (item.deadline === null) return expiry === 'none'
+        const remaining = item.deadline - now
+        if (expiry === 'past') return remaining <= 0
+        if (expiry === 'day' || expiry === 'week') return remaining > 0 && remaining <= day * (expiry === 'day' ? 1 : 7)
+        return false
+      })
+      if (order) results.sort((left, right) => {
+        if (left.deadline === null) return right.deadline === null ? 0 : 1
+        if (right.deadline === null) return -1
+        return order * (left.deadline - right.deadline)
+      })
+      return results
+    }
+
+    function remainingLabel(milliseconds) {
+      if (milliseconds <= 0) return '已到期'
+      const minutes = Math.ceil(milliseconds / 60000)
+      if (minutes < 60) return minutes + ' 分钟'
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return hours + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '')
+      return Math.floor(hours / 24) + ' 天' + (hours % 24 ? ' ' + hours % 24 + ' 小时' : '')
+    }
+
+    function quantityValue() {
+      const input = byId('quantity').value.trim()
+      return /^[1-9]\d{0,5}$/.test(input) && Number(input) <= maxQuantity ? Number(input) : 0
+    }
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className) node.className = className
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
+    function icon(symbol) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('class', 'icon')
+      svg.setAttribute('aria-hidden', 'true')
+      const use = document.createElementNS(svg.namespaceURI, 'use')
+      use.setAttribute('href', '#' + symbol)
+      svg.append(use)
+      return svg
+    }
+
+    let inventoryRequest = localAdmin ? requestInventory : null
+    let snapshot = null
+    let needsRefresh = false
+    let busy = false
+    let page = 1
+    let order = 0
+    let confirmationQuantity = 0
+    const dialog = byId('dialog')
+    const previewing = () => localFile && inventoryRequest !== null
+
+    for (const key of statusKeys) {
+      const button = element('button', key)
+      button.dataset.filter = key
+      const label = element('span', 'status-label')
+      label.append(icon(key), statusNames[key])
+      const count = element('strong', '', '—')
+      count.id = 'count-' + key
+      button.append(label, count)
+      byId('statuses').append(button)
+      byId('status').add(new Option(statusNames[key], key))
+    }
+
+    function message(text = '', type = '') {
+      const banner = byId('message')
+      banner.hidden = !text
+      banner.className = 'message ' + type
+      banner.textContent = text
+      banner.setAttribute('role', type === 'error' ? 'alert' : 'status')
+    }
+
+    function renderRow(item, now) {
+      const row = element('tr')
+      const identifier = element('td', 'identifier')
+      identifier.append(icon('package'), element('code', '', item.id))
+      const status = element('td', 'status')
+      status.append(element('span', 'badge ' + item.status, statusNames[item.status]))
+      const expiry = element('td', 'deadline')
+      const remaining = element('td', 'remaining')
+      if (item.deadline === null) {
+        expiry.textContent = '—'
+        remaining.textContent = '—'
+        expiry.setAttribute('aria-label', '无到期时间')
+      } else {
+        const iso = new Date(item.deadline).toISOString()
+        const time = element('time', '', iso.slice(0, 19).replace('T', ' '))
+        time.dateTime = iso
+        expiry.append(time)
+        const duration = item.deadline - now
+        remaining.textContent = remainingLabel(duration)
+        if (duration <= day) remaining.classList.add(duration > 0 ? 'soon' : 'overdue')
+      }
+      row.append(identifier, element('td', 'sku', item.sku), status, expiry, remaining)
+      return row
+    }
+
+    function emptyState(title, description, action, callback) {
+      byId('empty-title').textContent = title
+      byId('empty-description').textContent = description
+      const button = byId('recover')
+      button.hidden = !action
+      button.textContent = action || ''
+      button.onclick = callback || null
+    }
+
+    function render() {
+      const now = Date.now()
+      const status = byId('status').value
+      const filtered = snapshot ? filterInventory(snapshot.items, byId('query').value, status, byId('expiry').value, now, order) : []
+      const canWrite = !!snapshot && !busy && !needsRefresh
+      page = Math.min(Math.max(1, Math.ceil(filtered.length / pageSize)), Math.max(1, page))
+      const start = (page - 1) * pageSize
+      const rows = filtered.slice(start, start + pageSize)
+      byId('total').textContent = snapshot ? formatNumber(snapshot.items.length) : '—'
+      document.querySelector('.summary').classList.toggle('large', snapshot?.items.length >= 1000)
+      for (const key of statusKeys) byId('count-' + key).textContent = snapshot ? formatNumber(snapshot.counts[key]) : '—'
+      for (const button of document.querySelectorAll('[data-filter]')) {
+        button.disabled = !snapshot
+        button.setAttribute('aria-pressed', String(button.dataset.filter === status))
+      }
+      byId('add').disabled = !canWrite
+      byId('reload').disabled = busy || !inventoryRequest
+      byId('reload').classList.toggle('spinning', busy)
+      byId('results').setAttribute('aria-busy', String(busy))
+      byId('items').replaceChildren(...rows.map(item => renderRow(item, now)))
+      byId('empty').hidden = !!rows.length
+      if (!snapshot) {
+        if (busy) emptyState('正在读取库存…', '请稍候。')
+        else if (inventoryRequest) emptyState('无法读取库存', '请检查服务和管理权限。', '重新加载', () => refresh())
+        else if (localFile) emptyState('未连接管理服务', '请通过本地服务的 /admin/ 打开后台，或单独预览合成数据。', '开启合成数据预览', startPreview)
+        else emptyState('管理页面不可用', '请在本机通过已授权的回环地址打开 /admin/。')
+      } else if (!snapshot.items.length) {
+        emptyState('暂无美国库存', '还没有该产品的库存记录。', canWrite ? '补充模拟库存' : '', openEditor)
+      } else if (!rows.length) {
+        emptyState('没有匹配的库存', '请修改搜索内容或筛选条件。', '清除筛选', resetFilters)
+      }
+      byId('range').textContent = snapshot ? (rows.length ? formatNumber(start + 1) + '–' + formatNumber(start + rows.length) + ' / ' : '') + '共 ' + formatNumber(filtered.length) + ' 条' : ''
+      byId('previous').disabled = page <= 1
+      byId('next').disabled = start + pageSize >= filtered.length
+      byId('updated').textContent = snapshot ? (needsRefresh ? '旧数据 · ' : '更新于 ') + new Date(snapshot.time).toISOString().slice(11, 19) + ' UTC' : ''
+      byId('expiry-column').setAttribute('aria-sort', order > 0 ? 'ascending' : order < 0 ? 'descending' : 'none')
+      byId('sort-expiry').querySelector('use').setAttribute('href', order ? '#down' : '#sort')
+    }
+
+    async function refresh(confirmation = '') {
+      if (!inventoryRequest || busy) return
+      busy = true
+      message(confirmation ? confirmation + ' 正在核对库存…' : '')
+      render()
+      try {
+        snapshot = validateSnapshot(await inventoryRequest())
+        needsRefresh = false
+        message(confirmation, 'success')
+      } catch (error) {
+        if ([401, 403, 404].includes(error.status)) snapshot = null
+        needsRefresh = true
+        const stale = snapshot ? ' 当前显示上次读取的数据。' : ''
+        message(confirmation + ' 刷新失败。' + errorDescription(error) + stale, 'error')
+      } finally {
+        busy = false
+        render()
+      }
+    }
+
+    function startPreview() {
+      if (!localFile || inventoryRequest || busy) return
+      byId('recover').disabled = true
+      const script = document.createElement('script')
+      script.src = './preview.js'
+      script.onload = () => {
+        inventoryRequest = window.createInventoryPreview()
+        byId('mode').textContent = '合成数据预览'
+        byId('preview-notice').hidden = false
+        byId('recover').disabled = false
+        refresh()
+      }
+      script.onerror = () => {
+        byId('recover').disabled = false
+        message('缺少本地预览文件，请检查 preview.js。', 'error')
+      }
+      document.head.append(script)
+    }
+
+    function showFirstPage() {
+      page = 1
+      render()
+    }
+
+    function resetFilters() {
+      for (const id of ['status', 'query', 'expiry']) byId(id).value = ''
+      showFirstPage()
+    }
+
+    function editQuantity() {
+      confirmationQuantity = 0
+      byId('editor').hidden = false
+      byId('confirmation').hidden = true
+      byId('dialog-title').textContent = '补充模拟库存'
+      byId('submit').textContent = '下一步'
+      byId('cancel').textContent = '取消'
+      byId('quantity').removeAttribute('aria-invalid')
+      byId('quantity').select()
+    }
+
+    function openEditor() {
+      if (busy || !snapshot || needsRefresh || dialog.open) return
+      byId('quantity').value = '1'
+      byId('dialog-note').textContent = previewing() ? '仅修改当前页面的预览数据。不会写入管理服务。' : '仅在本地演示环境新增合成记录。不会购买或交付真实资源。'
+      dialog.showModal()
+      editQuantity()
+    }
+
+    function reviewQuantity() {
+      confirmationQuantity = quantityValue()
+      if (!confirmationQuantity) {
+        byId('quantity').setAttribute('aria-invalid', 'true')
+        byId('quantity').focus()
+        return
+      }
+      byId('editor').hidden = true
+      byId('confirmation').hidden = false
+      byId('confirmation').textContent = (previewing() ? '在预览中添加 ' : '向本地库存添加 ') + formatNumber(confirmationQuantity) + ' 条合成记录？'
+      byId('dialog-title').textContent = '确认补充数量'
+      byId('submit').textContent = previewing() ? '确认预览' : '确认补充'
+      byId('cancel').textContent = '返回修改'
+      byId('cancel').focus()
+    }
+
+    async function submitQuantity() {
+      const quantity = confirmationQuantity
+      busy = true
+      byId('submit').disabled = true
+      byId('cancel').disabled = true
+      byId('submit').textContent = '正在提交…'
+      render()
+      let confirmation = ''
+      try {
+        const result = await inventoryRequest(quantity)
+        if (result?.created !== quantity) throw new InventoryError('服务返回的数量与请求不符。')
+        confirmation = previewing()
+          ? '已在预览中添加 ' + formatNumber(result.created) + ' 条示例，未写入服务。'
+          : '服务已确认新增 ' + formatNumber(result.created) + ' 条合成记录。'
+      } catch (error) {
+        if ([401, 403, 404].includes(error.status)) snapshot = null
+        needsRefresh = true
+        const reason = error.status >= 400 && error.status < 500 ? '补充请求被拒绝。' : '无法确认提交结果。'
+        message(reason + errorDescription(error) + ' 请先刷新核对库存，避免重复提交。', 'error')
+      } finally {
+        confirmationQuantity = 0
+        busy = false
+        byId('submit').disabled = false
+        byId('cancel').disabled = false
+        dialog.close()
+      }
+      if (confirmation) await refresh(confirmation)
+      else render()
+      byId('reload').focus({ preventScroll: true })
+    }
+
+    byId('submit').onclick = event => {
+      if (event.detail > 1) event.preventDefault()
+    }
+    byId('stock-form').onsubmit = event => {
+      event.preventDefault()
+      if (!dialog.open || busy || !snapshot || needsRefresh) return
+      if (confirmationQuantity) submitQuantity()
+      else reviewQuantity()
+    }
+    dialog.oncancel = event => { if (busy) event.preventDefault() }
+    dialog.onkeydown = event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }
+    byId('cancel').onclick = () => confirmationQuantity ? editQuantity() : dialog.close()
+    byId('quantity').oninput = () => byId('quantity').removeAttribute('aria-invalid')
+    for (const [id, change] of [['decrease', -1], ['increase', 1]]) {
+      byId(id).onclick = () => {
+        byId('quantity').value = Math.max(1, Math.min(maxQuantity, quantityValue() + change))
+        byId('quantity').removeAttribute('aria-invalid')
+      }
+    }
+    byId('reload').onclick = () => refresh()
+    byId('add').onclick = openEditor
+    byId('previous').onclick = () => { page--; render() }
+    byId('next').onclick = () => { page++; render() }
+    byId('query').oninput = showFirstPage
+    byId('status').onchange = showFirstPage
+    byId('expiry').onchange = showFirstPage
+    byId('sort-expiry').onclick = () => {
+      order = order === 0 ? 1 : order === 1 ? -1 : 0
+      showFirstPage()
+    }
+    for (const button of document.querySelectorAll('[data-filter]')) {
+      button.onclick = () => {
+        byId('status').value = button.dataset.filter === byId('status').value ? '' : button.dataset.filter
+        showFirstPage()
+      }
+    }
+    function updateTime() {
+      if (snapshot && !document.hidden && !dialog.open && !busy) render()
+    }
+    document.addEventListener('visibilitychange', updateTime)
+    setInterval(updateTime, 30000)
+    if (inventoryRequest) refresh()
+    else render()
+  </script>
+</body>
+</html>
