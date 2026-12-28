@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Inventory Admin</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main>
+    <h1>Inventory Admin</h1>
+    <p id="status">Loading inventory</p>
+    <button id="refresh" type="button">Refresh</button>
+    <table>
+      <thead><tr><th>ID</th><th>SKU</th><th>Status</th><th>Expires</th></tr></thead>
+      <tbody id="items"></tbody>
+    </table>
+  </main>
+  <script>
+    const status = document.querySelector('#status')
+    const items = document.querySelector('#items')
+    async function refreshInventory() {
+      const response = await fetch('./api/inventory')
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.message || 'request failed')
+      status.textContent = JSON.stringify(body.counts)
+      items.replaceChildren(...body.items.map(item => {
+        const row = document.createElement('tr')
+        for (const value of [item.id, item.sku, item.status, item.expiresAt || '']) {
+          const cell = document.createElement('td')
+          cell.textContent = value
+          row.append(cell)
+        }
+        return row
+      }))
+    }
+    document.querySelector('#refresh').addEventListener('click', () => refreshInventory().catch(error => { status.textContent = error.message }))
+    refreshInventory().catch(error => { status.textContent = error.message })
+  </script>
+</body>
+</html>
