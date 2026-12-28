@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-27（将 `release-1.8.7` 以 fast-forward 合入 `main` 并推送 `origin/main`，v1.8.7 安装包已备份至 `dist/` 并核验 SHA-256，已合入的临时工作树与本地分支已清理）
-- **当前分支 / 基线**：`main`（已绑定 `origin` 至 `Jackyderrick/GeekezBrowser.git`；v1.8.7 功能合入基线 `bcf8994907de93878d81073c1a540d24d2dae9a8`，回滚基线 `caab097`）
-- **依赖状态**：主仓库已完成依赖与资源初始化（`node_modules`、`resources/puppeteer/`、`resources/bin/win32-x64/`、`resources/kernels/`）；严禁在仓库根目录执行 `npm install`。
+- **最后更新**：2026-12-28，清理提交 `b42049f` 已快进合入 `main`。
+- **当前分支 / 基线**：`main`，清理前回滚基线 `4664b37`。
+- **依赖状态**：本工作树缺少 `electron-vite`，本轮未安装依赖。
 - **后端状态**：`cloud/` 已完成生产部署（Worker 版本 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`，双自定义域名 `https://api.linqiuscience.com` 与 `https://browser-api.ddda.dpdns.org` 并存，远端 D1 迁移 `0001`–`0005` 全量应用，易支付 3 个 Secret 已就绪，`checkoutUrl` 跟随可信请求域且回调锁定 `https://api.linqiuscience.com`）；本轮发版收口未执行云端变更。
 - **客户端状态**：已完成至 v1.8.7。在 v1.8.6 基线之上，v1.8.7 切换默认云端 API 域至 `https://api.linqiuscience.com`，完成安全与指纹加固（preload 97 通道严格白名单、确定性 `audioNoise`、内核解压 ZipSlip/符号链接边界、回收站全链路原子符号链接拦截、代理刷新 pinned DNS 防重绑定、R2 禁 3xx 重定向、`cloud-auth` 远端 HTTPS 与私网拦截、Xray 黑洞补齐链路本地与 ULA 网段）并全套采用 2 号几何六边形指纹芯片 Logo 图标；`resources/kernels/` 已内置验证版 `FP Core 148`。
 - **构建状态**：v1.8.7 安装包已备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），历史安装包 v1.8.3–v1.8.6 一并留存于 `dist/`。
@@ -14,6 +14,7 @@
 
 ## 下一步待办（Next Up）
 
+- [ ] 在已有依赖的环境复验清理后的 `npm run build`。
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
 - [ ] 核对真实售价后另行授权首笔真实支付。
 - [x] 已完成 v1.8.4 P0+P1 UI 布局与使用逻辑重构、12 套自动化测试、真实 Chromium 148 渲染 E2E、独立盲审 PASS 与本机覆盖安装验收（`dist/外贸指纹浏览器-1.8.4-x64.exe`，已备份至 `GeekezBrowser/dist/`，SHA-256 `DF0121CAAB7AABDB94F7774BDE171F90A42F5F022DDCA9106A81C432FDE26A0B`）。
@@ -67,6 +68,10 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-28 | Codex 合入死代码清理
+
+删除死代码和未用依赖，合并重复函数，移除集成测试硬编码默认值。共 40 个文件，+108/-1274。文本编码和新增注释检查通过。构建因缺少 electron-vite 未完成。
+
 ### 2026-12-27 | Antigravity → 结单（v1.8.7 合入 main、推送 origin/main、备份安装包与临时工作树清理）
 - **完成内容**：在 `release-1.8.7` 提交 v1.8.7 版本号与 2 号 Logo 全套图标变更（`bcf8994`，9 文件），将 `e3550cb`（`api.linqiuscience.com` 双域与默认 API 切换）、`392b330`（可信域收银兼容）、`a4cf754`（8 项安全与指纹加固及 3 套验证脚本）与 `bcf8994` 以 fast-forward 合入 `main`，更新 `HANDOFF.md` 并推送 `origin/main`。已将验收安装包备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），并清理已合入的 `release-1.8.7`、`feat-domain-linqiuscience` 工作树与本地分支（保留官网相关 `feat-official-website` 与 `web-v2-*` 工作树不动）。
 - **验证情况**：9 个图标与版本文件 UTF-8 无 BOM、新增零注释；`HANDOFF.md` UTF-8 无 BOM、零凭据；`main` 与 `origin/main` 指向一致；备份安装包大小与 SHA-256 严格一致；`profiles.json` SHA-256 零漂移（`FA2E7C6C...05908282`）；未推送 `upstream`，未执行 `npm install`，未触碰 v2rayN 与 `%APPDATA%\geekez-browser`。
@@ -85,8 +90,3 @@
 - 首次置前失败时临时关联输入队列，解除关联后复核前台句柄。
 - 首次测试在置前前检测到其他应用窗口尺寸变化。随后连续两轮各通过 821 项，无残留 PID。2FA 通过 369 项，指纹通过 79 项。
 - 新包未覆盖安装。旧的 `dist/win-unpacked` 不用于本轮验收。
-
-### 2026-12-25 | Antigravity → 结单（v1.8.4 P0+P1 UI 布局与使用逻辑重构合入 main、推送 origin/main 与环境清理）
-- **完成内容**：将 `ui-ux-1.8.4`（`7cd4ef4`、`9820949`、`619f92f`，共 41 文件）fast-forward 合并进 `main`，补记 `HANDOFF.md` 并推送 `origin/main`。本版交付 P0+P1 全量 UI 布局与使用逻辑重构：语义化 `AlertModal`、任务化 `ProgressModal`、主进程结构化脱敏诊断与单/批量共用 `LaunchFailureModal`、顶栏/侧栏去重与真实同步状态胶囊、云同步冲突快捷策略（含 `writeLocalBackup` `passphraseOverride` 与占用关闭重试）、底部悬浮 `BatchActionBar`、空态 3 步 `OnboardingBanner`、创建并启动、测速防抖持久化、统一配额引导与 `CloudAccountModal` 4 标签重整、`SearchableSelect` 全量键盘搜索下拉、`Create/EditProfileModal` 渐进式表单、`ProfileList` 750px 响应式列重排与异常态/延迟 chip、状态筛选与批量改代理/改标签/停全部/容错导出、安全屏幕工作区级联偏移防混号（零 DOM 水印）、`ProxyModal` 单行表单与 `SettingsModal` 零硬编码中文化。已将验收安装包备份至 `dist/外贸指纹浏览器-1.8.4-x64.exe`（291,250,740 字节，SHA-256 `DF0121CAAB7AABDB94F7774BDE171F90A42F5F022DDCA9106A81C432FDE26A0B`），并彻底清理 7 个临时工作树与本地分支（`ui-p0-diag`、`ui-p0-shell-sync`、`ui-p0-onboard-quota`、`ui-p1-forms`、`ui-p1-list-ops`、`ui-p1-proxy-settings`、`ui-ux-1.8.4`）。
-- **验证情况**：12 套自动化测试（1290+ 项）全过，中英文 i18n 对称 `1043 = 1043`，真实 Chromium 148 渲染 E2E（6 场景零报错零溢出）与独立盲审 PASS，本机覆盖安装验收通过；零 BOM 零注释，`main` 仅跟踪源码与测试脚本，无构建产物或凭据入库。
-- **交接说明**：本轮未执行远端 D1 `0004` 迁移、未执行 `wrangler deploy`、未向 `upstream` 推送；后续待办保持 3 个易支付 Secret 写入、后台改价、远端先迁 `0004` 再部署 Worker，以及取得 EchoHS 书面商业授权后换标。
