@@ -6,13 +6,7 @@
                     <div class="cloud-brand-top">
                         <div class="cloud-brand-lockup">
                             <span class="cloud-brand-mark">
-                                <svg viewBox="0 0 128 128" width="32" height="32" aria-hidden="true">
-                                    <path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z" />
-                                    <path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z" />
-                                    <path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3" />
-                                    <path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round" />
-                                    <path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3" />
-                                </svg>
+                                <img src="../../../../resources/logo.svg" alt="" />
                             </span>
                             <div class="cloud-brand-text">
                                 <div class="cloud-brand-line">
@@ -232,13 +226,7 @@
                     <div class="cloud-manage-head">
                         <div class="cloud-brand-lockup">
                             <span class="cloud-brand-mark">
-                                <svg viewBox="0 0 128 128" width="32" height="32" aria-hidden="true">
-                                    <path fill="#101a38" d="M64 6 112 34v60l-48 28-48-28V34z" />
-                                    <path fill="#5965d8" d="m64 20 35 20v40L64 100 29 80V40z" />
-                                    <path d="M43 45h42v38H43z" fill="none" stroke="#a7f3ed" stroke-width="3" />
-                                    <path d="M51 38v7m13-7v7m13-7v7M51 83v7m13-7v7m13-7v7M36 53h7m-7 13h7m-7 13h7m42-26h7m-7 13h7m-7 13h7" stroke="#fff" stroke-width="3" stroke-linecap="round" />
-                                    <path d="M56 55c-6 4-6 14 0 18m16-18c6 4 6 14 0 18M64 52v24" fill="none" stroke="#fff" stroke-width="3" />
-                                </svg>
+                                <img src="../../../../resources/logo.svg" alt="" />
                             </span>
                             <div class="cloud-brand-text">
                                 <div class="cloud-brand-line">
@@ -1129,7 +1117,7 @@ onUnmounted(() => {
     background: transparent;
 }
 
-.cloud-brand-mark svg {
+.cloud-brand-mark img {
     display: block;
     width: 32px;
     height: 32px;

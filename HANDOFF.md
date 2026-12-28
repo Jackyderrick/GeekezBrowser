@@ -4,17 +4,17 @@
 
 ## 当前状态
 
-- **最后更新**：2026-12-28，清理提交 `b42049f` 已快进合入 `main`。
-- **当前分支 / 基线**：`main`，清理前回滚基线 `4664b37`。
-- **依赖状态**：本工作树缺少 `electron-vite`，本轮未安装依赖。
+- **最后更新**：2026-12-28，完成 05 旋翼指纹核与 Xray 26.12.22 离线打包。
+- **当前分支 / 基线**：`main`，回滚基线 `f764720`。回滚命令为 `git revert --no-edit f764720..HEAD`。
+- **依赖状态**：构建使用离线依赖和 FP Core 148。Xray 26.12.22 已同步至主仓的 `resources/bin/` 与 `resources/bin/win32-x64/`。两份二进制均由 Git 忽略，回滚代码不会回滚本地资产。
 - **后端状态**：`cloud/` 已完成生产部署（Worker 版本 `0605f1e1-2eb4-4735-9b37-30a47fcbd33e`，双自定义域名 `https://api.linqiuscience.com` 与 `https://browser-api.ddda.dpdns.org` 并存，远端 D1 迁移 `0001`–`0005` 全量应用，易支付 3 个 Secret 已就绪，`checkoutUrl` 跟随可信请求域且回调锁定 `https://api.linqiuscience.com`）；本轮发版收口未执行云端变更。
-- **客户端状态**：已完成至 v1.8.7。在 v1.8.6 基线之上，v1.8.7 切换默认云端 API 域至 `https://api.linqiuscience.com`，完成安全与指纹加固（preload 97 通道严格白名单、确定性 `audioNoise`、内核解压 ZipSlip/符号链接边界、回收站全链路原子符号链接拦截、代理刷新 pinned DNS 防重绑定、R2 禁 3xx 重定向、`cloud-auth` 远端 HTTPS 与私网拦截、Xray 黑洞补齐链路本地与 ULA 网段）并全套采用 2 号几何六边形指纹芯片 Logo 图标；`resources/kernels/` 已内置验证版 `FP Core 148`。
-- **构建状态**：v1.8.7 安装包已备份至 `GeekezBrowser/dist/外贸指纹浏览器-1.8.7-x64.exe`（291,439,327 字节，SHA-256 `AC7903B0080497179A2A69DA789E29DE343CF528BDE18E90F85AF40B5BDAF629`），历史安装包 v1.8.3–v1.8.6 一并留存于 `dist/`。
+- **客户端状态**：已完成至 v1.8.7。在 v1.8.6 基线之上，v1.8.7 切换默认云端 API 域至 `https://api.linqiuscience.com`，完成安全与指纹加固（preload 97 通道严格白名单、确定性 `audioNoise`、内核解压 ZipSlip/符号链接边界、回收站全链路原子符号链接拦截、代理刷新 pinned DNS 防重绑定、R2 禁 3xx 重定向、`cloud-auth` 远端 HTTPS 与私网拦截、Xray 黑洞补齐链路本地与 ULA 网段）。桌面与客户端内图标采用 05 旋翼指纹核。新安装包内置 FP Core 148 和 Xray 26.12.22。
+- **构建状态**：主仓备份 `dist/外贸指纹浏览器-1.8.7-x64.exe`，308591295 字节，SHA-256 `DF3524979ED7C3D4C1E152B6C41D31922C7CA439A50D99ACC2C7C4FBD7A9E95C`。
 - **当前锁定方**：无活跃工单（`WORKORDER.md`：`STATE: DONE` / `OWNER: ANTIGRAVITY`）
 
 ## 下一步待办（Next Up）
 
-- [ ] 在已有依赖的环境复验清理后的 `npm run build`。
+- [ ] 等待主人验收 05 图标与未签名安装包。
 - [ ] 在混合 DPI 真机上复核窗口排列与置前。
 - [ ] 核对真实售价后另行授权首笔真实支付。
 - [x] 已完成 v1.8.4 P0+P1 UI 布局与使用逻辑重构、12 套自动化测试、真实 Chromium 148 渲染 E2E、独立盲审 PASS 与本机覆盖安装验收（`dist/外贸指纹浏览器-1.8.4-x64.exe`，已备份至 `GeekezBrowser/dist/`，SHA-256 `DF0121CAAB7AABDB94F7774BDE171F90A42F5F022DDCA9106A81C432FDE26A0B`）。
@@ -68,6 +68,11 @@
 
 ## 最近交接记录（最多保留 5 条）
 
+### 2026-12-28 | Codex 完成 05 旋翼指纹核
+- 更新桌面磁贴、顶栏、云账号、favicon 与托盘兜底。版本仍为 1.8.7。已实跑验证两处 Xray 26.12.22。安装包与主仓备份哈希一致。
+- 离线构建、桌面回归、安全测试通过。工作树临时目录曾触发测试联接 EEXIST，独立临时目录复测通过。ASAR 共 122 包，必需依赖缺失 0。主程序与安装包均嵌入新图标 7 帧。
+- 未覆盖安装。未实测 Windows 任务栏。
+
 ### 2026-12-28 | Codex 合入死代码清理
 
 删除死代码和未用依赖，合并重复函数，移除集成测试硬编码默认值。共 40 个文件，+108/-1274。文本编码和新增注释检查通过。构建因缺少 electron-vite 未完成。
@@ -85,8 +90,3 @@
 - **完成内容**：将 `release-1.8.6`（`5b47dc7`、`d1a548c`、`79f52b7`、`7a1e42a`、`f8cd93b`、`59a5bdf`，44 文件）fast-forward 合入 `main` 并推送 `origin/main`。交付 v1.8.5（环境回收站与彻底清理、批量导入环境、代理 IP 刷新、Guard 人工输入模拟、免费档定价元数据）与 v1.8.6（2FA 账号保险库、窗口网格管理、Guard 弹窗 2FA 联动、Windows 窗口置前修复）。两版安装包已备份至 `GeekezBrowser/dist/`：v1.8.5（291,481,854 字节，SHA-256 `3179FF3407969D27AC9BBDDF72C624D8341CFB2481B7C133B57DDC400A34833E`）与 v1.8.6（291,307,723 字节，SHA-256 `E374AF9261DA728234D0E06C591300BB9CE5393B0238380A79B9748E9AFEAA1C`）。8 个临时工作树与本地分支已清理。
 - **验证情况**：`main` 与 `origin/main` 指向一致；`HANDOFF.md` 为 UTF-8 无 BOM；备份安装包 SHA-256 与验收值一致；`profiles.json` SHA-256 操作前后零漂移；未执行 `npm install`、`wrangler deploy`、`wrangler d1`，未触碰云端与本机安装客户端。
 - **交接说明**：远端 D1 仍未应用 `0004` 与 `0005`，易支付 3 个 Secret 仍未写入；回滚基线为 `77e4207`。
-
-### 2026-12-27 | Codex 完成 v1.8.6 Windows 窗口置前修复
-- 首次置前失败时临时关联输入队列，解除关联后复核前台句柄。
-- 首次测试在置前前检测到其他应用窗口尺寸变化。随后连续两轮各通过 821 项，无残留 PID。2FA 通过 369 项，指纹通过 79 项。
-- 新包未覆盖安装。旧的 `dist/win-unpacked` 不用于本轮验收。
