@@ -25,6 +25,22 @@ function isTimestamp(value) {
         && Number.isFinite(Date.parse(value));
 }
 
+function isVlessProxyUrl(value) {
+    if (typeof value !== 'string' || !value || value.length > 4096 || /[\u0000-\u0020\u007f]/.test(value)) return false;
+    let url;
+    let username;
+    try {
+        url = new URL(value);
+        username = decodeURIComponent(url.username);
+    } catch {
+        return false;
+    }
+    const port = Number(url.port);
+    return url.protocol === 'vless:' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(username)
+        && !url.password && Boolean(url.hostname) && Number.isInteger(port) && port >= 1 && port <= 65535
+        && ['', '/'].includes(url.pathname);
+}
+
 function validateRequest(payload) {
     const { requestId, sku, days, quantity, allocationId } = payload?.request || {};
     ensure(typeof requestId === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId)
@@ -67,7 +83,7 @@ function presentState(state, origin, demo, now) {
     });
     const purchases = orders.map(order => presentOrder(order, origin, demo));
     const assets = allocations.map(item => {
-        const { id, sku, status, expiresAt, uses } = item || {};
+        const { id, sku, status, expiresAt, uses, proxyUrl } = item || {};
         const useCount = Array.isArray(uses) ? uses.length : uses;
         ensure(isId(id) && sku === SKU && isTimestamp(expiresAt) && typeof status === 'string'
             && Number.isSafeInteger(useCount) && useCount >= 0);
@@ -75,7 +91,8 @@ function presentState(state, origin, demo, now) {
         const active = status === 'active' || status === 'fulfilled';
         const renewable = (active || status === 'expired') && item.renewable !== false && Date.parse(expiresAt) + 3 * DAY_MS > now;
         return { id, sku, expiresAt, uses: useCount, renewable,
-            status: !active && status !== 'expired' ? 'unavailable' : expired ? 'expired' : 'active' };
+            status: !active && status !== 'expired' ? 'unavailable' : expired ? 'expired' : 'active',
+            ...(active && !expired && isVlessProxyUrl(proxyUrl) ? { proxyUrl } : {}) };
     });
     ensure(new Set(plans.map(plan => plan.days)).size === plans.length
         && new Set(purchases.map(order => order.id)).size === purchases.length
@@ -173,10 +190,20 @@ function createDemoShop(now) {
     return { getState, createOrder, pay, link };
 }
 
+const SERVER_ERROR_CODES = {
+    PAYMENT_NOT_CONFIGURED: 'PAYMENT_NOT_CONFIGURED',
+    PRODUCT_NOT_FOUND: 'PRICING_UNAVAILABLE',
+    INVENTORY_UNAVAILABLE: 'INVENTORY_UNAVAILABLE',
+    ALLOCATION_NOT_FOUND: 'ASSET_UNAVAILABLE',
+    GRACE_EXPIRED: 'ASSET_UNAVAILABLE',
+    PROXY_UNAVAILABLE: 'ASSET_UNAVAILABLE'
+};
+
 function mapFailure(status, error) {
     if (status === 401) return 'AUTH_REQUIRED';
     if (status === 403) return 'FORBIDDEN';
     if (['OUT_OF_STOCK', 'INSUFFICIENT_STOCK', 'STOCK_INSUFFICIENT'].includes(error)) return 'OUT_OF_STOCK';
+    if (Object.hasOwn(SERVER_ERROR_CODES, error)) return SERVER_ERROR_CODES[error];
     if (status === 409) return 'QUOTE_CHANGED';
     if ([404, 503].includes(status)) return 'SHOP_UNAVAILABLE';
     return 'REQUEST_FAILED';
@@ -186,8 +213,10 @@ function registerProxyShop({
     ipcMain, cloudAuth, shell, isTrustedSender, isPackaged, origin, demoEnabled,
     fetchImpl = globalThis.fetch, now = Date.now, bindAllocation, listEnvironments
 }) {
-    const demo = isPackaged === false && demoEnabled === true && !origin ? createDemoShop(now) : null;
-    const configured = isPackaged === false && !demoEnabled && (isLocalOrigin(origin) || origin === DEFAULT_API_BASE_URL);
+    const production = isPackaged === true && demoEnabled !== true && origin === DEFAULT_API_BASE_URL;
+    const development = isPackaged === false;
+    const demo = development && demoEnabled === true && !origin ? createDemoShop(now) : null;
+    const configured = production || (development && !demoEnabled && (isLocalOrigin(origin) || origin === DEFAULT_API_BASE_URL));
 
     function account() {
         ensure(configured, 'SHOP_UNAVAILABLE');
@@ -220,9 +249,14 @@ function registerProxyShop({
         }
     }
 
-    async function loadState(userId) {
+    async function readState(userId) {
         const raw = await requestApi(userId);
-        const state = presentState(raw, origin, false, now());
+        ensure(!(production && raw.synthetic === true), 'SHOP_UNAVAILABLE');
+        return raw;
+    }
+
+    async function loadState(userId) {
+        const state = presentState(await readState(userId), origin, false, now());
         state.canBind = !state.local && !state.synthetic && Boolean(bindAllocation);
         if (state.canBind) state.environments = await listEnvironments();
         return state;
@@ -232,6 +266,10 @@ function registerProxyShop({
         ensure(isId(id) && origin === DEFAULT_API_BASE_URL, 'ASSET_UNAVAILABLE');
         const item = await requestApi(owner, null, 'items/' + id);
         ensure(item.id === id && Number.isSafeInteger(item.expiresAt) && item.expiresAt > now()
+            && (item.status === undefined || item.status === 'active')
+            && (item.sku === undefined || item.sku === SKU)
+            && (item.userId === undefined || item.userId === owner)
+            && (item.ownerId === undefined || item.ownerId === owner)
             && typeof item.proxyUrl === 'string' && /^(?:socks5?|https?|vless|vmess|trojan|ss|hysteria2|hy2):\/\/[^\s]+$/i.test(item.proxyUrl),
         'ASSET_UNAVAILABLE');
         return { id, expiresAt: item.expiresAt, proxyUrl: item.proxyUrl };
@@ -269,7 +307,7 @@ function registerProxyShop({
             demo.pay(payload.orderId, payload.expectedAmountCents);
         } else {
             ensure(!payload.simulate, 'INVALID_INPUT');
-            const raw = await requestApi(userId);
+            const raw = await readState(userId);
             const order = presentState(raw, origin, false, now()).orders.find(item => item.id === payload.orderId);
             ensure(order?.status === 'pending_payment', 'ORDER_UNAVAILABLE');
             ensure(order.amountCents === payload.expectedAmountCents, 'QUOTE_CHANGED');
@@ -289,11 +327,12 @@ function registerProxyShop({
         ensure(isId(saved?.id), 'REQUEST_FAILED');
         return { id: saved.id };
     });
-    handleChannel('proxy-shop-demo-link', payload => {
-        ensure(demo, 'FORBIDDEN');
-        demo.link(payload);
-        return demo.getState();
-    });
+    if (demo) {
+        handleChannel('proxy-shop-demo-link', payload => {
+            demo.link(payload);
+            return demo.getState();
+        });
+    }
     return { resolveAllocation };
 }
 
@@ -337,4 +376,4 @@ function monitorAllocation(item, resolveAllocation, stop) {
     return cancel;
 }
 
-module.exports = { registerProxyShop, monitorAllocation };
+module.exports = { registerProxyShop, monitorAllocation, isVlessProxyUrl };

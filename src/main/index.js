@@ -4093,9 +4093,10 @@ app.whenReady().then(async () => {
         : pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
     proxyShop = registerProxyShop({
         ipcMain, cloudAuth, shell, isPackaged: app.isPackaged,
-        origin: process.env.GEEKEZ_PROXY_SHOP_ORIGIN,
+        origin: app.isPackaged ? DEFAULT_API_BASE_URL : process.env.GEEKEZ_PROXY_SHOP_ORIGIN,
         bindAllocation, listEnvironments,
-        demoEnabled: process.env.GEEKEZ_PROXY_SHOP_DEMO === '1',
+        demoEnabled: !app.isPackaged && process.env.GEEKEZ_PROXY_SHOP_DEMO === '1',
+        fetchImpl: (input, init) => electronNet.fetch(input, init),
         isTrustedSender: event => isTrustedMainWindowEvent(event)
             && event.senderFrame === mainWindow.webContents.mainFrame && event.senderFrame.url === shopRendererUrl
     });

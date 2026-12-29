@@ -38,7 +38,7 @@ async function setup(t) {
         const handlers = new Map();
         const main = runInNewContext('(() => {' + bindingSource + '\nreturn {bindAllocation, listEnvironments}; })()', context);
         const shop = registerProxyShop({
-            ...main, isPackaged: false, origin: DEFAULT_API_BASE_URL, isTrustedSender: event => event === 'main',
+            ...main, isPackaged: true, origin: DEFAULT_API_BASE_URL, isTrustedSender: event => event === 'main',
             ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
             cloudAuth: { getState: () => session, getValidAccessToken: () => randomUUID() },
             fetchImpl: async url => {

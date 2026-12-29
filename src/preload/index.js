@@ -74,7 +74,6 @@ const allowedIpcChannels = new Set([
     'proxy-shop-bind',
     'proxy-shop-checkout',
     'proxy-shop-create-order',
-    'proxy-shop-demo-link',
     'proxy-shop-state',
     'purge-recycled-profile',
     'refresh-proxy-ip',
@@ -104,6 +103,8 @@ const allowedIpcChannels = new Set([
     'update-profile',
     'update-user-extension-scope'
 ]);
+
+if (typeof process !== 'undefined' && process.env.NODE_ENV === 'development') allowedIpcChannels.add('proxy-shop-demo-link');
 
 const invokeAllowedChannel = (channel, ...args) => {
     if (typeof channel !== 'string' || !allowedIpcChannels.has(channel)) {

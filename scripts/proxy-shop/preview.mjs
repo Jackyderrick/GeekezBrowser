@@ -47,6 +47,17 @@ function createPreviewApi(language, options) {
             throw new Error('Unsupported preview dependency');
         }
     });
+    const preloadInvoke = api.invoke;
+    const demoLinkAllowed = options?.isPackaged !== true && (options?.demoEnabled === undefined || options.demoEnabled === true);
+    api = {
+        ...api,
+        invoke: (name, payload) => {
+            if (name === 'proxy-shop-demo-link' && demoLinkAllowed && handlers.has(name)) {
+                return handlers.get(name)(sender, payload);
+            }
+            return preloadInvoke(name, payload);
+        }
+    };
     return api;
 }
 

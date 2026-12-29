@@ -82,7 +82,7 @@ export function useProxyShop() {
     }
 
     function reviewOrder() {
-        if (busy.value || errorCode.value || !totalCents.value || !renewalAllowed.value) return;
+        if (busy.value || errorCode.value || !totalCents.value || !renewalAllowed.value || (!renewalId.value && !state.value.available)) return;
         const details = {
             sku: plan.value.sku, days: plan.value.days, quantity: quantity.value,
             ...(renewalId.value ? { allocationId: renewalId.value } : {})
@@ -141,7 +141,7 @@ export function useProxyShop() {
         } catch {
             if (!disposed) errorCode.value = 'REQUEST_FAILED';
         }
-        if (['AUTH_REQUIRED', 'FORBIDDEN', 'ORIGIN_MISMATCH', 'SHOP_UNAVAILABLE'].includes(errorCode.value)) {
+        if (['AUTH_REQUIRED', 'FORBIDDEN', 'ORIGIN_MISMATCH', 'SHOP_UNAVAILABLE', 'PAYMENT_NOT_CONFIGURED', 'INVENTORY_UNAVAILABLE'].includes(errorCode.value)) {
             state.value = null;
             retryRequest = null;
         }

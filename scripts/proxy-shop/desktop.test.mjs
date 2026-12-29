@@ -45,7 +45,7 @@ function createShop(options = {}) {
     });
     const invoke = (name, payload, event = trusted) => handlers.get('proxy-shop-' + name)(event, payload);
     return {
-        session, opened, invoke, advance: milliseconds => { time += milliseconds; },
+        session, opened, invoke, handlers, advance: milliseconds => { time += milliseconds; },
         state: async () => (await invoke('state')).data,
         create: async payload => (await invoke('create-order', payload)).data?.order,
         pay: async orderId => {
@@ -67,9 +67,10 @@ test('shop is closed by default, for ambiguous settings, for packaged apps and f
         { origin: 'http://127.0.0.1:65536' }, { origin: 'http://localhost:8765' }
     ]) {
         const shop = createShop(options);
-        for (const channel of ['state', 'create-order', 'checkout', 'demo-link']) {
+        for (const channel of ['state', 'create-order', 'checkout']) {
             await expectFailure(shop.invoke(channel), 'SHOP_UNAVAILABLE');
         }
+        assert.equal(shop.handlers.has('proxy-shop-demo-link'), options.demoEnabled === true && !options.origin && options.isPackaged !== true);
     }
     const shop = createShop({ demoEnabled: true });
     for (const channel of ['state', 'create-order', 'checkout', 'demo-link']) {
@@ -183,7 +184,7 @@ test('requires the same signed-in account, valid session, active user and matchi
     shop.session.apiBaseUrl = origin + '/other';
     await expectFailure(shop.invoke('state'), 'ORIGIN_MISMATCH');
     shop.session.apiBaseUrl = origin;
-    await expectFailure(shop.invoke('demo-link'), 'FORBIDDEN');
+    assert.equal(shop.handlers.has('proxy-shop-demo-link'), false);
     assert.equal(requests, 0);
     await expectFailure(shop.invoke('state'), 'AUTH_REQUIRED');
     assert.equal(requests, 1);

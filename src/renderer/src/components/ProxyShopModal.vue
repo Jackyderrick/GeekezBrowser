@@ -109,7 +109,7 @@
                                 <strong data-total aria-live="polite">{{ totalCents ? money(totalCents) : '—' }}</strong>
                                 <span v-if="totalCents" class="secondary">{{ money(plan.priceCents) }} × {{ quantity }}</span>
                             </div>
-                            <button class="primary" data-action="review" :disabled="busy || !!errorCode || !totalCents || !renewalAllowed" @click="reviewOrder">
+                            <button class="primary" data-action="review" :disabled="busy || !!errorCode || !totalCents || !renewalAllowed || (!renewalId && !state.available)" @click="reviewOrder">
                                 {{ $t(renewalId ? 'shopReviewRenew' : 'shopReview') }}<ArrowRight :size="15" />
                             </button>
                         </section>
@@ -156,6 +156,8 @@
                             </div>
                             <p class="secondary">{{ $t('shopExpires') }} {{ formatDate(asset.expiresAt) }} · {{ t(state.demo ? 'shopUses' : 'shopRenewals', { count: asset.uses }) }}</p>
                             <code>{{ asset.id }}</code>
+                            <span v-if="asset.proxyUrl" class="secondary">{{ $t('shopProxyUrl') }}</span>
+                            <code v-if="asset.proxyUrl" class="proxy-url">{{ asset.proxyUrl }}</code>
                         </div>
                         <div v-if="state.canBind" class="inline">
                             <select v-model="selections[asset.id]" :aria-label="$t('shopTarget')" :disabled="busy || !isActive(asset)">
@@ -448,6 +450,7 @@ button.plan[aria-pressed=true] { box-shadow: inset 0 0 0 .5px var(--accent); }
 .record select { margin: 0; max-width: 300px; }
 .record button { flex-shrink: 0; }
 code { color: var(--text-secondary); font: 11px var(--font-mono); overflow-wrap: anywhere; user-select: text; }
+.proxy-url { word-break: break-all; }
 .empty {
     align-items: center;
     justify-content: center;
