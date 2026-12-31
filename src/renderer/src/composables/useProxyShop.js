@@ -12,6 +12,7 @@ export function useProxyShop() {
     const loading = ref(false);
     const submitting = ref(false);
     const errorCode = ref('');
+    const checkoutOpenFailed = ref(false);
     const tab = ref('buy');
     const days = ref(30);
     const quantity = ref(1);
@@ -95,12 +96,33 @@ export function useProxyShop() {
         };
     }
 
+    function isProductionShop() {
+        return Boolean(state.value && !state.value.demo && !state.value.local);
+    }
+
     function reviewCheckout(order) {
         if (busy.value || errorCode.value || !order.canPay) return;
+        if (isProductionShop()) {
+            openProductionCheckout(order);
+            return;
+        }
         confirmation.value = {
             kind: 'checkout', order,
             payload: { orderId: order.id, expectedAmountCents: order.amountCents, simulate: state.value.demo }
         };
+    }
+
+    async function openProductionCheckout(order) {
+        if (busy.value || disposed || !isProductionShop() || !order?.canPay) return;
+        submitting.value = true;
+        try {
+            if (!(await invoke('proxy-shop-checkout', { orderId: order.id, expectedAmountCents: order.amountCents, simulate: false }))) return;
+            restartPolling();
+            const snapshot = await invoke('proxy-shop-state');
+            if (snapshot) applyState(snapshot);
+        } finally {
+            submitting.value = false;
+        }
     }
 
     function canChangeLink(environment) {
@@ -130,14 +152,23 @@ export function useProxyShop() {
         if (!plan.value) days.value = snapshot.catalog[0]?.days || 30;
         if (!snapshot.demo && tab.value === 'links') changeTab('buy');
         errorCode.value = '';
+        checkoutOpenFailed.value = false;
     }
 
     async function invoke(channel, payload) {
         try {
             const response = await ipcService.invoke(channel, payload);
             if (disposed) return null;
-            if (response?.ok) return response.data;
-            errorCode.value = response?.error?.code || 'REQUEST_FAILED';
+            if (response?.ok) {
+                if (channel === 'proxy-shop-checkout') checkoutOpenFailed.value = false;
+                return response.data;
+            }
+            const code = response?.error?.code || 'REQUEST_FAILED';
+            if (channel === 'proxy-shop-checkout' && code === 'CHECKOUT_OPEN_FAILED') {
+                checkoutOpenFailed.value = true;
+                return null;
+            }
+            errorCode.value = code;
         } catch {
             if (!disposed) errorCode.value = 'REQUEST_FAILED';
         }
@@ -183,6 +214,12 @@ export function useProxyShop() {
                 state.value = { ...state.value, orders };
                 quantity.value = 1;
                 changeTab('orders');
+                if (isProductionShop() && order.canPay) {
+                    const opened = await invoke('proxy-shop-checkout', {
+                        orderId: order.id, expectedAmountCents: order.amountCents, simulate: false
+                    });
+                    if (!opened) return;
+                }
             } else if (action.kind === 'checkout') {
                 if (!(await invoke('proxy-shop-checkout', action.payload))) return;
             } else if (action.kind === 'bind') {
@@ -250,7 +287,7 @@ export function useProxyShop() {
     });
 
     return {
-        state, loading, submitting, errorCode, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
+        state, loading, submitting, errorCode, checkoutOpenFailed, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
         busy, plan, limit, validQuantity, totalCents, awaitingDelivery, activeAssets, renewalAllowed,
         isActive, canRenew, statusLabel, reviewBinding, timedOut, savedName, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
         canChangeLink, refresh, submitConfirmation, close, openAccount

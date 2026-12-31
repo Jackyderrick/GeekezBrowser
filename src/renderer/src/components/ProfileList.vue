@@ -391,13 +391,15 @@ function hiddenTagCount(profile) {
 
 function parseProxy(profile) {
     const raw = String(profile.proxyStr || '').trim();
-    if (!raw) return { proto: '', host: '', direct: true };
+    if (!raw) return { proto: '', host: '', direct: false, unset: true };
+    const lower = raw.toLowerCase();
+    if (lower === 'direct' || lower === 'direct://') return { proto: '', host: '', direct: true, unset: false };
     const separatorIndex = raw.indexOf('://');
     const proto = separatorIndex >= 0 ? raw.slice(0, separatorIndex).toUpperCase() : 'PROXY';
     const rest = separatorIndex >= 0 ? raw.slice(separatorIndex + 3) : raw;
     const withoutAuth = rest.includes('@') ? rest.slice(rest.lastIndexOf('@') + 1) : rest;
     const host = withoutAuth.split('/')[0].split('?')[0];
-    return { proto, host, direct: false };
+    return { proto, host, direct: false, unset: false };
 }
 
 function proxyView(profile) {
@@ -411,6 +413,17 @@ function proxyView(profile) {
             latencyState: 'unmatched',
             latencyText: '',
             title: translate('proxyDirect')
+        };
+    }
+    if (parsed.unset) {
+        return {
+            direct: false,
+            proto: translate('proxyUnsetTag'),
+            host: translate('proxyUnset'),
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: translate('proxyUnset')
         };
     }
     const remark = String(profile.preProxyRemark || '').trim();

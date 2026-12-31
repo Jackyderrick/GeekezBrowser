@@ -310,7 +310,7 @@ async function applyProxy() {
     const ids = [...profileStore.selectedIds];
     if (ids.length === 0) return;
     const selectedNode = proxyNodes.value.find(node => node.id === selectedProxyKey.value);
-    const nextProxyStr = selectedProxyKey.value === '__direct__' ? '' : String(selectedNode?.url || '').trim();
+    const nextProxyStr = selectedProxyKey.value === '__direct__' ? 'direct' : String(selectedNode?.url || '').trim();
     if (selectedProxyKey.value !== '__direct__' && !nextProxyStr) return;
     localBusy.value = true;
     try {

@@ -1205,6 +1205,19 @@ const enTranslations = {
     shopError_PAYMENT_NOT_CONFIGURED: "Payment is not configured yet. Purchases and renewals are unavailable.",
     shopError_PRICING_UNAVAILABLE: "Pricing is not set. Purchases and renewals are unavailable.",
     shopError_INVENTORY_UNAVAILABLE: "The inventory service is unavailable. Purchases and renewals are paused.",
+    shopSubmitPay: "Confirm order and pay",
+    shopSubmitRenewPay: "Confirm renewal and pay",
+    shopReviewPayHelp: "Confirm to create the order and open the trusted checkout automatically. If payment is not completed, retry from Orders.",
+    shopError_CHECKOUT_OPEN_FAILED: "Could not open the checkout automatically. The order is still pending. Use Continue payment to try again.",
+    proxyDirectDefaultHint: "No proxy: connect directly (default). Traffic reaches the target site without a proxy.",
+    proxyUnsetHint: "No proxy is configured for this profile. Choose Direct (no proxy) to connect directly, or enter a valid proxy link before launching.",
+    proxyUnsetTag: "Unset",
+    proxyUnset: "Proxy not configured",
+    proxyUnsetTestSkipped: "Choose Direct or configure a proxy before testing",
+    diagProxyUnset: "Proxy not configured",
+    batchImportUnset: "Not configured",
+    recycleBinUnset: "Not configured",
+    fingerprintNetworkUnset: "Unset",
 };
 
 const systemLanguage = /^zh(?:[-_]|$)/i.test(String(navigator.language || '').trim()) ? 'cn' : 'en';

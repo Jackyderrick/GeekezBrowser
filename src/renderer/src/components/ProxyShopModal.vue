@@ -41,6 +41,9 @@
                 <CircleAlert :size="16" /><span>{{ errorMessage }}</span>
                 <button :disabled="busy" @click="refresh">{{ $t('shopRetry') }}</button>
             </div>
+            <div v-else-if="checkoutOpenFailed" class="notice warning" role="status" data-notice="checkout-open-failed">
+                <CircleAlert :size="16" /><span>{{ $t('shopError_CHECKOUT_OPEN_FAILED') }}</span>
+            </div>
             <div v-else-if="timedOut" class="notice warning" role="status">{{ $t('shopTimedOut') }}</div>
             <div v-else-if="savedName && tab === 'assets'" class="notice success" role="status">{{ t('shopBound', { name: savedName }) }}</div>
             <div v-else-if="awaitingDelivery" class="notice warning" role="status">
@@ -234,7 +237,7 @@
                     <span>{{ t('shopDays', { days: confirmationItem.days }) }} × {{ confirmationItem.quantity }}</span>
                     <strong>{{ money(confirmation.order?.amountCents ?? confirmation.payload.expectedAmountCents) }}</strong>
                 </div>
-                <p class="secondary">{{ $t(confirmation.order ? state.demo ? 'shopSimulateHelp' : state.local ? 'shopCheckoutHelp' : 'shopCloudCheckout' : 'shopReviewHelp') }}</p>
+                <p class="secondary">{{ $t(confirmation.order ? state.demo ? 'shopSimulateHelp' : state.local ? 'shopCheckoutHelp' : 'shopCloudCheckout' : productionShop ? 'shopReviewPayHelp' : 'shopReviewHelp') }}</p>
             </div>
             <div class="inline actions">
                 <button autofocus :disabled="submitting" @click="cancelConfirmation">{{ $t('cancel') }}</button>
@@ -256,7 +259,7 @@ import { useProxyShop } from '../composables/useProxyShop';
 import { activeLanguage } from '../utils/language';
 
 const {
-    state, loading, submitting, errorCode, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
+    state, loading, submitting, errorCode, checkoutOpenFailed, tab, days, quantity, renewalId, confirmation, selections, lastUpdated,
     busy, plan, limit, validQuantity, totalCents, awaitingDelivery, activeAssets, renewalAllowed,
     isActive, canRenew, statusLabel, reviewBinding, timedOut, savedName, changeTab, startRenewal, stepQuantity, reviewOrder, reviewCheckout, reviewLink,
     canChangeLink, refresh, submitConfirmation, close, openAccount
@@ -281,6 +284,7 @@ const errorMessage = computed(() => {
     const key = 'shopError_' + errorCode.value;
     return window.t(key) === key ? window.t('shopError_REQUEST_FAILED') : window.t(key);
 });
+const productionShop = computed(() => Boolean(state.value && !state.value.demo && !state.value.local));
 const confirmationItem = computed(() => confirmation.value.order || confirmation.value.payload.request);
 const confirmationTitle = computed(() => {
     if (confirmation.value.kind === 'bind') return window.t(confirmation.value.target ? 'shopReplace' : 'shopBind');
@@ -291,6 +295,7 @@ const confirmationTitle = computed(() => {
 const confirmationLabel = computed(() => {
     if (['link', 'bind'].includes(confirmation.value.kind)) return window.t('shopConfirmChange');
     if (confirmation.value.kind === 'checkout') return window.t(state.value.demo ? 'shopSimulate' : 'shopOpenCheckout');
+    if (productionShop.value) return window.t(renewalId.value ? 'shopSubmitRenewPay' : 'shopSubmitPay');
     return window.t('shopSubmit');
 });
 

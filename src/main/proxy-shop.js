@@ -314,7 +314,11 @@ function registerProxyShop({
             ensure(order.canPay, 'CHECKOUT_UNAVAILABLE');
             const target = raw.orders.find(item => item.id === order.id);
             ensure(account() === userId, 'AUTH_REQUIRED');
-            await shell.openExternal(target.payUrl);
+            try {
+                await shell.openExternal(target.payUrl);
+            } catch {
+                throw new ShopError('CHECKOUT_OPEN_FAILED');
+            }
         }
         return { demo: Boolean(demo) };
     });

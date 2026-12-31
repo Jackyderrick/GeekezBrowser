@@ -370,7 +370,8 @@ expectEqual('headerless input maps template order', headerlessParsed.rows[0].dat
 expectEqual('headerless input row is valid', headerlessParsed.rows[0].status, 'valid');
 
 expectEqual('proxy summary masks socks credentials', summarizeProxyForPreview('socks5://user:secretpass@1.2.3.4:1080'), 'socks5://1.2.3.4:1080 (auth hidden)');
-expectEqual('proxy summary returns Direct for empty proxy', summarizeProxyForPreview(''), 'Direct');
+expectEqual('proxy summary returns Unset for empty proxy', summarizeProxyForPreview(''), 'Unset');
+expectEqual('proxy summary returns Direct for explicit direct marker', summarizeProxyForPreview('direct'), 'Direct');
 expectNotIncludes('proxy summary hides vmess payload', summarizeProxyForPreview('vmess://eyJhZGQiOiJzZWNyZXQifQ=='), 'eyJhZGQiOiJzZWNyZXQifQ==');
 expectEqual('proxy summary masks bare userinfo', summarizeProxyForPreview('user:secretpass@proxy.example.com:1080'), 'proxy.example.com:1080');
 expectNotIncludes('proxy summary bare masks password', summarizeProxyForPreview('user:secretpass@proxy.example.com:1080'), 'secretpass');
@@ -500,7 +501,7 @@ expectTrue('CreateProfileModal includes change-ip-url field', createSource.inclu
 expectTrue('EditProfileModal includes change-ip-url field', editSource.includes('data-field="change-ip-url"'));
 expectTrue('CreateProfileModal includes refresh action button', createSource.includes('data-action="refresh-proxy-ip"') && createSource.includes('handleRefreshProxyIp'));
 expectTrue('EditProfileModal includes refresh action button', editSource.includes('data-action="refresh-proxy-ip"') && editSource.includes('handleRefreshProxyIp'));
-expectTrue('both modals hide change IP controls in direct mode', createSource.includes('v-if="proxyMode !== \'direct\'" class="form-field change-ip-field"') && editSource.includes('v-if="proxyMode !== \'direct\' && proxyMode !== \'managed\'" class="form-field change-ip-field"'));
+expectTrue('both modals hide change IP controls in direct mode', createSource.includes('v-if="proxyMode !== \'direct\'" class="form-field change-ip-field"') && editSource.includes('v-if="proxyMode !== \'direct\' && proxyMode !== \'managed\' && proxyMode !== \'unset\'" class="form-field change-ip-field"'));
 expectTrue('both modals include auto refresh checkbox', createSource.includes('v-model="autoRefreshIpOnLaunch"') && editSource.includes('v-model="autoRefreshIpOnLaunch"'));
 expectTrue('batch import modal uses parseBatchImportText', modalSource.includes('parseBatchImportText'));
 expectTrue('batch import modal uses cloudGuard quota resolution', modalSource.includes('resolveQuotaPrompt') && modalSource.includes('PROFILE_LIMIT_EXCEEDED'));

@@ -53,6 +53,7 @@
                         </div>
 
                         <div v-if="proxyMode === 'direct'" class="proxy-direct-note">{{ $t('proxyDirectHint') }}</div>
+                        <div v-if="proxyMode === 'unset'" class="proxy-direct-note proxy-unset-note" data-proxy-unset-note="true">{{ $t('proxyUnsetHint') }}</div>
 
                         <div v-if="proxyMode === 'custom'" class="form-field">
                             <textarea v-model="customProxyText" rows="2" class="compact-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('customProxyPlaceholder')"></textarea>
@@ -85,11 +86,12 @@
                                     <button
                                         type="button"
                                         class="outline proxy-test-button"
-                                        :disabled="proxyTestState.testing || proxyMode === 'direct' || proxyMode === 'managed'"
+                                        :disabled="proxyTestState.testing || proxyMode === 'direct' || proxyMode === 'managed' || proxyMode === 'unset'"
                                         data-action="test-proxy-connectivity"
                                         @click="handleTestProxyConnectivity"
                                     >{{ proxyTestState.testing ? $t('proxyUxTesting') : $t('proxyUxTestConnection') }}</button>
                                     <span v-if="proxyMode === 'direct'" class="proxy-test-hint">{{ $t('proxyUxTestDirectSkipped') }}</span>
+                                    <span v-if="proxyMode === 'unset'" class="proxy-test-hint">{{ $t('proxyUnsetTestSkipped') }}</span>
                                 </div>
                             </div>
                         </div>
@@ -108,7 +110,7 @@
                             >{{ row.text }}</div>
                         </div>
 
-                        <div v-if="proxyMode !== 'direct' && proxyMode !== 'managed'" class="form-field change-ip-field" data-field="change-ip-url">
+                        <div v-if="proxyMode !== 'direct' && proxyMode !== 'managed' && proxyMode !== 'unset'" class="form-field change-ip-field" data-field="change-ip-url">
                             <label class="field-label">{{ $t('ipRefreshChangeUrlLabel') }}</label>
                             <div class="change-ip-row">
                                 <input v-model="changeIpUrl" type="text" spellcheck="false" autocomplete="off" :placeholder="$t('ipRefreshChangeUrlPlaceholder')">
@@ -511,7 +513,7 @@ function toBrowserVersionPreset(uaMode, browserType, browserMajorVersion) {
 function resolveProxyMode(profile) {
     const rawProxy = String(profile?.proxyStr || '').trim();
     if (rawProxy.startsWith('managed://')) return { mode: 'managed', customText: '', nodeId: '' };
-    if (!rawProxy) return { mode: 'direct', customText: '', nodeId: '' };
+    if (!rawProxy) return { mode: 'unset', customText: '', nodeId: '' };
     const matchedNode = availableProxyNodes.value.find(node => String(node.url).trim() === rawProxy);
     if (matchedNode) return { mode: 'existing', customText: '', nodeId: matchedNode.id };
     return { mode: 'custom', customText: rawProxy.split('\n')[0].trim(), nodeId: '' };
@@ -615,7 +617,8 @@ function parseStartupUrls() {
 
 function resolveProxyString() {
     if (proxyMode.value === 'managed') return editingProfile.value?.proxyStr;
-    if (proxyMode.value === 'direct') return '';
+    if (proxyMode.value === 'unset') return String(editingProfile.value?.proxyStr || '');
+    if (proxyMode.value === 'direct') return 'direct';
     if (proxyMode.value === 'existing') {
         const selectedNode = availableProxyNodes.value.find(node => node.id === selectedProxyNodeId.value);
         return String(selectedNode?.url || '').trim();
@@ -627,6 +630,10 @@ async function handleTestProxyConnectivity() {
     if (proxyTestState.value.testing) return;
     if (proxyMode.value === 'direct') {
         proxyTestState.value = { testing: false, tone: 'info', summary: translate('proxyUxTestDirectSkipped'), lines: [] };
+        return;
+    }
+    if (proxyMode.value === 'unset') {
+        proxyTestState.value = { testing: false, tone: 'info', summary: translate('proxyUnsetTestSkipped'), lines: [] };
         return;
     }
     if (proxyMode.value === 'existing') {

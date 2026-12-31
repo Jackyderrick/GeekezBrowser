@@ -23,8 +23,17 @@ function productionState(overrides = {}) {
     };
 }
 
-async function production(t, { language = 'cn', respond } = {}) {
+async function waitFor(predicate, timeout = 9000) {
+    const started = Date.now();
+    while (!predicate()) {
+        if (Date.now() - started > timeout) throw new Error('Timed out waiting for production shop condition');
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+}
+
+async function production(t, { language = 'cn', respond, openExternal } = {}) {
     const opened = [];
+    const attempts = [];
     const binds = [];
     const requests = [];
     const handler = respond || (() => Response.json(productionState()));
@@ -37,11 +46,17 @@ async function production(t, { language = 'cn', respond } = {}) {
                 getValidAccessToken: async () => randomUUID()
             },
             fetchImpl: async (url, init) => {
-                requests.push([init.method, url]);
+                requests.push([init.method, url, init.body]);
                 if (url.endsWith('/items/asset-linked')) return Response.json({ id: 'asset-linked', expiresAt: Date.now() + dayMs, proxyUrl: vless });
                 return handler(url, init);
             },
-            shell: { openExternal: url => opened.push(url) },
+            shell: {
+                openExternal: url => {
+                    attempts.push(url);
+                    if (openExternal) return openExternal(url, attempts.length, () => opened.push(url));
+                    opened.push(url);
+                }
+            },
             listEnvironments: async () => [{ id: 'profile-1', name: 'Synthetic profile', revision: 'r1', running: false, allocationId: null }],
             bindAllocation: async (input, item, checkOwner) => {
                 binds.push({ input, proxyUrl: item.proxyUrl });
@@ -65,7 +80,7 @@ async function production(t, { language = 'cn', respond } = {}) {
         await click('[data-action="confirm"]:enabled');
         await page.waitForSelector('.confirmation[open]', { hidden: true });
     };
-    return { page, click, text, confirm, opened, binds, requests };
+    return { page, click, text, confirm, opened, attempts, binds, requests };
 }
 
 test('Chinese production shop shows no demo markers and displays real VLESS links only on active purchases', async t => {
@@ -97,9 +112,8 @@ test('Chinese production shop shows no demo markers and displays real VLESS link
     assert.deepEqual(binds, [{ input: { id: 'asset-linked', confirmed: true }, proxyUrl: vless }]);
     await click('[data-tab="orders"]');
     await click('[data-action="checkout"]:enabled');
-    assert.match(await text('.confirmation'), /受信收银台/);
-    assert.doesNotMatch(await text('.confirmation'), /模拟/);
-    await confirm();
+    await waitFor(() => opened.length === 1);
+    assert.equal(await page.$('.confirmation[open]'), null);
     assert.deepEqual(opened, [pending.payUrl]);
     for (const [, url] of requests) assert.equal(new URL(url).origin, DEFAULT_API_BASE_URL);
     assert.equal(requests.some(([method]) => method !== 'GET'), false);
@@ -140,4 +154,194 @@ test('missing pricing, sold-out stock and unconfigured payment disable purchase 
     assert.match(await text('#proxyShopModal'), /支付通道尚未配置/);
     assert.equal((await text('#proxyShopModal')).includes('internal'), false);
     assert.equal(await page.$('[data-action="review"]'), null);
+});
+
+test('Chinese production order confirmation pays once, keeps the order and never reopens on refresh or polling', async t => {
+    const orders = [];
+    let created = null;
+    const respond = (url, init) => {
+        if (init.method === 'POST' && url.endsWith('/api/proxy-shop/orders')) {
+            const request = JSON.parse(init.body);
+            created = {
+                id: 'order_new', status: 'pending_payment', quantity: request.quantity, days: request.days,
+                amountCents: 6000 * request.quantity, createdAt: iso(0),
+                payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_new'
+            };
+            orders.splice(0, orders.length, created);
+            return Response.json({ order: created });
+        }
+        return Response.json(productionState({ orders: [...orders] }));
+    };
+    const { page, click, text, opened, requests } = await production(t, { respond });
+    await page.waitForSelector('[data-days="30"]');
+    await click('[data-action="review"]:enabled');
+    assert.match(await text('.confirmation'), /确认下单并支付/);
+    assert.match(await text('.confirmation'), /自动打开受信收银台/);
+    await page.waitForSelector('.confirmation[open] [data-action="confirm"]:enabled');
+    await page.evaluate(() => {
+        const button = document.querySelector('.confirmation [data-action="confirm"]');
+        button.click();
+        button.click();
+    });
+    await page.waitForSelector('.confirmation[open]', { hidden: true });
+    await page.waitForSelector('[data-status="pending_payment"]');
+    await waitFor(() => opened.length === 1);
+    const postOrders = () => requests.filter(([method, url]) => method === 'POST' && url.endsWith('/api/proxy-shop/orders')).length;
+    const stateReads = () => requests.filter(([method, url]) => method === 'GET' && url.endsWith('/api/proxy-shop/state')).length;
+    assert.equal(postOrders(), 1);
+    assert.deepEqual(opened, [created.payUrl]);
+    assert.equal(await page.$('.confirmation[open]'), null);
+    const readsAfterOrder = stateReads();
+    await click('[data-action="refresh"]:enabled');
+    await waitFor(() => stateReads() > readsAfterOrder);
+    await page.waitForFunction(() => document.querySelector('#proxyShopModal main')?.getAttribute('aria-busy') !== 'true');
+    const readsBeforePoll = stateReads();
+    await waitFor(() => stateReads() > readsBeforePoll, 11000);
+    assert.equal(opened.length, 1);
+    assert.equal(postOrders(), 1);
+});
+
+test('Chinese production renewal confirmation pays once with allocation and amount checks', async t => {
+    const orders = [];
+    let created = null;
+    const respond = (url, init) => {
+        if (init.method === 'POST' && url.endsWith('/api/proxy-shop/orders')) {
+            const request = JSON.parse(init.body);
+            created = {
+                id: 'order_renew', status: 'pending_payment', quantity: 1, days: request.days, amountCents: 6000,
+                createdAt: iso(0), payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_renew'
+            };
+            orders.splice(0, orders.length, created);
+            return Response.json({ order: created });
+        }
+        return Response.json(productionState({ orders: [...orders], allocations: [asset('asset-renew', { proxyUrl: vless })] }));
+    };
+    const { page, click, text, opened, requests } = await production(t, { respond });
+    await page.waitForSelector('[data-days="30"]');
+    await click('[data-tab="assets"]');
+    await page.waitForSelector('[data-asset]');
+    await click('[data-action="renew"]:enabled');
+    await click('[data-action="review"]:enabled');
+    assert.match(await text('.confirmation'), /确认续费并支付/);
+    assert.equal(await text('.confirmation code'), 'asset-renew');
+    await click('[data-action="confirm"]:enabled');
+    await page.waitForSelector('.confirmation[open]', { hidden: true });
+    await page.waitForSelector('[data-status="pending_payment"]');
+    await waitFor(() => opened.length === 1);
+    const posts = requests.filter(([method, url]) => method === 'POST' && url.endsWith('/api/proxy-shop/orders'));
+    assert.equal(posts.length, 1);
+    const body = JSON.parse(posts[0][2]);
+    assert.equal(body.allocationId, 'asset-renew');
+    assert.equal(body.quantity, 1);
+    assert.equal(body.sku, sku);
+    assert.equal(body.days, 30);
+    assert.deepEqual(opened, [created.payUrl]);
+    assert.equal(await page.$('.confirmation[open]'), null);
+});
+
+test('production auto checkout failure shows a non-blocking notice and double-click retry opens once without reload or second order', async t => {
+    const orders = [];
+    let created = null;
+    const respond = (url, init) => {
+        if (init.method === 'POST' && url.endsWith('/api/proxy-shop/orders')) {
+            const request = JSON.parse(init.body);
+            created = {
+                id: 'order_retry', status: 'pending_payment', quantity: request.quantity, days: request.days,
+                amountCents: 6000, createdAt: iso(0), payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_retry'
+            };
+            orders.splice(0, orders.length, created);
+            return Response.json({ order: created });
+        }
+        return Response.json(productionState({ orders: [...orders] }));
+    };
+    const { page, click, text, opened, attempts, requests } = await production(t, {
+        respond,
+        openExternal: (url, attempt, record) => {
+            if (attempt === 1) throw new Error('Synthetic external open failure');
+            record();
+        }
+    });
+    const postOrders = () => requests.filter(([method, url]) => method === 'POST' && url.endsWith('/api/proxy-shop/orders')).length;
+    const stateReads = () => requests.filter(([method, url]) => method === 'GET' && url.endsWith('/api/proxy-shop/state')).length;
+    await page.waitForSelector('[data-days="30"]');
+    await click('[data-action="review"]:enabled');
+    await click('[data-action="confirm"]:enabled');
+    await page.waitForSelector('.confirmation[open]', { hidden: true });
+    await page.waitForSelector('[data-notice="checkout-open-failed"]');
+    await page.waitForSelector('[data-status="pending_payment"]');
+    await page.waitForFunction(() => document.querySelector('#proxyShopModal main')?.getAttribute('aria-busy') !== 'true');
+    assert.equal(await page.$('[role="alert"]'), null);
+    assert.equal(await page.$('[data-notice="checkout-open-failed"] button'), null);
+    assert.match(await text('[data-notice="checkout-open-failed"]'), /未能自动打开收银台/);
+    assert.deepEqual(opened, []);
+    assert.equal(attempts.length, 1);
+    assert.equal(await page.$$eval('[data-status]', items => items.length), 1);
+    assert.equal(postOrders(), 1);
+    const readsAtFailure = stateReads();
+    await page.waitForSelector('[data-action="checkout"]:enabled');
+    await page.evaluate(() => {
+        const button = document.querySelector('[data-action="checkout"]');
+        button.click();
+        button.click();
+    });
+    await waitFor(() => opened.length === 1);
+    await page.waitForFunction(() => document.querySelector('#proxyShopModal main')?.getAttribute('aria-busy') !== 'true');
+    assert.equal(stateReads(), readsAtFailure + 2);
+    assert.deepEqual(opened, [created.payUrl]);
+    assert.equal(attempts.length, 2);
+    assert.equal(postOrders(), 1);
+    assert.equal(await page.$('.confirmation[open]'), null);
+    assert.equal(await page.$('[data-notice="checkout-open-failed"]'), null);
+    assert.equal(await page.$$eval('[data-status]', items => items.length), 1);
+    const readsAfterRetry = stateReads();
+    await click('[data-action="refresh"]:enabled');
+    await waitFor(() => stateReads() > readsAfterRetry);
+    await page.waitForFunction(() => document.querySelector('#proxyShopModal main')?.getAttribute('aria-busy') !== 'true');
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(opened, [created.payUrl]);
+    assert.equal(postOrders(), 1);
+});
+
+test('production expired and untrusted orders never expose checkout or open externally', async t => {
+    const orders = [
+        { id: 'order_expired', status: 'expired', quantity: 1, days: 30, amountCents: 6000, createdAt: iso(-3000), payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_expired' },
+        { id: 'order_bad_query', status: 'pending_payment', quantity: 1, days: 30, amountCents: 6000, createdAt: iso(-2000), payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_bad_query?token=x' },
+        { id: 'order_bad_origin', status: 'pending_payment', quantity: 1, days: 30, amountCents: 6000, createdAt: iso(-1000), payUrl: 'https://evil.example.test/pay/proxy/order_bad_origin' }
+    ];
+    const { page, click, text, opened, attempts, requests } = await production(t, {
+        respond: () => Response.json(productionState({ orders }))
+    });
+    await page.waitForSelector('[data-days="30"]');
+    await click('[data-tab="orders"]');
+    await page.waitForSelector('[data-status="expired"]');
+    assert.equal(await page.$('[data-action="checkout"]'), null);
+    assert.equal(await page.$$eval('[data-status="pending_payment"]', items => items.length), 2);
+    assert.match(await text('#proxyShopModal main'), /收银地址不可用/);
+    const expired = await page.evaluate(() => window.electronAPI.invoke('proxy-shop-checkout', {
+        orderId: 'order_expired', expectedAmountCents: 6000, simulate: false
+    }));
+    const badLink = await page.evaluate(() => window.electronAPI.invoke('proxy-shop-checkout', {
+        orderId: 'order_bad_query', expectedAmountCents: 6000, simulate: false
+    }));
+    assert.deepEqual(expired, { ok: false, error: { code: 'ORDER_UNAVAILABLE' } });
+    assert.deepEqual(badLink, { ok: false, error: { code: 'CHECKOUT_UNAVAILABLE' } });
+    assert.equal(attempts.length, 0);
+    assert.deepEqual(opened, []);
+    assert.equal(requests.some(([method]) => method !== 'GET'), false);
+});
+
+test('English production confirmation states order and payment and renewal label', async t => {
+    const { page, click, text } = await production(t, { language: 'en' });
+    await page.waitForSelector('[data-days="30"]');
+    await click('[data-action="review"]:enabled');
+    assert.match(await text('.confirmation'), /Confirm order and pay/);
+    assert.match(await text('.confirmation'), /open the trusted checkout automatically/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.confirmation[open]', { hidden: true });
+    await click('[data-tab="assets"]');
+    await page.waitForSelector('[data-asset]');
+    await click('[data-action="renew"]:enabled');
+    await click('[data-action="review"]:enabled');
+    assert.match(await text('.confirmation'), /Confirm renewal and pay/);
+    await page.keyboard.press('Escape');
 });

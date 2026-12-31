@@ -52,7 +52,7 @@
                             >{{ $t(mode.labelKey) }}</button>
                         </div>
 
-                        <div v-if="proxyMode === 'direct'" class="proxy-direct-note">{{ $t('proxyDirectHint') }}</div>
+                        <div v-if="proxyMode === 'direct'" class="proxy-direct-note" data-proxy-direct-note="true">{{ $t('proxyDirectDefaultHint') }}</div>
 
                         <div v-if="proxyMode === 'custom'" class="form-field">
                             <textarea v-model="customProxyText" rows="3" class="compact-textarea" spellcheck="false" autocomplete="off" :placeholder="$t('customProxyPlaceholder')"></textarea>
@@ -603,7 +603,7 @@ function parseStartupUrls() {
 }
 
 function resolveProxyStrings() {
-    if (proxyMode.value === 'direct') return [''];
+    if (proxyMode.value === 'direct') return ['direct'];
     if (proxyMode.value === 'existing') {
         const selectedNode = availableProxyNodes.value.find(node => node.id === selectedProxyNodeId.value);
         return [String(selectedNode?.url || '').trim()];

@@ -144,6 +144,16 @@ test('packaged ordering posts to the production API and checkout opens the real 
     assert.equal(shop.opened.length, 1);
 });
 
+test('packaged checkout reports recoverable external open failure separately from order validation failures', async () => {
+    const shop = createProduction({ shell: { openExternal: async () => { throw new Error('Synthetic external open failure'); } } });
+    const payload = { orderId: order.id, expectedAmountCents: 6000 };
+    await expectFailure(shop.invoke('checkout', payload), 'CHECKOUT_OPEN_FAILED');
+    shop.routes.state = () => json({ ...baseState, orders: [{ ...order, status: 'expired' }] });
+    await expectFailure(shop.invoke('checkout', payload), 'ORDER_UNAVAILABLE');
+    shop.routes.state = () => json({ ...baseState, orders: [{ ...order, payUrl: DEFAULT_API_BASE_URL + '/pay/proxy/order_1?token=x' }] });
+    await expectFailure(shop.invoke('checkout', payload), 'CHECKOUT_UNAVAILABLE');
+});
+
 test('state exposes a proxy link only for active, unexpired, valid VLESS allocations owned by the account', async () => {
     const shop = createProduction();
     shop.routes.state = () => json({ ...baseState, allocations: [

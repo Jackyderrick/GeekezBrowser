@@ -151,6 +151,17 @@ const proxyDisplay = computed(() => {
     }
     if (!raw) {
         return {
+            proto: translate('proxyUnsetTag'),
+            host: translate('proxyUnset'),
+            matched: false,
+            latencyState: 'unmatched',
+            latencyText: '',
+            title: translate('proxyUnset')
+        };
+    }
+    const lower = raw.toLowerCase();
+    if (lower === 'direct' || lower === 'direct://') {
+        return {
             proto: translate('proxyDirectTag'),
             host: translate('proxyDirect'),
             matched: false,

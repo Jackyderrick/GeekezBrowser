@@ -96,7 +96,9 @@ export function buildProxySummary(profile, translate = (key) => key) {
     if (!profile) return translate('diagProxyUnknown');
     const raw = String(profile.proxyStr || '').trim();
     const remark = sanitizeDiagnosticText(profile.preProxyRemark || '');
-    if (!raw) return translate('diagProxyDirect');
+    if (!raw) return translate('diagProxyUnset');
+    const lower = raw.toLowerCase();
+    if (lower === 'direct' || lower === 'direct://') return translate('diagProxyDirect');
     const separatorIndex = raw.indexOf('://');
     const protocol = (separatorIndex >= 0 ? raw.slice(0, separatorIndex) : 'proxy').toUpperCase();
     let rest = separatorIndex >= 0 ? raw.slice(separatorIndex + 3) : raw;

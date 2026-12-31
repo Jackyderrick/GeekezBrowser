@@ -19,7 +19,7 @@ const FINGERPRINT_CHECK_SITES = [
 ];
 
 const PIXELSCAN_STATUS_VALUES = ['pass', 'warn', 'fail', 'untested'];
-const PROXY_MODE_VALUES = ['proxy', 'direct'];
+const PROXY_MODE_VALUES = ['proxy', 'direct', 'unset'];
 
 function normalizeText(value, maxLength) {
     if (value === null || value === undefined) return '';

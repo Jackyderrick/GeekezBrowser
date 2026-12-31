@@ -2284,6 +2284,45 @@ function ensureProxyStrValid(proxyStr) {
     }
 }
 
+function validateLaunchProxyConfig(profile) {
+    const raw = String(profile?.proxyStr ?? '').trim();
+    if (!raw) {
+        const message = '未配置代理，无法启动。请编辑该环境并明确选择“无代理直连”，或填写有效的代理链接。 / No proxy configured. Edit this profile and choose Direct (no proxy) or enter a valid proxy link before launching.';
+        const error = new Error(message);
+        error.code = 'PROXY_NOT_CONFIGURED';
+        error.detail = message;
+        error.diagnostic = buildLaunchDiagnosticPayload({
+            code: 'PROXY_NOT_CONFIGURED',
+            category: 'proxy',
+            stage: 'proxy',
+            profileId: profile?.id || '',
+            profileName: profile?.name || '',
+            detail: message,
+            retryable: false
+        });
+        throw error;
+    }
+    try {
+        ensureProxyStrValid(raw);
+    } catch (err) {
+        const reason = String(err?.message || '').replace(/^代理链接错误：?/, '').trim();
+        const message = `代理配置无效，无法启动：${reason || '格式不正确'}。请编辑该环境并明确选择“无代理直连”，或填写有效的代理链接。 / Invalid proxy configuration. Edit this profile and choose Direct (no proxy) or enter a valid proxy link before launching.`;
+        const error = new Error(message);
+        error.code = 'PROXY_CONFIG_INVALID';
+        error.detail = message;
+        error.diagnostic = buildLaunchDiagnosticPayload({
+            code: 'PROXY_CONFIG_INVALID',
+            category: 'proxy',
+            stage: 'proxy',
+            profileId: profile?.id || '',
+            profileName: profile?.name || '',
+            detail: message,
+            retryable: false
+        });
+        throw error;
+    }
+}
+
 function normalizeScreen(rawScreen, rawWidth, rawHeight) {
     const width = Number(rawScreen?.width ?? rawWidth);
     const height = Number(rawScreen?.height ?? rawHeight);
@@ -2481,9 +2520,12 @@ async function buildProfileFromInput(rawData, profiles, settings, existingProfil
     const proxyChanged = !existingProfile || (hasOwn(data, 'proxyStr') && proxyStr !== (existingProfile?.proxyStr || ''));
     if (proxyChanged) {
         if (!confirmedBinding && String(proxyStr).trim().startsWith('managed://')) throw new Error('REPLACEMENT_NOT_CONFIRMED');
-        ensureProxyStrValid(proxyStr);
-        // 标准化代理字符串，将简写格式转换为标准格式
-        proxyStr = normalizeProxyStr(proxyStr);
+        if (String(proxyStr).trim()) {
+            ensureProxyStrValid(proxyStr);
+            proxyStr = normalizeProxyStr(proxyStr);
+        } else {
+            proxyStr = '';
+        }
     }
 
     const incomingFingerprint = data.fingerprint && typeof data.fingerprint === 'object' ? data.fingerprint : {};
@@ -6359,8 +6401,14 @@ const launchProfileHandler = async (event, profileId, watermarkStyle, preferredL
     if (!profile) throw new Error('Profile not found');
     const progressProfileName = profile.name || profileId;
 
-    ensureProxyStrValid(profile.proxyStr);
-    const managedId = profile.proxyStr.trim().startsWith('managed://') ? profile.proxyStr.trim().slice(10) : '';
+    try {
+        validateLaunchProxyConfig(profile);
+    } catch (proxyConfigError) {
+        emitProfileLaunchProgress(sender, { visible: false });
+        await markLaunching(false);
+        throw proxyConfigError;
+    }
+    const managedId = String(profile.proxyStr || '').trim().startsWith('managed://') ? String(profile.proxyStr || '').trim().slice(10) : '';
     profile.fingerprint = normalizeFingerprint(profile.fingerprint || {});
     updateLaunchProgress(
         12,
@@ -7597,7 +7645,7 @@ async function readBaselineDefaults(profile) {
     return {
         profileId: profile ? profile.id : '',
         profileName: profile ? String(profile.name || '') : '',
-        proxyMode: !profile || !profileProxyStr || isDirectProxy(profileProxyStr) ? 'direct' : 'proxy',
+        proxyMode: !profile ? 'direct' : (profileProxyStr ? (isDirectProxy(profileProxyStr) ? 'direct' : 'proxy') : 'unset'),
         kernelBuildId: kernelSnapshot ? kernelSnapshot.buildId : '',
         kernelMajor: kernelSnapshot ? kernelSnapshot.major : null,
         platform: process.platform

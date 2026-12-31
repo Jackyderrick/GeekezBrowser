@@ -229,7 +229,9 @@ function shortId(id) {
 
 function proxyText(entry) {
     const summary = String(entry?.proxySummary || '').trim();
-    if (!summary || entry?.proxyProtocol === 'DIRECT' || summary === 'DIRECT') return t('recycleBinDirect');
+    const protocol = String(entry?.proxyProtocol || '').trim().toUpperCase();
+    if (protocol === 'DIRECT' || summary.toUpperCase() === 'DIRECT') return t('recycleBinDirect');
+    if (!summary || protocol === 'UNSET' || summary.toUpperCase() === 'UNSET') return t('recycleBinUnset');
     return summary;
 }
 

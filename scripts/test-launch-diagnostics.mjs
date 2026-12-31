@@ -361,8 +361,10 @@ function verifyBatchReportAndCopyText() {
     check('copy text has log tail label', copyText.includes('diagLogTailLabel'));
     assertNoSecrets('copy text', copyText);
 
-    const directSummary = buildProxySummary({ id: 'direct-1', name: 'Direct', proxyStr: '' }, translate);
+    const directSummary = buildProxySummary({ id: 'direct-1', name: 'Direct', proxyStr: 'direct' }, translate);
     equalValue('direct proxy summary', directSummary, 'diagProxyDirect');
+    const unsetSummary = buildProxySummary({ id: 'unset-1', name: 'Unset', proxyStr: '' }, translate);
+    equalValue('unset proxy summary', unsetSummary, 'diagProxyUnset');
     const unknownSummary = buildProxySummary(null, translate);
     equalValue('unknown proxy summary', unknownSummary, 'diagProxyUnknown');
     const vmessSummary = buildProxySummary({ id: 'vmess-1', name: 'VMess', proxyStr: 'vmess://RVZJQ0sxMjM0NTY3ODkwU0VDUkVU', preProxyRemark: 'US Node' }, translate);

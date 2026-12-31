@@ -101,7 +101,8 @@ function extractEndpointFromUrl(rawUrl) {
 
 function maskProxySummary(proxyStr) {
     const raw = String(proxyStr || '').trim();
-    if (!raw) return { protocol: 'DIRECT', endpoint: '', summary: 'DIRECT' };
+    if (!raw) return { protocol: 'UNSET', endpoint: '', summary: 'UNSET' };
+    if (raw.toLowerCase() === 'direct' || raw.toLowerCase() === 'direct:' + '/'.repeat(2)) return { protocol: 'DIRECT', endpoint: '', summary: 'DIRECT' };
     const schemeMatch = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
     const protocol = schemeMatch ? schemeMatch[1].toUpperCase() : 'PROXY';
     let body = schemeMatch ? raw.slice(schemeMatch[0].length) : raw;
@@ -437,8 +438,8 @@ function createProfileRecycleBin(options = {}) {
             id: entry.id,
             name: String(entry.name || ''),
             tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === 'string') : [],
-            proxySummary: String(entry.proxySummary || 'DIRECT'),
-            proxyProtocol: String(entry.proxyProtocol || 'DIRECT'),
+            proxySummary: String(entry.proxySummary || 'UNSET'),
+            proxyProtocol: String(entry.proxyProtocol || 'UNSET'),
             proxyEndpoint: String(entry.proxyEndpoint || ''),
             deletedAt: Number(entry.deletedAt),
             deletedAtIso: String(entry.deletedAtIso || new Date(Number(entry.deletedAt)).toISOString()),

@@ -118,7 +118,7 @@
                                     </td>
                                     <td class="col-kernel">{{ record.kernelMajor ? `Core ${record.kernelMajor}` : '-' }}</td>
                                     <td class="col-network">
-                                        <span class="network-chip" :class="record.proxyMode">{{ record.proxyMode === 'direct' ? $t('fingerprintNetworkDirect') : $t('fingerprintNetworkProxy') }}</span>
+                                        <span class="network-chip" :class="record.proxyMode">{{ record.proxyMode === 'direct' ? $t('fingerprintNetworkDirect') : (record.proxyMode === 'unset' ? $t('fingerprintNetworkUnset') : $t('fingerprintNetworkProxy')) }}</span>
                                     </td>
                                     <td class="col-scores">
                                         <div class="score-chips">

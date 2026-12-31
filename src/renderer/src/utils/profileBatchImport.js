@@ -364,7 +364,7 @@ export function analyzeCookieCell(rawCookie, defaultUrl = '') {
 
 export function summarizeProxyForPreview(proxyStr) {
     const raw = String(proxyStr === undefined || proxyStr === null ? '' : proxyStr).trim();
-    if (!raw) return 'Direct';
+    if (!raw) return 'Unset';
     const lower = raw.toLowerCase();
     if (lower === 'direct' || lower === 'direct://') return 'Direct';
     const schemeMatch = raw.match(/^([a-z][a-z0-9+.-]*):\/\//i);

@@ -187,6 +187,7 @@ function rowKey(row) {
 
 function displayProxySummary(row) {
     if (row.preview.proxySummary === 'Direct') return translate('batchImportDirect');
+    if (row.preview.proxySummary === 'Unset') return translate('batchImportUnset');
     return row.preview.proxySummary;
 }
 

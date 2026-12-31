@@ -578,7 +578,8 @@ try {
             !JSON.stringify(httpResult).includes('token') &&
             !JSON.stringify(httpResult).includes('user')
         );
-        equal('empty proxy reports direct', maskProxySummary('').summary, 'DIRECT');
+        equal('empty proxy reports unset', maskProxySummary('').summary, 'UNSET');
+        equal('explicit direct reports direct', maskProxySummary('direct').summary, 'DIRECT');
         equal('opaque unsupported payload only shows protocol', maskProxySummary('foo://dXNlcjpwYXNzd29yZA==').summary, 'FOO');
         equal('malformed vmess only shows protocol', maskProxySummary('vmess://not-a-valid-json').summary, 'VMESS');
     }
